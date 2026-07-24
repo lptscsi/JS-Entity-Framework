@@ -485,11 +485,12 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     const self = this, propDesc: PropertyDescriptorMap = {};
     const dbSetName = options.dbSetInfo.dbSetName, fldInfos = options.dbSetInfo.fieldInfos,
       typename = `${dbSetName}Entity`;
+    type TThis = IEntityItem & { __aspect: EntityAspect, setDisposing(): void; _super(): void };
 
     const calcFldBuilder = function (f: IFieldInfo) {
       const name = f.fieldName;
 
-      let getFunc = function (this: any) {
+      let getFunc = function (this: TThis) {
         return this._aspect._getCalcFieldVal(name);
       };
       let setFunc: { (v: any): any; } | undefined = void 0;
@@ -502,13 +503,13 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
 
     const navFldBuilder = function (f: IFieldInfo) {
       const name = f.fieldName, fInfo = self.getFieldInfo(name);
-      let getFunc = function (this: any) {
+      let getFunc = function (this: TThis) {
         return this._aspect._getNavFieldVal(name);
       };
       let setFunc:  { (v: any): any; } | undefined  = void 0;
 
       if (!fInfo.isReadOnly) {
-        setFunc = function (this: any, v) {
+        setFunc = function (this: TThis, v) {
           this._aspect._setNavFieldVal(name, v);
         }
       }
@@ -522,13 +523,13 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     const simpleFldBuilder = function (f: IFieldInfo) {
       const name = f.fieldName, fInfo = self.getFieldInfo(name);
 
-      let getFunc = function (this: any) {
+      let getFunc = function (this: TThis) {
         return this._aspect._getFieldVal(name);
       };
       let setFunc: { (v: any): any; } | undefined = void 0;
 
       if (!fInfo.isReadOnly) {
-        setFunc = function (this: any, v) {
+        setFunc = function (this: TThis, v) {
           this._aspect._setFieldVal(name, v);
         }
       }
@@ -553,13 +554,13 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     });
 
     propDesc['_aspect'] = {
-      get: function (this: any) {
+      get: function (this: TThis) {
         return this.__aspect;
       },
       enumerable: false
     };
     propDesc['_key'] = {
-      get: function (this: any) {
+      get: function (this: TThis) {
         return this.__aspect.key;
       },
       enumerable: false
@@ -567,16 +568,16 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
 
     const Factory: IEntityFactory = BaseObjectExt.extend<IEntityItem>(
       {
-        _init(this: any, aspect: any): void {
+        _init(this: TThis, aspect: EntityAspect ): void {
           this._super();
           this.__aspect = aspect;
         },
-        dispose(this: IEntityItem & { setDisposing(): void; _super(): void }): void {
+        dispose(this: TThis): void {
           if (this.getIsDisposed()) {
             return;
           }
           this.setDisposing();
-          const aspect = this._aspect;
+          const aspect = this.__aspect;
           if (!aspect.getIsStateDirty()) {
             aspect.dispose();
           }

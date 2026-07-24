@@ -1,12 +1,10 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
-import { IBaseObject, TErrorArgs } from "./int";
+import { IBaseObject, TErrorArgs, IObjectEvents } from "./int";
 import { OBJ_EVENTS, ObjState, ObjectEvents, dummyEvents, OBJ_SIGNATURE } from "./object";
 import { Checks } from "./utils/checks";
 import { ERROR } from "./utils/error";
 
 const { isHasProp, isFunc } = Checks;
-
-type ExtractInitArgs<T> = T extends { _init: (...args: infer Args) => void } ? Args : any[];
 
 // Enforces that getters and setters inside the descriptor map know what 'this' is
 export type TypedPropertyDescriptorMap<U, Context> = {
@@ -24,7 +22,7 @@ export type TypedPropertyDescriptorMap<U, Context> = {
 };
 
 export type IObjectFactory<T extends IBaseObject, Parent = IBaseObject> = {
-    create(...args: ExtractInitArgs<T>): T;
+    create(...args: any[]): T;
     
     extend<U extends Parent & IBaseObject>(
         properties: Partial<U> & {
@@ -44,7 +42,7 @@ interface IImplInternal extends IBaseObject {
     _objEvents: ObjectEvents | null;
     _typename?: string;
     _init(...args: any[]): void;
-    objEvents: ObjectEvents;
+    readonly objEvents: IObjectEvents;
     handleError(error: any, source: any): boolean;
     create(...args: any[]): any;
     extend(properties: any, propertyDescriptors: any, fnAfterExtend?: any): any;
@@ -233,7 +231,7 @@ interface ITestObjFactory extends IObjectFactory<ITestObj>
   create(arg1: string, arg2: number): ITestObj;
 }
 
-export const TestObj: ITestObjFactory = BaseObjectExt.extend<ITestObj>(
+export const TestObj: ITestObjFactory = BaseObjectExt.extend<ITestObj & Record<string, any>>(
   {
     _init(this: any, arg1: string, arg2: number): void {
       this._super();
@@ -244,7 +242,7 @@ export const TestObj: ITestObjFactory = BaseObjectExt.extend<ITestObj>(
     testFunc() {
       return 2;
     },
-    dispose(): void {
+    dispose(this: any): void {
       console.log("TESTOBJ DISPOSE CALLED");
       this._super();
     },
@@ -274,5 +272,4 @@ let tttt = TestObj.create("ffffffffff", 10);
 console.log(tttt.getIsDisposed());
 tttt.dispose();
 console.log(tttt.getIsDisposed());
-
 */
