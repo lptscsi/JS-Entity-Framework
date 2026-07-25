@@ -17,7 +17,7 @@ export interface IConfig {
 export const Config: IConfig = jriapp_config || {};
 export let DebugLevel = (!Config.debugLevel) ? DEBUG_LEVEL.NONE : Config.debugLevel;
 
-export type TEventHandler<TArgs = unknown> = (args: TArgs) => void;
+export type TEventHandler<TArgs = any> = (args: TArgs) => void;
 export type TErrorArgs = { error: any; source: any; isHandled: boolean; };
 export type TErrorHandler = (args: TErrorArgs) => void;
 export type TPropChangedHandler = (args: { property: string; }) => void;
