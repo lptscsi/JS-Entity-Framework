@@ -6,9 +6,9 @@ import { BehaviorSubject, Observable } from "rxjs";
 
 
 @Directive({
-    selector: "p-table[dbset]",
+  selector: "p-table[dbset]",
 })
-export class TableJriapDirective implements OnChanges, OnDestroy  {
+export class TableJriapDirective implements OnChanges, OnDestroy {
   @Input({ alias: 'dbset', required: true }) dbSet: DbSet
 
   constructor(
@@ -69,26 +69,26 @@ export class TableJriapDirective implements OnChanges, OnDestroy  {
       this.dbSet.objEvents.offNS(this.uniqueID);
     }
 
-    this.dbSet.addOnCollChanged((s, a) => {
+    this.dbSet.addOnCollChanged((args) => {
       this.dt.value = this.dbSet.items;
       this.cdr.markForCheck();
     }, this.uniqueID);
 
-    this.dbSet.addOnBeginEdit((s, a) => {
-      this.dt.initRowEdit(a.item);
+    this.dbSet.addOnBeginEdit((args) => {
+      this.dt.initRowEdit(args.item);
     }, this.uniqueID);
 
-    this.dbSet.addOnEndEdit((s, a) => {
-      if (a.isCanceled) {
-        this.dt.cancelRowEdit(a.item);
+    this.dbSet.addOnEndEdit((args) => {
+      if (args.isCanceled) {
+        this.dt.cancelRowEdit(args.item);
       }
       else {
-        this.dt.cancelRowEdit(a.item);
+        this.dt.cancelRowEdit(args.item);
       }
     }, this.uniqueID);
 
 
-    this.dbSet.addOnErrorsChanged((s, a) => {
+    this.dbSet.addOnErrorsChanged((args) => {
       const itemsWithErrors = this.dbSet.errors.getItemsWithErrors();
       const errs: { [key: string]: IErrors } = Object.create(null);
       let cnt = 0;

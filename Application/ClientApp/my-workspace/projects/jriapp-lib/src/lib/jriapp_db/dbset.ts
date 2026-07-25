@@ -1056,7 +1056,7 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     this._afterFill(result, isClearAll);
     return result;
   }
-  addOnLoaded(fn: TEventHandler<DbSet<TItem>, IDbSetLoadedArgs>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void {
+  addOnLoaded(fn: TEventHandler<IDbSetLoadedArgs>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void {
     this.objEvents.on(DBSET_EVENTS.loaded, fn, nmspace, context, priority);
   }
   offOnLoaded(nmspace?: string): void {

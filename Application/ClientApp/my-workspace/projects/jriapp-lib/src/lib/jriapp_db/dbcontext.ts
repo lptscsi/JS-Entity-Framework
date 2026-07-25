@@ -1,11 +1,11 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { HttpClient } from "@angular/common/http";
 import {
-    AbortablePromise,
-    BaseObject,
-    LocaleERRS as ERRS,
-    IAbortablePromise, IBaseObject, IIndexer, IPromise, IStatefulPromise, Lazy,
-    TErrorHandler, TEventHandler, Utils, WaitQueue
+  AbortablePromise,
+  BaseObject,
+  LocaleERRS as ERRS,
+  IAbortablePromise, IBaseObject, IIndexer, IPromise, IStatefulPromise, Lazy,
+  TErrorHandler, TEventHandler, Utils, WaitQueue
 } from "../jriapp_shared";
 import { COLL_CHANGE_REASON } from "../jriapp_shared/collection/const";
 import { ValueUtils } from "../jriapp_shared/collection/utils";
@@ -15,15 +15,15 @@ import { TDataQuery } from "./dataquery";
 import { DbSet } from "./dbset";
 import { DbSets, TDbSetCreatingArgs } from "./dbsets";
 import {
-    AccessDeniedError, ConcurrencyError, DataOperationError, SubmitError, SvcValidationError
+  AccessDeniedError, ConcurrencyError, DataOperationError, SubmitError, SvcValidationError
 } from "./error";
 import {
-    IAssocConstructorOptions, IAssociationInfo, IChangeRequest, IChangeResponse,
-    IDbSetConstuctorOptions,
-    IDbSetInfo,
-    IEntityItem, IInvokeRequest,
-    IInvokeResponse, IMetadata, IQueryInfo, IQueryRequest, IQueryResponse, IQueryResult, IRefreshRequest, IRefreshResponse,
-    IRowInfo, ISubset, ITrackAssoc
+  IAssocConstructorOptions, IAssociationInfo, IChangeRequest, IChangeResponse,
+  IDbSetConstuctorOptions,
+  IDbSetInfo,
+  IEntityItem, IInvokeRequest,
+  IInvokeResponse, IMetadata, IQueryInfo, IQueryRequest, IQueryResponse, IQueryResult, IRefreshRequest, IRefreshResponse,
+  IRowInfo, ISubset, ITrackAssoc
 } from "./int";
 
 
@@ -88,9 +88,9 @@ export type TSubmittedArgs = { context: IIndexer<any> };
 
 export abstract class DbContext<TMethods extends {
   [P in keyof TMethods]: (...args: any[]) => ReturnType<TMethods[P]>;
-  } = any, TAssoc extends {
+} = any, TAssoc extends {
   [P in keyof TAssoc]: () => Association;
-  } = any,
+} = any,
   TDbSets extends DbSets = DbSets> extends BaseObject {
   private _requests: IRequestPromise[];
   private _dbSets: DbSets | null;
@@ -166,7 +166,7 @@ export abstract class DbContext<TMethods extends {
     super.dispose();
   }
   protected _provideDbSets(): DbSets {
-    return new DbSets();
+    return new DbSets(this);
   }
   protected _createDbSets(): DbSets {
     const self = this, dbSets = this._provideDbSets();
@@ -181,10 +181,10 @@ export abstract class DbContext<TMethods extends {
         return dbInfo.dbSetName == assoc.parentDbSetName;
       });
       const options: IDbSetConstuctorOptions = {
-          dbContext: self,
-          dbSetInfo: dbInfo,
-          childAssoc: childAssoc,
-          parentAssoc: parentAssoc
+        dbContext: self,
+        dbSetInfo: dbInfo,
+        childAssoc: childAssoc,
+        parentAssoc: parentAssoc
       };
       dbSets._addDbSetOptions(dbSetName, options);
       if (!dbSets.isDbSetExists(dbSetName)) {
@@ -217,7 +217,7 @@ export abstract class DbContext<TMethods extends {
     }
     this._metadata = metadata;
     this._dbSets = this._createDbSets();
-    this._dbSets.addOnDbSetCreating((_, args) => {
+    this._dbSets.addOnDbSetCreating((args) => {
       this.objEvents.raise(DBCTX_EVENTS.DBSET_CREATING, args);
     });
     const associations = metadata!.associations;
@@ -825,43 +825,43 @@ export abstract class DbContext<TMethods extends {
     this._http = options.http;
     await this._initDbSets(metadata);
   }
-  addOnDisposed(handler: TEventHandler<DbContext, any>, nmspace?: string, context?: object): void {
+  addOnDisposed(handler: TEventHandler, nmspace?: string, context?: object): void {
     this.objEvents.addOnDisposed(handler, nmspace, context);
   }
   offOnDisposed(nmspace?: string): void {
     this.objEvents.offOnDisposed(nmspace);
   }
-  addOnError(handler: TErrorHandler<DbContext>, nmspace?: string, context?: object): void {
+  addOnError(handler: TErrorHandler, nmspace?: string, context?: object): void {
     this.objEvents.addOnError(handler, nmspace, context);
   }
   offOnError(nmspace?: string): void {
     this.objEvents.offOnError(nmspace);
   }
-  addOnSubmitting(fn: TEventHandler<DbContext, TSubmittingArgs>, nmspace?: string, context?: IBaseObject): void {
+  addOnSubmitting(fn: TEventHandler<TSubmittingArgs>, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBCTX_EVENTS.SUBMITTING, fn, nmspace, context);
   }
   offOnSubmitting(nmspace?: string): void {
     this.objEvents.off(DBCTX_EVENTS.SUBMITTING, nmspace);
   }
-  addOnSubmitted(fn: TEventHandler<DbContext, TSubmittedArgs>, nmspace?: string, context?: IBaseObject): void {
+  addOnSubmitted(fn: TEventHandler<TSubmittedArgs>, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBCTX_EVENTS.SUBMITTED, fn, nmspace, context);
   }
   offOnSubmitted(nmspace?: string): void {
     this.objEvents.off(DBCTX_EVENTS.SUBMITTED, nmspace);
   }
-  addOnSubmitError(fn: TEventHandler<DbContext, TSubmitErrArgs>, nmspace?: string, context?: IBaseObject): void {
+  addOnSubmitError(fn: TEventHandler<TSubmitErrArgs>, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBCTX_EVENTS.SUBMIT_ERROR, fn, nmspace, context);
   }
   offOnSubmitError(nmspace?: string): void {
     this.objEvents.off(DBCTX_EVENTS.SUBMIT_ERROR, nmspace);
   }
-  addOnRejectChanges(fn: TEventHandler<DbContext, any>, nmspace?: string, context?: IBaseObject): void {
+  addOnRejectChanges(fn: TEventHandler, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBCTX_EVENTS.REJECT_CHANGES, fn, nmspace, context);
   }
   offOnRejectChanges(nmspace?: string): void {
     this.objEvents.off(DBCTX_EVENTS.REJECT_CHANGES, nmspace);
   }
-  addOnDbSetCreating(fn: TEventHandler<this, TDbSetCreatingArgs>, nmspace?: string, context?: IBaseObject): void {
+  addOnDbSetCreating(fn: TEventHandler<TDbSetCreatingArgs>, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBCTX_EVENTS.DBSET_CREATING, fn, nmspace, context);
   }
   offOnDbSetCreating(nmspace?: string): void {

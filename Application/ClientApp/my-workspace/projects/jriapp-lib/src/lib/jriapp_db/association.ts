@@ -1,16 +1,16 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import {
-    BaseObject,
-    Debounce,
-    LocaleERRS as ERRS,
-    IIndexer, TPriority,
-    Utils
+  BaseObject,
+  Debounce,
+  LocaleERRS as ERRS,
+  IIndexer, TPriority,
+  Utils
 } from "../jriapp_shared";
 import {
-    ITEM_STATUS
+  ITEM_STATUS
 } from "../jriapp_shared/collection/const";
 import {
-    ICollChangedArgs, IFieldInfo
+  ICollChangedArgs, IFieldInfo
 } from "../jriapp_shared/collection/int";
 import { DELETE_ACTION } from "./const";
 import { DbContext } from "./dbcontext";
@@ -110,21 +110,21 @@ export class Association extends BaseObject {
     if (!ds) {
       return;
     }
-    ds.addOnCollChanged((_, args) => {
+    ds.addOnCollChanged((args) => {
       self._onParentCollChanged(args);
     }, self._uniqueID, null, TPriority.High);
-    ds.addOnBeginEdit((_, args) => {
+    ds.addOnBeginEdit((args) => {
       self._onParentEdit(args.item, true, false);
     }, self._uniqueID, null, TPriority.High);
-    ds.addOnEndEdit((_, args) => {
+    ds.addOnEndEdit((args) => {
       self._onParentEdit(args.item, false, args.isCanceled);
     }, self._uniqueID, null, TPriority.High);
     ds.addOnItemDeleting(() => {
     }, self._uniqueID, null, TPriority.High);
-    ds.addOnStatusChanged((_, args) => {
+    ds.addOnStatusChanged((args) => {
       self._onParentStatusChanged(args.item, args.oldStatus);
     }, self._uniqueID, null, TPriority.High);
-    ds.addOnCommitChanges((_, args) => {
+    ds.addOnCommitChanges((args) => {
       self._onParentCommitChanges(args.item, args.isBegin, args.isRejected, args.status);
     }, self._uniqueID, null, TPriority.High);
   }
@@ -133,19 +133,19 @@ export class Association extends BaseObject {
     if (!ds) {
       return;
     }
-    ds.addOnCollChanged((_, args) => {
+    ds.addOnCollChanged((args) => {
       self._onChildCollChanged(args);
     }, self._uniqueID, null, TPriority.High);
-    ds.addOnBeginEdit((_, args) => {
+    ds.addOnBeginEdit((args) => {
       self._onChildEdit(args.item, true, false);
     }, self._uniqueID, null, TPriority.High);
-    ds.addOnEndEdit((_, args) => {
+    ds.addOnEndEdit((args) => {
       self._onChildEdit(args.item, false, args.isCanceled);
     }, self._uniqueID, null, TPriority.High);
-    ds.addOnStatusChanged((_, args) => {
+    ds.addOnStatusChanged((args) => {
       self._onChildStatusChanged(args.item, args.oldStatus);
     }, self._uniqueID, null, TPriority.High);
-    ds.addOnCommitChanges((_, args) => {
+    ds.addOnCommitChanges((args) => {
       self._onChildCommitChanges(args.item, args.isBegin, args.isRejected, args.status);
     }, self._uniqueID, null, TPriority.High);
   }

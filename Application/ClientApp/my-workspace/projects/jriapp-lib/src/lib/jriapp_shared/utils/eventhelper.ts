@@ -1,6 +1,6 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import {
-    TPriority, IIndexer, TEventHandler
+  TPriority, IIndexer, TEventHandler
 } from "../int";
 import { ERRS } from "../../lang";
 import { Checks } from "./checks";
@@ -12,18 +12,18 @@ const { Indexer } = CoreUtils, { isFunc, isThenable } = Checks, { format } = Str
 
 
 export type TEventNode = {
-    context: any
-    fn: TEventHandler;
+  context: any
+  fn: TEventHandler;
 };
 
 export type TEventNodeArray = TEventNode[];
 
 export interface INamespaceMap {
-    [ns: string]: TEventNodeArray;
+  [ns: string]: TEventNodeArray;
 }
 
 export interface IEventList {
-    [priority: number]: INamespaceMap;
+  [priority: number]: INamespaceMap;
 }
 
 class EventList {
@@ -174,7 +174,7 @@ export class EventHelper {
     }
     return (!name) ? 0 : evList.toArray(ev[name]).length;
   }
-  static raise(sender: any, ev: IIndexer<IEventList>, name: string, args: any): void {
+  static raise(ev: IIndexer<IEventList>, name: string, args: any): void {
     if (!ev) {
       return;
     }
@@ -183,11 +183,11 @@ export class EventHelper {
 
       for (let i = 0; i < len; i++) {
         const node: TEventNode = arr[i];
-        node.fn.apply(node.context, [sender, args]);
+        node.fn.apply(node.context, [args]);
       }
     }
   }
-  static async raiseAsync(sender: any, ev: IIndexer<IEventList>, name: string, args: any): Promise<any> {
+  static async raiseAsync(ev: IIndexer<IEventList>, name: string, args: any): Promise<any> {
     if (!ev) {
       return;
     }
@@ -196,14 +196,14 @@ export class EventHelper {
 
       for (let i = 0; i < len; i++) {
         const node: TEventNode = arr[i];
-        const res: any = node.fn.apply(node.context, [sender, args]);
+        const res: any = node.fn.apply(node.context, [args]);
         if (!!res && isThenable(res)) {
           await res as Promise<any>;
         }
       }
     }
   }
-  static raiseProp(sender: any, ev: IIndexer<IEventList>, prop: string, args: any): void {
+  static raiseProp(ev: IIndexer<IEventList>, prop: string, args: any): void {
     if (!ev) {
       return;
     }
@@ -212,13 +212,13 @@ export class EventHelper {
 
       if (!isAllProp) {
         // notify clients who subscribed for all properties changes
-        EventHelper.raise(sender, ev, "0*", args);
+        EventHelper.raise(ev, "0*", args);
       }
 
-      EventHelper.raise(sender, ev, "0" + prop, args);
+      EventHelper.raise(ev, "0" + prop, args);
     }
   }
-  static async raisePropAsync(sender: any, ev: IIndexer<IEventList>, prop: string, args: any): Promise<any> {
+  static async raisePropAsync(ev: IIndexer<IEventList>, prop: string, args: any): Promise<any> {
     if (!ev) {
       return;
     }
@@ -227,10 +227,10 @@ export class EventHelper {
 
       if (!isAllProp) {
         // notify clients who subscribed for all properties changes
-        await EventHelper.raiseAsync(sender, ev, "0*", args);
+        await EventHelper.raiseAsync(ev, "0*", args);
       }
 
-      await EventHelper.raiseAsync(sender, ev, "0" + prop, args);
+      await EventHelper.raiseAsync(ev, "0" + prop, args);
     }
   }
 }

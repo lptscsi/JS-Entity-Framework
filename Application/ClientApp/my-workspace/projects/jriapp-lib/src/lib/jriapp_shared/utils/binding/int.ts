@@ -1,4 +1,5 @@
-import { IBaseObject, IConverter } from "../../int";
+import { IConverter } from "../../int";
+import { IBaseObject } from "../../object";
 
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 

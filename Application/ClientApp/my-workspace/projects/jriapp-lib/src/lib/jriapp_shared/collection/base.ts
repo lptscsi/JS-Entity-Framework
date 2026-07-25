@@ -1,19 +1,19 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { ERRS } from "../../lang";
 import { ValidationError } from "../errors";
-import { IBaseObject, IIndexer, IValidationInfo, TEventHandler, TPriority, TPropChangedHandler } from "../int";
-import { BaseObject } from "../object";
+import { IIndexer, IValidationInfo, TEventHandler, TPriority, TPropChangedHandler } from "../int";
+import { BaseObject, IBaseObject } from "../object";
 import { IPromise } from "../utils/ipromise";
 import { Utils } from "../utils/utils";
 import { WaitQueue } from "../utils/waitqueue";
 import { ItemAspect } from "./aspect";
 import { COLL_CHANGE_OPER, COLL_CHANGE_REASON, ITEM_STATUS, SORT_ORDER } from "./const";
 import {
-    ICancellableArgs, ICollChangedArgs,
-    ICollEndEditArgs, ICollFillArgs, ICollItemArgs, ICollItemStatusArgs,
-    ICollValidateFieldArgs, ICollValidateItemArgs,
-    ICollection, ICollectionItem, ICollectionOptions,
-    ICommitChangesArgs, ICurrentChangingArgs, IErrors, IErrorsList, IFieldInfo, IInternalCollMethods, IItemAddedArgs, IPageChangingArgs, IPermissions
+  ICancellableArgs, ICollChangedArgs,
+  ICollEndEditArgs, ICollFillArgs, ICollItemArgs, ICollItemStatusArgs,
+  ICollValidateFieldArgs, ICollValidateItemArgs,
+  ICollection, ICollectionItem, ICollectionOptions,
+  ICommitChangesArgs, ICurrentChangingArgs, IErrors, IErrorsList, IFieldInfo, IInternalCollMethods, IItemAddedArgs, IPageChangingArgs, IPermissions
 } from "./int";
 import { CollUtils, ValueUtils } from "./utils";
 
@@ -845,109 +845,109 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
   override toString(): string {
     return "BaseCollection";
   }
-  addOnClearing(fn: TEventHandler<ICollection<TItem>, { reason: COLL_CHANGE_REASON; }>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnClearing(fn: TEventHandler<{ reason: COLL_CHANGE_REASON; }>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.clearing, fn, nmspace, context, priority);
   }
   offOnClearing(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.clearing, nmspace);
   }
-  addOnCleared(fn: TEventHandler<ICollection<TItem>, { reason: COLL_CHANGE_REASON; }>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnCleared(fn: TEventHandler<{ reason: COLL_CHANGE_REASON; }>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.cleared, fn, nmspace, context, priority);
   }
   offOnCleared(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.cleared, nmspace);
   }
-  addOnCollChanged(fn: TEventHandler<ICollection<TItem>, ICollChangedArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnCollChanged(fn: TEventHandler<ICollChangedArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.collection_changed, fn, nmspace, context, priority);
   }
   offOnCollChanged(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.collection_changed, nmspace);
   }
-  addOnFill(fn: TEventHandler<ICollection<TItem>, ICollFillArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnFill(fn: TEventHandler<ICollFillArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.fill, fn, nmspace, context, priority);
   }
   offOnFill(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.fill, nmspace);
   }
-  addOnValidateField(fn: TEventHandler<ICollection<TItem>, ICollValidateFieldArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnValidateField(fn: TEventHandler<ICollValidateFieldArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.validate_field, fn, nmspace, context, priority);
   }
   offOnValidateField(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.validate_field, nmspace);
   }
-  addOnValidateItem(fn: TEventHandler<ICollection<TItem>, ICollValidateItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnValidateItem(fn: TEventHandler<ICollValidateItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.validate_item, fn, nmspace, context, priority);
   }
   offOnValidateItem(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.validate_item, nmspace);
   }
-  addOnItemDeleting(fn: TEventHandler<ICollection<TItem>, ICancellableArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnItemDeleting(fn: TEventHandler<ICancellableArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.item_deleting, fn, nmspace, context, priority);
   }
   offOnItemDeleting(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.item_deleting, nmspace);
   }
-  addOnItemAdding(fn: TEventHandler<ICollection<TItem>, ICancellableArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnItemAdding(fn: TEventHandler<ICancellableArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.item_adding, fn, nmspace, context, priority);
   }
   offOnItemAdding(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.item_adding, nmspace);
   }
-  addOnItemAdded(fn: TEventHandler<ICollection<TItem>, IItemAddedArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnItemAdded(fn: TEventHandler<IItemAddedArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.item_added, fn, nmspace, context, priority);
   }
   offOnItemAdded(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.item_added, nmspace);
   }
-  addOnCurrentChanging(fn: TEventHandler<ICollection<TItem>, ICurrentChangingArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnCurrentChanging(fn: TEventHandler<ICurrentChangingArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.current_changing, fn, nmspace, context, priority);
   }
   offOnCurrentChanging(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.current_changing, nmspace);
   }
-  addOnPageChanging(fn: TEventHandler<ICollection<TItem>, IPageChangingArgs>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnPageChanging(fn: TEventHandler<IPageChangingArgs>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.page_changing, fn, nmspace, context, priority);
   }
   offOnPageChanging(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.page_changing, nmspace);
   }
-  addOnErrorsChanged(fn: TEventHandler<ICollection<TItem>, ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnErrorsChanged(fn: TEventHandler<ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.errors_changed, fn, nmspace, context, priority);
   }
   offOnErrorsChanged(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.errors_changed, nmspace);
   }
-  addOnBeginEdit(fn: TEventHandler<ICollection<TItem>, ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnBeginEdit(fn: TEventHandler<ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.begin_edit, fn, nmspace, context, priority);
   }
   offOnBeginEdit(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.begin_edit, nmspace);
   }
-  addOnEndEdit(fn: TEventHandler<ICollection<TItem>, ICollEndEditArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnEndEdit(fn: TEventHandler<ICollEndEditArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.end_edit, fn, nmspace, context, priority);
   }
   offOnEndEdit(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.end_edit, nmspace);
   }
-  addOnBeforeBeginEdit(fn: TEventHandler<ICollection<TItem>, ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnBeforeBeginEdit(fn: TEventHandler<ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.before_begin_edit, fn, nmspace, context, priority);
   }
   offOnBeforeBeginEdit(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.before_begin_edit, nmspace);
   }
-  addOnBeforeEndEdit(fn: TEventHandler<ICollection<TItem>, ICollEndEditArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnBeforeEndEdit(fn: TEventHandler<ICollEndEditArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.before_end_edit, fn, nmspace, context, priority);
   }
   removeBeforeOnEndEdit(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.before_end_edit, nmspace);
   }
-  addOnCommitChanges(fn: TEventHandler<ICollection<TItem>, ICommitChangesArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnCommitChanges(fn: TEventHandler<ICommitChangesArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.commit_changes, fn, nmspace, context, priority);
   }
   offOnCommitChanges(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.commit_changes, nmspace);
   }
-  addOnStatusChanged(fn: TEventHandler<ICollection<TItem>, ICollItemStatusArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  addOnStatusChanged(fn: TEventHandler<ICollItemStatusArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.status_changed, fn, nmspace, context, priority);
   }
   offOnStatusChanged(nmspace?: string) {

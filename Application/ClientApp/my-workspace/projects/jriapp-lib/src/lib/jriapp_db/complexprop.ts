@@ -59,9 +59,11 @@ export abstract class BaseComplexProperty extends BaseObject implements IBaseCom
   getIsHasErrors(): boolean {
     return this.getEntity().getIsHasErrors();
   }
-  addOnErrorsChanged(fn: TEventHandler<BaseComplexProperty, any>, nmspace?: string, context?: any): void {
+  addOnErrorsChanged(fn: TEventHandler, nmspace?: string, context?: any): void {
     const self = this;
-    this.getEntity().addOnErrorsChanged(function (this: any, _, args) { fn.apply(this, [self, args]); }, nmspace, context);
+    this.getEntity().addOnErrorsChanged(function (this: any, args) { 
+      fn.apply(this, [self, args]); 
+    }, nmspace, context);
   }
   offOnErrorsChanged(nmspace?: string): void {
     this.getEntity().offOnErrorsChanged(nmspace);

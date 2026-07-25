@@ -1,9 +1,9 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { ERRS } from "../../../lang";
 import {
-  IBaseObject, IErrorNotification, IIndexer, IValidationInfo, IConverter
+  IErrorNotification, IIndexer, IValidationInfo, IConverter
 } from "../../int";
-import { BaseObject } from "../../object";
+import { BaseObject, IBaseObject } from "../../object";
 import { Utils } from "../utils";
 import { BINDING_MODE, IBinding, TBindingInfo, TBindingOptions } from "./int";
 
@@ -335,11 +335,11 @@ export class Binding extends BaseObject implements IBinding {
       self._update();
     };
   }
-  private _addOnPropChanged(obj: IBaseObject, prop: string, fn: (s: any, a: any) => void) {
+  private _addOnPropChanged(obj: IBaseObject, prop: string, fn: (args: any) => void) {
     obj.objEvents.onProp(prop, fn, this._uniqueID);
     // for PropertyBag also listen for all property changes notification
     if (prop !== "[*]" && sys.isPropBag(obj)) {
-      obj.objEvents.onProp("[*]", fn, this._uniqueID);
+      (obj as unknown as IBaseObject).objEvents.onProp("[*]", fn, this._uniqueID);
     }
   }
   private _parseSrc(obj: any, path: string[], lvl: number): void {
@@ -413,7 +413,7 @@ export class Binding extends BaseObject implements IBinding {
 
         const errNotif = getErrorNotification(obj);
         if (!!errNotif) {
-          errNotif.addOnErrorsChanged(self._onSrcErrChanged, self._uniqueID, self);
+          errNotif.addOnErrorsChanged(() => self._onSrcErrChanged(errNotif), self._uniqueID, self);
         }
         self._srcEnd = obj;
       } else {

@@ -17,10 +17,10 @@ export interface IConfig {
 export const Config: IConfig = jriapp_config || {};
 export let DebugLevel = (!Config.debugLevel) ? DEBUG_LEVEL.NONE : Config.debugLevel;
 
-export type TEventHandler<T = any, U = any> = (sender: T, args: U) => void;
+export type TEventHandler<TArgs = unknown> = (args: TArgs) => void;
 export type TErrorArgs = { error: any; source: any; isHandled: boolean; };
-export type TErrorHandler<T = any> = (sender: T, args: TErrorArgs) => void;
-export type TPropChangedHandler<T = any> = (sender: T, args: { property: string; }) => void;
+export type TErrorHandler = (args: TErrorArgs) => void;
+export type TPropChangedHandler = (args: { property: string; }) => void;
 export type TFunc<T = any> = { (...args: any[]): T; };
 export type TAnyConstructor<T> = new (...args: any[]) => T;
 
@@ -42,7 +42,7 @@ export interface IErrorHandler {
   handleError(error: any, source: any): boolean;
 }
 
-export interface IPropertyBag extends IBaseObject {
+export interface IPropertyBag {
   getProp(name: string): any;
   setProp(name: string, val: any): void;
   isPropertyBag: boolean;
@@ -54,43 +54,14 @@ export const enum TPriority {
 
 export type PropertyNames<T> = keyof T | "*" | "[*]";
 
-export interface IEvents<T = any> {
-  canRaise(name: string): boolean;
-  on(name: string, handler: TEventHandler<T, any>, nmspace?: string, context?: object, priority?: TPriority): void;
-  off(name?: string, nmspace?: string): void;
-  // remove event handlers by their namespace
-  offNS(nmspace?: string): void;
-  raise(name: string, args: any): void;
-  raiseAsync(name: string, args: any): Promise<any>;
-  raiseProp(name: PropertyNames<T>): void;
-  raisePropAsync(name: PropertyNames<T>): Promise<any>;
-  // to subscribe for changes on all properties, pass in the prop parameter: '*'
-  onProp(prop: PropertyNames<T>, handler: TPropChangedHandler<T>, nmspace?: string, context?: object, priority?: TPriority): void;
-  offProp(prop?: PropertyNames<T>, nmspace?: string): void;
-}
-
-export interface IBaseObject extends IErrorHandler, IDisposable {
-  getIsStateDirty(): boolean;
-  isHasProp(prop: string): boolean;
-  readonly objEvents: IObjectEvents;
-}
-
-export interface IObjectEvents<T = any> extends IEvents<T> {
-  addOnError(handler: TErrorHandler<T>, nmspace?: string, context?: object, priority?: TPriority): void;
-  offOnError(nmspace?: string): void;
-  addOnDisposed(handler: TEventHandler<T, any>, nmspace?: string, context?: object, priority?: TPriority): void;
-  offOnDisposed(nmspace?: string): void;
-  readonly owner: T;
-}
-
-export interface IEditable extends IBaseObject {
+export interface IEditable {
   beginEdit(): boolean;
   endEdit(): boolean;
   cancelEdit(): boolean;
   readonly isEditing: boolean;
 }
 
-export interface ISubmittable extends IBaseObject {
+export interface ISubmittable {
   submitChanges(): IVoidPromise;
   rejectChanges(): void;
   readonly isCanSubmit: boolean;
@@ -110,7 +81,7 @@ export interface IValidationError {
   readonly validations: IValidationInfo[];
 }
 
-export interface IErrorNotification extends IBaseObject {
+export interface IErrorNotification {
   getIsHasErrors(): boolean;
   addOnErrorsChanged(fn: TEventHandler, nmspace?: string, context?: any): void;
   offOnErrorsChanged(nmspace?: string): void;

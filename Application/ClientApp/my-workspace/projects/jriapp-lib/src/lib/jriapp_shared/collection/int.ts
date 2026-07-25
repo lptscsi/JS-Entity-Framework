@@ -1,7 +1,8 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import {
-  IBaseObject, IEditable, IErrorNotification, IIndexer, ISubmittable, IValidationInfo, TEventHandler, TPriority, TPropChangedHandler
+  IEditable, IErrorNotification, IIndexer, ISubmittable, IValidationInfo, TEventHandler, TPriority, TPropChangedHandler
 } from "../int";
+import { IBaseObject } from "../object";
 import { IPromise } from "../utils/ipromise";
 import {
   COLL_CHANGE_OPER,
@@ -98,8 +99,8 @@ export interface ICollChangedArgs<TItem extends ICollectionItem = ICollectionIte
 
 export interface ICollFillArgs<TItem extends ICollectionItem = ICollectionItem> {
   reason: COLL_CHANGE_REASON;
-  readonly items:  ReadonlyArray<TItem>;
-  readonly newItems:  ReadonlyArray<TItem>;
+  readonly items: ReadonlyArray<TItem>;
+  readonly newItems: ReadonlyArray<TItem>;
 }
 
 export interface ICollValidateFieldArgs<TItem extends ICollectionItem = ICollectionItem> {
@@ -122,35 +123,35 @@ export interface ICollEndEditArgs<TItem extends ICollectionItem = ICollectionIte
 export interface ICurrentChangingArgs<TItem extends ICollectionItem = ICollectionItem> { newCurrent: TItem; }
 
 export interface ICollectionEvents<TItem extends ICollectionItem = ICollectionItem> {
-  addOnClearing(fn: TEventHandler<ICollection<TItem>, any>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnClearing(fn: TEventHandler, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnClearing(nmspace?: string): void;
-  addOnCleared(fn: TEventHandler<ICollection<TItem>, any>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnCleared(fn: TEventHandler, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnCleared(nmspace?: string): void;
-  addOnCollChanged(fn: TEventHandler<ICollection<TItem>, ICollChangedArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnCollChanged(fn: TEventHandler<ICollChangedArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnCollChanged(nmspace?: string): void;
-  addOnFill(fn: TEventHandler<ICollection<TItem>, ICollFillArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnFill(fn: TEventHandler<ICollFillArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnFill(nmspace?: string): void;
-  addOnValidateField(fn: TEventHandler<ICollection<TItem>, ICollValidateFieldArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnValidateField(fn: TEventHandler<ICollValidateFieldArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnValidateField(nmspace?: string): void;
-  addOnItemDeleting(fn: TEventHandler<ICollection<TItem>, ICancellableArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnItemDeleting(fn: TEventHandler<ICancellableArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnItemDeleting(nmspace?: string): void;
-  addOnItemAdding(fn: TEventHandler<ICollection<TItem>, ICancellableArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnItemAdding(fn: TEventHandler<ICancellableArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnItemAdding(nmspace?: string): void;
-  addOnItemAdded(fn: TEventHandler<ICollection<TItem>, IItemAddedArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnItemAdded(fn: TEventHandler<IItemAddedArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnItemAdded(nmspace?: string): void;
-  addOnCurrentChanging(fn: TEventHandler<ICollection<TItem>, ICurrentChangingArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnCurrentChanging(fn: TEventHandler<ICurrentChangingArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnCurrentChanging(nmspace?: string): void;
-  addOnPageChanging(fn: TEventHandler<ICollection<TItem>, IPageChangingArgs>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnPageChanging(fn: TEventHandler<IPageChangingArgs>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnPageChanging(nmspace?: string): void;
-  addOnErrorsChanged(fn: TEventHandler<ICollection<TItem>, ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnErrorsChanged(fn: TEventHandler<ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnErrorsChanged(nmspace?: string): void;
-  addOnBeginEdit(fn: TEventHandler<ICollection<TItem>, ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnBeginEdit(fn: TEventHandler<ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnBeginEdit(nmspace?: string): void;
-  addOnEndEdit(fn: TEventHandler<ICollection<TItem>, ICollEndEditArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnEndEdit(fn: TEventHandler<ICollEndEditArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnEndEdit(nmspace?: string): void;
-  addOnCommitChanges(fn: TEventHandler<ICollection<TItem>, ICommitChangesArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnCommitChanges(fn: TEventHandler<ICommitChangesArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnCommitChanges(nmspace?: string): void;
-  addOnStatusChanged(fn: TEventHandler<ICollection<TItem>, ICollItemStatusArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
+  addOnStatusChanged(fn: TEventHandler<ICollItemStatusArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void;
   offOnStatusChanged(nmspace?: string): void;
   addOnPageIndexChanged(handler: TPropChangedHandler, nmspace?: string, context?: IBaseObject): void;
   addOnPageSizeChanged(handler: TPropChangedHandler, nmspace?: string, context?: IBaseObject): void;

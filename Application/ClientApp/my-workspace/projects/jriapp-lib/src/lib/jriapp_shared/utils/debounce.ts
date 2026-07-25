@@ -101,7 +101,7 @@ export class Debounce implements IDisposable {
     return promise;
   }
   cancel(): void {
-    const reject = this._reject;
+    const resolve = this._resolve;
 
     this._promise = null;
     this._reject = null;
@@ -110,8 +110,8 @@ export class Debounce implements IDisposable {
     if (!!this._timer) {
       clearTimeout(this._timer);
     }
-    if (!!reject) {
-      reject("debounce cancel");
+    if (!!resolve) {
+      resolve();
     }
     this._timer = null;
     this._fn = null;

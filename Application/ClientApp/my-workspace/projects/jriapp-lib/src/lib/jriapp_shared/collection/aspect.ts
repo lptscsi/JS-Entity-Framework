@@ -425,7 +425,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     }
     return res;
   }
-  addOnErrorsChanged(fn: TEventHandler<ItemAspect, any>, nmspace?: string, context?: any): void {
+  addOnErrorsChanged(fn: TEventHandler, nmspace?: string, context?: any): void {
     this.objEvents.on(ITEM_EVENTS.errors_changed, fn, nmspace, context);
   }
   offOnErrorsChanged(nmspace?: string): void {

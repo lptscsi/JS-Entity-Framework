@@ -147,19 +147,19 @@ export class AdwService {
       serviceUrl: options.service_url,
       http: http
     }).then(() => {
-      this.dbSet.addOnEndEdit(function (_s, args) {
+      this.dbSet.addOnEndEdit(function (args) {
         // NOOP
       }, self.uniqueID);
 
-      this.dbSet.addOnFill(function (_s, args) {
+      this.dbSet.addOnFill(function (args) {
         // NOOP
       }, self.uniqueID);
 
-      this.dbContext.objEvents.onProp('isHasChanges', function (_s, data) {
+      this.dbContext.objEvents.onProp('isHasChanges', function (args) {
         // NOOP
       }, self.uniqueID);
 
-      this.dbContext.addOnError(function (s, args) {
+      this.dbContext.addOnError(function (args) {
         console.error(args.error);
       }, self.uniqueID);
     });
@@ -182,7 +182,7 @@ export class AdwService {
     const staticData = await promise;
 
     // subscribe to the dataview refreshed event
-    this.filter.parentCategories.addOnViewRefreshed((_s, args) => {
+    this.filter.parentCategories.addOnViewRefreshed((args) => {
       if (this.filter.parentCategories.moveFirst()) {
         do {
           const parentItem = this.filter.parentCategories.currentItem;

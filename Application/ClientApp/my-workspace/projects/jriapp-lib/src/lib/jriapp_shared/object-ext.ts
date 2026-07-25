@@ -1,6 +1,8 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
-import { IBaseObject, TErrorArgs, IObjectEvents } from "./int";
-import { OBJ_EVENTS, ObjState, ObjectEvents, dummyEvents, OBJ_SIGNATURE } from "./object";
+import { TErrorArgs } from "./int";
+import { IObjectEvents, OBJ_EVENTS, createObjectEvents, dummyEvents } from "./events";
+import { IBaseObject } from "./object";
+import { ObjState, OBJ_SIGNATURE } from "./object";
 import { Checks } from "./utils/checks";
 import { ERROR } from "./utils/error";
 
@@ -23,7 +25,7 @@ export type TypedPropertyDescriptorMap<U, Context> = {
 
 export type IObjectFactory<T extends IBaseObject, Parent = IBaseObject> = {
     create(...args: any[]): T;
-    
+
     extend<U extends Parent & IBaseObject>(
         properties: Partial<U> & {
             _init?: (...args: any[]) => void;
@@ -39,7 +41,7 @@ export type IObjectFactory<T extends IBaseObject, Parent = IBaseObject> = {
 interface IImplInternal extends IBaseObject {
     _super: any;
     _objState: ObjState;
-    _objEvents: ObjectEvents | null;
+    _objEvents: IObjectEvents | null;
     _typename?: string;
     _init(...args: any[]): void;
     readonly objEvents: IObjectEvents;
@@ -210,7 +212,7 @@ const impl: IImplInternal = {
             return dummyEvents;
         }
         if (!this._objEvents) {
-            this._objEvents = new ObjectEvents(this);
+            this._objEvents = createObjectEvents();
         }
         return this._objEvents;
     }

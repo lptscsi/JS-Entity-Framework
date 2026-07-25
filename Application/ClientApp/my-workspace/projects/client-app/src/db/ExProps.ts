@@ -36,6 +36,7 @@ export class ExProps extends RIAPP.BaseObject {
 
     if (!self.childView)
       return;
+
     if (self.childView.count <= 0) {
       self.loadChildren();
     }
@@ -62,13 +63,13 @@ export class ExProps extends RIAPP.BaseObject {
       }, 350);
     }
   }
-  addOnClicked(fn: (sender: ExProps, args: { item: FOLDERBROWSER_SVC.FileSystemObject; }) => void, nmspace?: string) {
+  addOnClicked(fn: (args: { item: FOLDERBROWSER_SVC.FileSystemObject; }) => void, nmspace?: string) {
     this.objEvents.on('clicked', fn, nmspace);
   }
   offOnClicked(nmspace?: string) {
     this.objEvents.off('clicked', nmspace);
   }
-  addOnDblClicked(fn: (sender: ExProps, args: { item: FOLDERBROWSER_SVC.FileSystemObject; }) => void, nmspace?: string) {
+  addOnDblClicked(fn: (args: { item: FOLDERBROWSER_SVC.FileSystemObject; }) => void, nmspace?: string) {
     this.objEvents.on('dblclicked', fn, nmspace);
   }
   offOnDblClicked(nmspace?: string) {
@@ -84,7 +85,7 @@ export class ExProps extends RIAPP.BaseObject {
         explicitRefresh: true
       });
 
-    dvw.addOnFill((s, a) => {
+    dvw.addOnFill((args) => {
       self.refreshCss();
       const children = dvw.items.map(item => {
         let vals = item._aspect.vals;
@@ -99,7 +100,13 @@ export class ExProps extends RIAPP.BaseObject {
     return dvw;
   }
   loadChildren() {
-    const self = this, query = self._dbSet.createReadChildrenQuery({ parentKey: self.item.Key, level: self.item.Level + 1, path: self.item.fullPath, includeFiles: false, infoType: infoType });
+    const self = this, query = self._dbSet.createReadChildrenQuery({ 
+      parentKey: self.item.Key, 
+      level: self.item.Level + 1, 
+      path: self.item.fullPath, 
+      includeFiles: false, 
+      infoType: infoType 
+    });
     query.isClearPrevData = false;
     let promise = query.load();
     return promise;
@@ -110,11 +117,10 @@ export class ExProps extends RIAPP.BaseObject {
     this.setDisposing();
     const self = this;
     clearTimeout(self._clickTimeOut);
-    if (!!this._childView) {
-      this._childView.parentItem = null;
-      this._childView.dispose();
-      this._childView = null;
-    }
+    const vw = this._childView;
+    this._childView = null;
+    vw.parentItem = null;
+    vw.dispose();
     this._dbSet = null;
     this._dbContext = null;
     this._item = null;

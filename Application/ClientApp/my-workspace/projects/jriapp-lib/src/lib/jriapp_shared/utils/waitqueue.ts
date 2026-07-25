@@ -1,6 +1,5 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
-import { IBaseObject } from "../int";
-import { BaseObject }  from "../object";
+import { BaseObject, IBaseObject } from "../object";
 import { CoreUtils } from "./coreutils";
 
 const { getNewID, Indexer, extend } = CoreUtils;

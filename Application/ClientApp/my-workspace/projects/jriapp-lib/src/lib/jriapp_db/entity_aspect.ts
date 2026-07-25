@@ -589,7 +589,7 @@ export class EntityAspect extends ItemAspect {
       dbxt.offOnSubmitError(uniqueID);
     };
     const dbxt = this.dbSet.dbContext, uniqueID = uuid();
-    dbxt.addOnSubmitError((_, args) => {
+    dbxt.addOnSubmitError((args) => {
       if (args.error instanceof SubmitError) {
         const submitErr: SubmitError = args.error;
         if (submitErr.notValidated.length > 0) {

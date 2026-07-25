@@ -58,11 +58,11 @@ export class FolderService {
         if (!res) {
           res = new ExProps(item, self.dbContext);
           item._aspect.setCustomVal("exprop", res);
-          res.addOnClicked((s, a) => {
-            // alert(a.item.Name);
+          res.addOnClicked((args) => {
+            console.log("clicked", args.item.Name);
           });
-          res.addOnDblClicked((s, a) => {
-            // alert(a.item.Name);
+          res.addOnDblClicked((args) => {
+            console.log("double clicked", args.item.Name);
           });
         }
 
@@ -70,8 +70,8 @@ export class FolderService {
       });
 
       this._rootView = this.createDataView();
-     });
-   }
+    });
+  }
   private createDataView() {
     const self = this;
     let res = new RootDataView(
@@ -142,7 +142,7 @@ export class FolderService {
     }
   }
 
-  setCount(countVal) {
+  setCount(countVal: number) {
     this.count.next(countVal);
   }
 

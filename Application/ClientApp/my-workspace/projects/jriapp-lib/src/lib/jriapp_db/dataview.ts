@@ -216,7 +216,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
 
     return newItems;
   }
-  protected _onDSCollectionChanged(_: any, args: ICollChangedArgs<TItem>): void {
+  protected _onDSCollectionChanged(args: ICollChangedArgs<TItem>): void {
     const self = this;
     switch (args.changeType) {
       case 'Reset':
@@ -255,7 +255,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
         throw new Error(format(ERRS.ERR_COLLECTION_CHANGETYPE_INVALID, args.changeType));
     }
   }
-  protected _onDSStatusChanged(_: any, args: ICollItemStatusArgs<TItem>): void {
+  protected _onDSStatusChanged(args: ICollItemStatusArgs<TItem>): void {
     const self = this, item = args.item, key = args.key, oldStatus = args.oldStatus, canFilter = !!self._fn_filter;
 
     if (!self.getItemByKey(key)) {
@@ -281,12 +281,12 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
       return;
     }
     ds.addOnCollChanged(self._onDSCollectionChanged, self.uniqueID, self, TPriority.AboveNormal);
-    ds.addOnBeginEdit((_, args) => {
+    ds.addOnBeginEdit((args) => {
       if (!!self.getItemByKey(args.item._key)) {
         self._onEditing(args.item, true, false);
       }
     }, self.uniqueID, null, TPriority.AboveNormal);
-    ds.addOnEndEdit((_, args) => {
+    ds.addOnEndEdit((args) => {
       let isOk: boolean;
       const item = args.item, canFilter = !!self._fn_filter;
       if (!self.getItemByKey(item._key)) {
@@ -306,19 +306,19 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
         }
       }
     }, self.uniqueID, null, TPriority.AboveNormal);
-    ds.addOnErrorsChanged((_, args) => {
+    ds.addOnErrorsChanged((args) => {
       if (!!self.getItemByKey(args.item._key)) {
         self._getInternal().onErrorsChanged(args);
       }
     }, self.uniqueID, null, TPriority.AboveNormal);
     ds.addOnStatusChanged(self._onDSStatusChanged, self.uniqueID, self, TPriority.AboveNormal);
 
-    ds.addOnItemDeleting((_, args) => {
+    ds.addOnItemDeleting((args) => {
       if (!!self.getItemByKey(args.item._key)) {
         self._onItemDeleting(args);
       }
     }, self.uniqueID, null, TPriority.AboveNormal);
-    ds.addOnItemAdded((_, args) => {
+    ds.addOnItemAdded((args) => {
       if (self._isAddingNew) {
         if (!self.getItemByKey(args.item._key)) {
           self._addNew(args.item);
@@ -328,7 +328,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
         self._onItemAdded(args.item);
       }
     }, self.uniqueID, null, TPriority.AboveNormal);
-    ds.addOnItemAdding((_, args) => {
+    ds.addOnItemAdding((args) => {
       if (self._isAddingNew) {
         self._onItemAdding(args.item);
       }
@@ -395,7 +395,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
   override getFieldMap(): IIndexer<IFieldInfo> {
     return this._dataSource.getFieldMap();
   }
-  addOnViewRefreshed(fn: TEventHandler<DataView<TItem>, any>, nmspace?: string): void {
+  addOnViewRefreshed(fn: TEventHandler<any>, nmspace?: string): void {
     this.objEvents.on(VIEW_EVENTS.refreshed, fn, nmspace);
   }
   offOnViewRefreshed(nmspace?: string): void {

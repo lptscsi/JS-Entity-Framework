@@ -1074,8 +1074,8 @@ export interface IAssocs
 
 
 export class DbSets extends RIAPP.DbSets{
-	constructor() {
-		super();
+	constructor(dbContext: DbContext) {
+		super(dbContext);
 		this._createDbSet("Address", (options) => new AddressDb(options) as any);
 		this._createDbSet("AddressInfo", (options) => new AddressInfoDb(options) as any);
 		this._createDbSet("Customer", (options) => new CustomerDb(options) as any);
@@ -1109,6 +1109,6 @@ export class DbSets extends RIAPP.DbSets{
 export class DbContext extends RIAPP.DbContext<ISvcMethods, IAssocs, DbSets>
 {
         protected override _provideDbSets(): DbSets {
-            return new DbSets();
+            return new DbSets(this);
         }
 }

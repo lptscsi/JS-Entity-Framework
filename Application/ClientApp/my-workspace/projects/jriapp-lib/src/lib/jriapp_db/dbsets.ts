@@ -1,6 +1,7 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { BaseObject, LocaleERRS as ERRS, IBaseObject, IIndexer, Lazy, TEventHandler, Utils } from "../jriapp_shared";
 import { DbSet } from "./dbset";
+import { DbContext } from "./dbcontext";
 import { IDbSetConstuctorOptions } from "./int";
 
 const utils = Utils, { Indexer, forEach, toArray } = utils.core, { format } = utils.str;
@@ -16,9 +17,12 @@ export class DbSets extends BaseObject {
   private _dbSetOptions: IIndexer<IDbSetConstuctorOptions>;
   private _initializedDbSets: IIndexer<DbSet>;
   private _count: number;
+  private _dbContext: DbContext;
 
-  constructor() {
+
+  constructor(dbConext: DbContext) {
     super();
+    this._dbContext = dbConext;
     this._initializedDbSets = Indexer();
     this._dbSets = Indexer();
     this._dbSetOptions = Indexer();
@@ -33,6 +37,7 @@ export class DbSets extends BaseObject {
     forEach(this._initializedDbSets, (name, dbSet) => {
       dbSet.dispose();
     });
+    this._dbContext = null;
     this._count = 0;
     this._initializedDbSets = Indexer();
     this._dbSets = Indexer();
@@ -40,8 +45,8 @@ export class DbSets extends BaseObject {
   }
   protected _onDbSetInitialized(name: string, dbSet: DbSet): void {
     this._initializedDbSets[name] = dbSet;
-    dbSet.objEvents.onProp("isHasChanges", (sender) => {
-      sender.dbContext._getInternal().onDbSetHasChangesChanged(sender);
+    dbSet.objEvents.onProp("isHasChanges", () => {
+      this._dbContext._getInternal().onDbSetHasChangesChanged(dbSet);
     });
   }
   _addDbSetOptions(name: string, options: IDbSetConstuctorOptions): void {
@@ -63,7 +68,7 @@ export class DbSets extends BaseObject {
     });
     this._count += 1;
   }
-  addOnDbSetCreating(fn: TEventHandler<this, TDbSetCreatingArgs>, nmspace?: string, context?: IBaseObject): void {
+  addOnDbSetCreating(fn: TEventHandler<TDbSetCreatingArgs>, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBSETS_EVENTS.DBSET_CREATING, fn, nmspace, context);
   }
   offOnDbSetCreating(nmspace?: string): void {

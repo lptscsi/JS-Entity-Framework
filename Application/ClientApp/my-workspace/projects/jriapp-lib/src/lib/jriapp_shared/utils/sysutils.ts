@@ -1,8 +1,12 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { BRACKETS } from "../consts";
 import {
-    ISubmittable, IErrorNotification, IEditable, IPropertyBag, IBaseObject, IValidatable, IValidationError, IConverter
+    ISubmittable, IErrorNotification, IEditable, IPropertyBag, IValidatable, IValidationError, IConverter
 } from "../int";
+import {
+    IBaseObject
+} from "../object";
+
 import { ERRS } from "../../lang";
 import { ICollection } from "../collection/int";
 import { Checks } from "./checks";
@@ -34,7 +38,7 @@ export class SysUtils {
 
     static isBinding: (obj: any) => boolean = () => { return false; };
     static readonly isPropBag: (obj: any) => obj is IPropertyBag = isPropBag;
-    
+
     // DUMMY implementations collection
     static isCollection: (obj: any) => obj is ICollection<any> = dummyIsCollection;
     static getItemByProp: (obj: any, prop: string) => any = () => { return null; };
@@ -49,7 +53,7 @@ export class SysUtils {
     }
     static isErrorNotification(obj: any): obj is IErrorNotification {
         if (!obj) {
-             return false;
+            return false;
         }
         if (!isFunc(obj.getIErrorNotification)) {
             return false;
@@ -204,7 +208,7 @@ export class SysUtils {
                 case "[":
                     val = trim(path.substring(start, i));
                     if (!!val) {
-                        parts.push(val);     
+                        parts.push(val);
                     }
 
                     const braceLen = sys.getBraceLen(path, i, BRACKETS.SQUARE);
@@ -279,7 +283,7 @@ export class SysUtils {
     }
     // the object that directly has this property (last object in chain obj1.obj2.lastObj)
     static resolveOwner(root: any, path: string): any {
-       if (!path) {
+        if (!path) {
             return root;
         }
         const parts = sys.getPathParts(path), maxindex = parts.length - 1;
