@@ -16,7 +16,7 @@ namespace RIAPP.DataService.Core.CodeGen
         // maps type name to its definition
         private readonly Dictionary<string, string> _tsTypes = [];
         private readonly IValueConverter _valueConverter = valueConverter ?? throw new ArgumentNullException(nameof(valueConverter));
-        private readonly Action<Type> _onClientTypeAdded = onClientTypeAdded == null ? delegate { } : onClientTypeAdded;
+        private readonly Action<Type> _onClientTypeAdded = onClientTypeAdded ?? delegate { };
 
         /// <summary>
         /// Registers type
@@ -133,7 +133,7 @@ namespace RIAPP.DataService.Core.CodeGen
         protected internal static void AddComment(StringBuilder sb, string comment)
         {
             sb.AppendLine("/*");
-            sb.Append("\t");
+            sb.Append('\t');
             sb.AppendLine(comment);
             sb.AppendLine("*/");
         }
@@ -176,7 +176,7 @@ namespace RIAPP.DataService.Core.CodeGen
             sb.AppendFormat("export interface {0}", name);
             if (!string.IsNullOrWhiteSpace(extends))
             {
-                sb.Append(" ");
+                sb.Append(' ');
                 sb.Append(extends);
             }
             sb.AppendLine();

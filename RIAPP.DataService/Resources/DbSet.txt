@@ -5,7 +5,7 @@
        super(opts);
     }
 	findEntity({{PK_VALS}}): {{ENTITY_NAME}} {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return '{{DBSET_TYPE}}';

@@ -155,7 +155,7 @@ namespace RIAPP.DataService.Utils
         {
             IDictionary<string, object> d1 = GetValues(t, obj1, propNames);
             IDictionary<string, object> d2 = GetValues(t, obj2, propNames);
-            object obj = obj2 == null ? obj1 : obj2;
+            object obj = obj2 ?? obj1;
             IDictionary<string, object> dpk = GetValues(t, obj, pkNames);
 
             return GetDiffGram(d1, d2, t, pkNames, dpk, changeType, dbSetName);

@@ -122,7 +122,11 @@ namespace RIAPP.DataService.Core.CodeGen
                 if (!string.IsNullOrWhiteSpace(sbInterfaceDefs))
                 {
                     WriteStringLine(@"// #region INTERFACE REGION");
+                    WriteLine();
+
                     WriteStringLine(sbInterfaceDefs);
+                    WriteLine();
+
                     WriteStringLine(@"// #endregion INTERFACE REGION");
                     WriteLine();
                 }
@@ -136,7 +140,11 @@ namespace RIAPP.DataService.Core.CodeGen
                 if (!string.IsNullOrWhiteSpace(listTypes))
                 {
                     WriteStringLine(@"// #region LISTS REGION");
+                    WriteLine();
+
                     WriteStringLine(listTypes);
+
+                    WriteLine();
                     WriteStringLine(@"// #endregion LISTS REGION");
                     WriteLine();
                 }
@@ -162,10 +170,17 @@ namespace RIAPP.DataService.Core.CodeGen
                 if (!string.IsNullOrWhiteSpace(complexTypes))
                 {
                     WriteStringLine(@"// #region COMPLEX TYPES REGION");
+                    WriteLine();
+
                     WriteStringLine(complexTypes);
+                    WriteLine();
+
                     WriteStringLine(@"// #endregion COMPLEX TYPES REGION");
                     WriteLine();
                 }
+
+                WriteStringLine(@"// #region DBSETS REGION");
+                WriteLine();
 
                 _dbSets.ForEach(dbSetInfo =>
                 {
@@ -177,6 +192,9 @@ namespace RIAPP.DataService.Core.CodeGen
                     WriteStringLine(CreateDbSetType(entityDef, dbSetInfo, dotNet2TS));
                     WriteLine();
                 });
+
+                WriteStringLine(@"// #endregion DBSETS REGION");
+                WriteLine();
 
                 WriteStringLine(CreateIAssocs());
                 WriteLine();
@@ -242,7 +260,7 @@ namespace RIAPP.DataService.Core.CodeGen
         {
             foreach (MethodDescription methodInfo in _metadata.GetInvokeMethods())
             {
-                if (methodInfo.parameters.Count() > 0)
+                if (methodInfo.parameters.Count > 0)
                 {
                     methodInfo.parameters.ForEach(paramInfo =>
                     {
@@ -270,7 +288,7 @@ namespace RIAPP.DataService.Core.CodeGen
             svcMethods.ForEach(methodInfo =>
             {
                 sbArgs.Length = 0;
-                if (methodInfo.parameters.Count() > 0)
+                if (methodInfo.parameters.Count > 0)
                 {
                     sbArgs.AppendLine("(args: {");
 
@@ -285,7 +303,7 @@ namespace RIAPP.DataService.Core.CodeGen
                     {
                         sbArgs.Append("\t}) => Promise<");
                         sbArgs.Append(dotNet2TS.RegisterType(methodInfo.GetMethodData().MethodInfo.ReturnType.GetTaskResultType()));
-                        sbArgs.Append(">");
+                        sbArgs.Append('>');
                     }
                     else
                     {
@@ -298,7 +316,7 @@ namespace RIAPP.DataService.Core.CodeGen
                     {
                         sbArgs.Append("() => Promise<");
                         sbArgs.Append(dotNet2TS.RegisterType(methodInfo.GetMethodData().MethodInfo.ReturnType.GetTaskResultType()));
-                        sbArgs.Append(">");
+                        sbArgs.Append('>');
                     }
                     else
                     {
@@ -319,7 +337,7 @@ namespace RIAPP.DataService.Core.CodeGen
         {
             StringBuilder sb = new(1024);
 
-            for (int i = 0; i < _clientTypes.Count(); ++i)
+            for (int i = 0; i < _clientTypes.Count; ++i)
             {
                 Type type = _clientTypes[i];
                 sb.Append(CreateClientType(type, dotNet2TS));
@@ -330,11 +348,8 @@ namespace RIAPP.DataService.Core.CodeGen
 
         private string CreateDictionary(string name, string keyName, string itemName, string properties, List<PropertyInfo> propList, DotNet2TS dotNet2TS)
         {
-            PropertyInfo pkProp = propList.Where(propInfo => keyName == propInfo.Name).SingleOrDefault();
-            if (pkProp == null)
-            {
+            PropertyInfo pkProp = propList.Where(propInfo => keyName == propInfo.Name).SingleOrDefault() ??
                 throw new Exception(string.Format("Dictionary item does not have a property with a name {0}", keyName));
-            }
 
             string pkVals = pkProp.Name.ToCamelCase() + ": " + dotNet2TS.RegisterType(pkProp.PropertyType);
 
@@ -402,14 +417,12 @@ namespace RIAPP.DataService.Core.CodeGen
             string listName = null;
             if (dictAttr != null)
             {
-                dictName = dictAttr.DictionaryName == null
-                    ? $"{type.Name}Dict"
-                    : dictAttr.DictionaryName;
+                dictName = dictAttr.DictionaryName ?? $"{type.Name}Dict";
             }
 
             if (listAttr != null)
             {
-                listName = listAttr.ListName == null ? $"{type.Name}List" : listAttr.ListName;
+                listName = listAttr.ListName ?? $"{type.Name}List";
             }
 
             bool isListItem = dictAttr != null || listAttr != null;
@@ -422,7 +435,7 @@ namespace RIAPP.DataService.Core.CodeGen
             }
 
             string itemName = $"{type.Name}ListItem";
-            List<PropertyInfo> propInfos = type.GetProperties().ToList();
+            List<PropertyInfo> propInfos = [.. type.GetProperties()];
             string list_properties = string.Empty;
 
             #region Define fn_Properties
@@ -431,14 +444,14 @@ namespace RIAPP.DataService.Core.CodeGen
             {
                 StringBuilder sbProps = new(256);
 
-                sbProps.Append("[");
+                sbProps.Append('[');
                 bool isFirst = true;
 
                 props.ForEach(propInfo =>
                 {
                     if (!isFirst)
                     {
-                        sbProps.Append(",");
+                        sbProps.Append(',');
                     }
 
                     DataType dataType = DataType.None;
@@ -452,13 +465,13 @@ namespace RIAPP.DataService.Core.CodeGen
                         dataType = DataType.None;
                     }
 
-                    sbProps.Append("{");
+                    sbProps.Append('{');
                     sbProps.Append(string.Format("name:'{0}',dtype:'{1}'", propInfo.Name, Enum.GetName(dataType)));
-                    sbProps.Append("}");
+                    sbProps.Append('}');
                     isFirst = false;
                 });
 
-                sbProps.Append("]");
+                sbProps.Append(']');
 
                 return sbProps.ToString();
             };
@@ -563,7 +576,7 @@ namespace RIAPP.DataService.Core.CodeGen
         private string CreateDbContextType()
         {
             StringBuilder sb = new(512);
-            string[] dbSetNames = _dbSets.Select(d => d.dbSetName).ToArray();
+            string[] dbSetNames = [.. _dbSets.Select(d => d.dbSetName)];
             StringBuilder sbCreateDbSets = new(512);
             _dbSets.ForEach(dbSetInfo =>
             {
@@ -598,8 +611,8 @@ namespace RIAPP.DataService.Core.CodeGen
         {
             StringBuilder sb = new(512);
             string dbSetType = GetDbSetTypeName(dbSetInfo.dbSetName);
-            List<Association> childAssoc = _associations.Where(assoc => assoc.childDbSetName == dbSetInfo.dbSetName).ToList();
-            List<Association> parentAssoc = _associations.Where(assoc => assoc.parentDbSetName == dbSetInfo.dbSetName).ToList();
+            List<Association> childAssoc = [.. _associations.Where(assoc => assoc.childDbSetName == dbSetInfo.dbSetName)];
+            List<Association> parentAssoc = [.. _associations.Where(assoc => assoc.parentDbSetName == dbSetInfo.dbSetName)];
             IFieldsList fieldInfos = dbSetInfo.fieldInfos;
 
             Field[] pkFields = dbSetInfo.GetPKFields();
@@ -679,7 +692,7 @@ namespace RIAPP.DataService.Core.CodeGen
                         entityDef.interfaceName));
             }
 
-            Action<Field> AddCalculatedField = f =>
+            void AddCalculatedField(Field f)
             {
                 string dataType = GetFieldDataType(f);
                 sbFields.AppendFormat("\tget {0}(): {1} {{ return this._aspect._getCalcFieldVal('{0}'); }}", f.fieldName,
@@ -688,9 +701,9 @@ namespace RIAPP.DataService.Core.CodeGen
 
                 sbEntityFields.AppendFormat("\treadonly {0}: {1};", f.fieldName, dataType);
                 sbEntityFields.AppendLine();
-            };
+            }
 
-            Action<Field> AddNavigationField = f =>
+            void AddNavigationField(Field f)
             {
                 string dataType = GetFieldDataType(f);
                 sbFields.AppendFormat("\tget {0}(): {1} {{ return this._aspect._getNavFieldVal('{0}'); }}", f.fieldName,
@@ -707,9 +720,9 @@ namespace RIAPP.DataService.Core.CodeGen
 
                 sbEntityFields.AppendFormat("\t{0}{1}: {2};", isReadonly ? "readonly " : "", f.fieldName, dataType);
                 sbEntityFields.AppendLine();
-            };
+            }
 
-            Action<Field> AddComplexTypeField = f =>
+            void AddComplexTypeField(Field f)
             {
                 string dataType = GetFieldDataType(f);
 
@@ -723,9 +736,9 @@ namespace RIAPP.DataService.Core.CodeGen
 
                 sbValsFields.AppendFormat("\treadonly {0}: {1};", f.fieldName, dataType);
                 sbValsFields.AppendLine();
-            };
+            }
 
-            Action<Field> AddSimpleField = f =>
+            void AddSimpleField(Field f)
             {
                 string dataType = GetFieldDataType(f);
                 sbFields.AppendFormat("\tget {0}(): {1} {{ return this._aspect._getFieldVal('{0}'); }}", f.fieldName,
@@ -740,7 +753,7 @@ namespace RIAPP.DataService.Core.CodeGen
 
                 sbValsFields.AppendFormat("\t{0}{1}: {2};", (!f.isReadOnly || f.allowClientDefault) ? "" : "readonly ", f.fieldName, dataType);
                 sbValsFields.AppendLine();
-            };
+            }
 
             foreach (var fieldInfo in fieldInfos)
             {

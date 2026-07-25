@@ -1,5 +1,5 @@
 /*
-	Generated from: /api/demo/ts on 2026-07-23 at 21:37
+	Generated from: /api/demo/ts on 2026-07-25 at 20:49
 	Don't make manual changes here, they will be lost when this interface will be regenerated!
 */
 
@@ -7,6 +7,7 @@ import * as RIAPP from "jriapp-lib";
 
 
 // #region INTERFACE REGION
+
 export interface IAddressInfo2
 {
 	AddressId:number;
@@ -94,6 +95,7 @@ export enum TestEnum2
 	Two=2,
 	Three=3
 }
+
 // #endregion INTERFACE REGION
 
 export interface ISvcMethods
@@ -110,6 +112,7 @@ export interface ISvcMethods
 }
 
 // #region LISTS REGION
+
 export class TestModelListItem extends RIAPP.ListItem {
 	get Key():string { return <string>this._aspect._getProp('Key'); }
 	set Key(v:string) { this._aspect._setProp('Key', v); }
@@ -253,9 +256,11 @@ export class HistoryList extends RIAPP.BaseList<HistoryItemListItem> {
 		return 'HistoryList';
 	}
 }
+
 // #endregion LISTS REGION
 
 // #region COMPLEX TYPES REGION
+
 export class Customer_Contact1 extends RIAPP.ChildComplexProperty
 {
 	constructor(name: string, parent: RIAPP.BaseComplexProperty) {
@@ -289,7 +294,10 @@ export class Customer_CustomerName extends RIAPP.RootComplexProperty
 		return 'Customer_CustomerName';
 	}
 }
+
 // #endregion COMPLEX TYPES REGION
+
+// #region DBSETS REGION
 
 export interface IAddress
 {
@@ -338,7 +346,7 @@ export class AddressDb extends RIAPP.DbSet<Address>
        super(opts);
     }
 	findEntity(addressId: number): Address {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'AddressDb';
@@ -386,7 +394,7 @@ export class AddressInfoDb extends RIAPP.DbSet<AddressInfo>
        super(opts);
     }
 	findEntity(addressId: number): AddressInfo {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'AddressInfoDb';
@@ -450,7 +458,7 @@ export class CustomerDb extends RIAPP.DbSet<Customer>
        super(opts);
     }
 	findEntity(customerId: number): Customer {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'CustomerDb';
@@ -505,7 +513,7 @@ export class CustomerAddressDb extends RIAPP.DbSet<CustomerAddress>
        super(opts);
     }
 	findEntity(customerId: number, addressId: number): CustomerAddress {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'CustomerAddressDb';
@@ -550,7 +558,7 @@ export class CustomerJSONDb extends RIAPP.DbSet<CustomerJSON>
        super(opts);
     }
 	findEntity(customerId: number): CustomerJSON {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'CustomerJSONDb';
@@ -586,7 +594,7 @@ export class LookUpProductDb extends RIAPP.DbSet<LookUpProduct>
        super(opts);
     }
 	findEntity(productId: number): LookUpProduct {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'LookUpProductDb';
@@ -665,7 +673,7 @@ export class ProductDb extends RIAPP.DbSet<Product>
        super(opts);
     }
 	findEntity(productId: number): Product {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'ProductDb';
@@ -726,7 +734,7 @@ export class ProductCategoryDb extends RIAPP.DbSet<ProductCategory>
        super(opts);
     }
 	findEntity(productCategoryId: number): ProductCategory {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'ProductCategoryDb';
@@ -767,7 +775,7 @@ export class ProductDescriptionDb extends RIAPP.DbSet<ProductDescription>
        super(opts);
     }
 	findEntity(productDescriptionId: number): ProductDescription {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'ProductDescriptionDb';
@@ -808,7 +816,7 @@ export class ProductModelDb extends RIAPP.DbSet<ProductModel>
        super(opts);
     }
 	findEntity(productModelId: number): ProductModel {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'ProductModelDb';
@@ -856,7 +864,7 @@ export class ProductModelProductDescriptionDb extends RIAPP.DbSet<ProductModelPr
        super(opts);
     }
 	findEntity(productModelId: number, productDescriptionId: number, culture: string): ProductModelProductDescription {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'ProductModelProductDescriptionDb';
@@ -884,7 +892,7 @@ export class SalesInfoDb extends RIAPP.DbSet<SalesInfo>
        super(opts);
     }
 	findEntity(salesPerson: string): SalesInfo {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'SalesInfoDb';
@@ -943,7 +951,7 @@ export class SalesOrderDetailDb extends RIAPP.DbSet<SalesOrderDetail>
        super(opts);
     }
 	findEntity(salesOrderId: number, salesOrderDetailId: number): SalesOrderDetail {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'SalesOrderDetailDb';
@@ -1044,7 +1052,7 @@ export class SalesOrderHeaderDb extends RIAPP.DbSet<SalesOrderHeader>
        super(opts);
     }
 	findEntity(salesOrderId: number): SalesOrderHeader {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'SalesOrderHeaderDb';
@@ -1054,6 +1062,8 @@ export class SalesOrderHeaderDb extends RIAPP.DbSet<SalesOrderHeader>
 		return this.createQuery('ReadSalesOrderHeader');
 	}
 }
+
+// #endregion DBSETS REGION
 
 export interface IAssocs
 {

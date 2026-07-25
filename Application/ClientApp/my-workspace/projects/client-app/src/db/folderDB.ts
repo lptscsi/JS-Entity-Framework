@@ -1,5 +1,5 @@
 /*
-	Generated from: /api/folders/ts on 2026-07-23 at 21:38
+	Generated from: /api/folders/ts on 2026-07-25 at 20:51
 	Don't make manual changes here, they will be lost when this interface will be regenerated!
 */
 
@@ -10,6 +10,8 @@ import { ExProps } from "./ExProps";
 export interface ISvcMethods
 {
 }
+
+// #region DBSETS REGION
 
 export interface IFileSystemObject
 {
@@ -46,7 +48,7 @@ export class FileSystemObjectDb extends RIAPP.DbSet<FileSystemObject>
        super(opts);
     }
 	findEntity(key: string): FileSystemObject {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+		return this.findByPK(...arguments);
 	}
 	override toString(): string {
 		return 'FileSystemObjectDb';
@@ -84,6 +86,8 @@ export class FileSystemObjectDb extends RIAPP.DbSet<FileSystemObject>
 	defineFullPathField(getFunc: (item: FileSystemObject) => string | null) { this.defineCalculatedField('fullPath', getFunc); }
 	defineExtraPropsField(getFunc: (item: FileSystemObject) => ExProps) { this.defineCalculatedField('ExtraProps', getFunc); }
 }
+
+// #endregion DBSETS REGION
 
 export interface IAssocs
 {

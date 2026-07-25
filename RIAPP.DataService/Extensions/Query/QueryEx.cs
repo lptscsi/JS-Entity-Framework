@@ -51,7 +51,7 @@ namespace RIAPP.DataService.Core.Query
                 string fldName = si.fieldName;
                 if (!first)
                 {
-                    sb.Append(",");
+                    sb.Append(',');
                 }
 
                 sb.Append(fldName);
