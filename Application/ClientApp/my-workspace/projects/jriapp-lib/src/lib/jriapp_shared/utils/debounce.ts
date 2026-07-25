@@ -3,14 +3,14 @@ import { IDisposable, TFunc } from "../int";
 import { ERROR } from "./error";
 import { Utils } from "./utils";
 
-const error = ERROR, win = window, { check } = Utils;
+const error = ERROR, win = window, { check } = Utils, { _undefined } = check;
 
 export class Debounce implements IDisposable {
   private _timer: any;
   private _interval: number;
   private _fn: TFunc;
-  private _promise: Promise<void>;
-  private _resolve: () => void;
+  private _promise: Promise<any>;
+  private _resolve: (res: any) => void;
   private _reject: (err: any) => void;
 
   constructor(interval: number = 0) {
@@ -33,7 +33,7 @@ export class Debounce implements IDisposable {
     // the last wins
     this._fn = fn;
 
-    let promise: Promise<void> = this._promise;
+    let promise = this._promise;
 
     if (!promise) {
       this._promise = new Promise((resolve_it, reject_it) => {
@@ -67,9 +67,9 @@ export class Debounce implements IDisposable {
             const res = fn();
             if (!!res && check.isThenable(res)) {
               res.then(
-                () => {
+                (v) => {
                   if (!!resolve) {
-                    resolve();
+                    resolve(v);
                   }
                 }
                 , (err) => {
@@ -79,10 +79,9 @@ export class Debounce implements IDisposable {
 
                   error.handleError(win, err, win);
                 });
-            }
-            else {
+            } else {
               if (!!resolve) {
-                resolve();
+                resolve(res);
               }
             }
           } catch (err) {
@@ -101,20 +100,20 @@ export class Debounce implements IDisposable {
     return promise;
   }
   cancel(): void {
-    const resolve = this._resolve;
+    const resolve = this._resolve, timer = this._timer;
 
     this._promise = null;
     this._reject = null;
     this._resolve = null;
-
-    if (!!this._timer) {
-      clearTimeout(this._timer);
-    }
-    if (!!resolve) {
-      resolve();
-    }
     this._timer = null;
     this._fn = null;
+
+    if (!!timer) {
+      clearTimeout(timer);
+    }
+    if (!!resolve) {
+      resolve(_undefined);
+    }
   }
   get interval(): number {
     return this._interval;
