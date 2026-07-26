@@ -16,17 +16,17 @@ export interface IChildDataViewOptions<TItem extends IEntityItem> {
 }
 
 export class ChildDataView<TItem extends IEntityItem = IEntityItem> extends DataView<TItem> {
-  private _setParent: (parent: IEntityItem) => void;
-  private _getParent: () => IEntityItem;
-  private _association: Association;
+  private _setParent: (parent: IEntityItem | null) => void;
+  private _getParent: () => IEntityItem | null;
+  private _association: Association | null;
 
   constructor(options: IChildDataViewOptions<TItem>) {
-    let parentItem: IEntityItem = !options.parentItem ? null : options.parentItem;
+    let parentItem: IEntityItem | null = !options.parentItem ? null : options.parentItem;
     const assoc = options.association,
       opts = <IDataViewOptions<TItem>>coreUtils.extend({
-        dataSource: <ICollection<TItem>>null,
-        fn_itemsProvider: <(ds: ICollection<TItem>) => TItem[]>null,
-        fn_filter: <(item: TItem) => boolean>null
+        dataSource: null as ICollection<TItem> | null,
+        fn_itemsProvider: null as ((ds: ICollection<TItem>) => TItem[]) | null,
+        fn_filter: null as ((item: TItem) => boolean) | null
       }, options),
       oldFilter = opts.fn_filter;
 
@@ -38,7 +38,7 @@ export class ChildDataView<TItem extends IEntityItem = IEntityItem> extends Data
       return <TItem[]>assoc.getChildItems(parentItem);
     };
     opts.fn_filter = (item) => {
-      const isPC = assoc.isParentChild(parentItem, item);
+      const isPC = !!parentItem && assoc.isParentChild(parentItem, item);
       return isPC && (!oldFilter ? true : oldFilter(item));
     };
     opts.refreshTimeout = 350;
@@ -51,7 +51,7 @@ export class ChildDataView<TItem extends IEntityItem = IEntityItem> extends Data
       }
       return parentItem;
     };
-    this._setParent = (v: IEntityItem) => {
+    this._setParent = (v: IEntityItem | null) => {
       if (self.getIsStateDirty()) {
         return;
       }
@@ -87,13 +87,13 @@ export class ChildDataView<TItem extends IEntityItem = IEntityItem> extends Data
   override toString(): string {
     return !this._association ? "ChildDataView" : ("ChildDataView for " + this._association.toString());
   }
-  get parentItem(): IEntityItem {
+  get parentItem(): IEntityItem | null {
     return this._getParent();
   }
-  set parentItem(v: IEntityItem) {
+  set parentItem(v: IEntityItem | null) {
     this._setParent(v);
   }
-  get association(): Association {
+  get association(): Association | null {
     return this._association;
   }
 }

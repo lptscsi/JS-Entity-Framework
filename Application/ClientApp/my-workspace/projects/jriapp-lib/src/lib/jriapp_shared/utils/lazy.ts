@@ -7,8 +7,8 @@ const { isNt } = Checks;
 export type TValueFactory<T> = () => T;
 
 export class Lazy<T extends object> implements IDisposable {
-    private _val: T = null;
-    private _factory: TValueFactory<T>;
+    private _val: T | null | undefined = null;
+    private _factory: TValueFactory<T> | null;
 
     constructor(factory: TValueFactory<T>) {
         this._factory = factory;
@@ -18,15 +18,15 @@ export class Lazy<T extends object> implements IDisposable {
     }
     dispose(): void {
         if (this.IsValueCreated) {
-            if ("dispose" in this._val) {
+            if ("dispose" in this._val!) {
                 (this._val as unknown as IDisposable).dispose();
             }
         }
         this._val = void 0;
         this._factory = null;
     }
-    get Value(): T {
-        if (this._val === null) {
+    get Value(): T | null | undefined {
+        if (this._val === null && this._factory) {
             this._val = this._factory();
             if (isNt(this._val)) {
                 throw new Error("Lazy: the value factory did'not returned an object");

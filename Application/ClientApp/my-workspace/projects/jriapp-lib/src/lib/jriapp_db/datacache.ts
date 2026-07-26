@@ -89,9 +89,9 @@ export class DataCache extends BaseObject {
     const dbSet = this._query.dbSet, keyMap = this._itemsByKey;
     const res = page.keys.map((key) => {
       const kv = keyMap[key];
-      return (!kv) ? <IEntityItem>null : dbSet.createEntityFromObj(kv.val, kv.key);
+      return (!kv) ? null as IEntityItem | null : dbSet.createEntityFromObj(kv.val, kv.key);
     }).filter((item) => { return !!item; });
-    return res;
+    return res as IEntityItem[];
   }
   setPageItems(pageIndex: number, items: IEntityItem[]): void {
     this.deletePage(pageIndex);
@@ -140,7 +140,7 @@ export class DataCache extends BaseObject {
   hasPage(pageIndex: number): boolean {
     return !!this.getPage(pageIndex);
   }
-  getItemByKey(key: string): IEntityItem {
+  getItemByKey(key: string): IEntityItem | null {
     const kv = this._itemsByKey[key];
     if (!kv) {
       return null;

@@ -32,9 +32,9 @@ export class Association extends BaseObject {
   private _childToParentName: string;
   private _parentMap: { [key: string]: IEntityItem; };
   private _childMap: { [key: string]: IEntityItem[]; };
-  private _saveParentFKey: string;
-  private _saveChildFKey: string;
-  private _debounce: Debounce;
+  private _saveParentFKey: string | null;
+  private _saveChildFKey: string | null;
+  private _debounce: Debounce | null;
   private _notifyBound: () => void;
   private _changed: {
     [key: string]: {
@@ -91,15 +91,15 @@ export class Association extends BaseObject {
       return;
     }
     this.setDisposing();
-    this._debounce.dispose();
+    this._debounce!.dispose();
     this._debounce = null;
     this._changed = Indexer();
     this._unbindParentDS();
     this._unbindChildDS();
-    this._parentMap = null;
-    this._childMap = null;
-    this._parentFldInfos = null;
-    this._childFldInfos = null;
+    this._parentMap = {};
+    this._childMap = {};
+    this._parentFldInfos = [];
+    this._childFldInfos = [];
     super.dispose();
   }
   public override handleError(error: any, source: any): boolean {
@@ -112,21 +112,21 @@ export class Association extends BaseObject {
     }
     ds.addOnCollChanged((args) => {
       self._onParentCollChanged(args);
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
     ds.addOnBeginEdit((args) => {
       self._onParentEdit(args.item, true, false);
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
     ds.addOnEndEdit((args) => {
       self._onParentEdit(args.item, false, args.isCanceled);
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
     ds.addOnItemDeleting(() => {
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
     ds.addOnStatusChanged((args) => {
       self._onParentStatusChanged(args.item, args.oldStatus);
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
     ds.addOnCommitChanges((args) => {
       self._onParentCommitChanges(args.item, args.isBegin, args.isRejected, args.status);
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
   }
   protected _bindChildDS(): void {
     const self = this, ds = this._childDS;
@@ -135,19 +135,19 @@ export class Association extends BaseObject {
     }
     ds.addOnCollChanged((args) => {
       self._onChildCollChanged(args);
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
     ds.addOnBeginEdit((args) => {
       self._onChildEdit(args.item, true, false);
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
     ds.addOnEndEdit((args) => {
       self._onChildEdit(args.item, false, args.isCanceled);
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
     ds.addOnStatusChanged((args) => {
       self._onChildStatusChanged(args.item, args.oldStatus);
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
     ds.addOnCommitChanges((args) => {
       self._onChildCommitChanges(args.item, args.isBegin, args.isRejected, args.status);
-    }, self._uniqueID, null, TPriority.High);
+    }, self._uniqueID, undefined, TPriority.High);
   }
   protected _onParentCollChanged(args: ICollChangedArgs<IEntityItem>): void {
     const self = this, changedKeys = Indexer();
@@ -182,7 +182,7 @@ export class Association extends BaseObject {
         }
         break;
       default:
-        throw new Error(format(ERRS.ERR_COLLECTION_CHANGETYPE_INVALID, args.changeType));
+        throw new Error(format(ERRS.ERR_COLLECTION_CHANGETYPE_INVALID!, args.changeType));
     }
     self._notifyParentChanged(changed);
   }
@@ -200,7 +200,7 @@ export class Association extends BaseObject {
   }
   protected _onParentCommitChanges(item: IEntityItem, isBegin: boolean, isRejected: boolean, status: ITEM_STATUS): void {
     const self = this;
-    let fkey: string;
+    let fkey: string | null;
     if (isBegin) {
       if (isRejected && status === 'Added') {
         fkey = this._unMapParentItem(item);
@@ -229,9 +229,8 @@ export class Association extends BaseObject {
   }
   protected _checkParentFKey(item: IEntityItem): void {
     const self = this, savedKey = self._saveParentFKey;
-    let fkey: string;
     self._saveParentFKey = null;
-    fkey = self.getParentFKey(item);
+    let fkey = self.getParentFKey(item);
     if (fkey !== savedKey) {
       if (!!savedKey) {
         // first notify
@@ -250,7 +249,7 @@ export class Association extends BaseObject {
   }
   protected _onParentStatusChanged(item: IEntityItem, _oldStatus: ITEM_STATUS): void {
     const self = this, newStatus = item._aspect.status;
-    let fkey: string = null;
+    let fkey: string | null = null;
     let children: IEntityItem[];
     if (newStatus === 'Deleted') {
       children = self.getChildItems(item);
@@ -331,7 +330,7 @@ export class Association extends BaseObject {
         }
         break;
       default:
-        throw new Error(format(ERRS.ERR_COLLECTION_CHANGETYPE_INVALID, args.changeType));
+        throw new Error(format(ERRS.ERR_COLLECTION_CHANGETYPE_INVALID!, args.changeType));
     }
     self._notifyChildrenChanged(changed);
   }
@@ -365,7 +364,7 @@ export class Association extends BaseObject {
         self._changed[key] = res;
       }
 
-      this._debounce.enque(this._notifyBound);
+      this._debounce?.enque(this._notifyBound);
     }
   }
   private _notify(): void {
@@ -399,7 +398,7 @@ export class Association extends BaseObject {
   }
   protected _onChildCommitChanges(item: IEntityItem, isBegin: boolean, isRejected: boolean, status: ITEM_STATUS): void {
     const self = this;
-    let fkey: string;
+    let fkey: string | null;
     if (isBegin) {
       if (isRejected && status === 'Added') {
         fkey = this._unMapChildItem(item);
@@ -455,7 +454,7 @@ export class Association extends BaseObject {
   }
   protected _onChildStatusChanged(item: IEntityItem, _oldStatus: ITEM_STATUS): void {
     const self = this, newStatus = item._aspect.status;
-    let fkey = self.getChildFKey(item);
+    let fkey: string | null = self.getChildFKey(item);
     if (!fkey) {
       return;
     }
@@ -466,7 +465,7 @@ export class Association extends BaseObject {
       }
     }
   }
-  protected _getItemKey(finf: IFieldInfo[], ds: DbSet, item: IEntityItem): string {
+  protected _getItemKey(finf: IFieldInfo[], ds: DbSet, item: IEntityItem): string | null {
     const arr: string[] = [], internal = ds._getInternal(), len = finf.length;
     for (let i = 0; i < len; i += 1) {
       const val = (<any>item)[finf[i].fieldName];
@@ -488,9 +487,9 @@ export class Association extends BaseObject {
     this._parentMap = Indexer();
     self._notifyParentChanged(fkeys);
   }
-  protected _unMapChildItem(item: IEntityItem): string {
-    let fkey: string, arr: IEntityItem[], idx: number, changedKey: string = null;
-    fkey = this.getChildFKey(item);
+  protected _unMapChildItem(item: IEntityItem): string | null {
+    let arr: IEntityItem[], idx: number, changedKey: string | null = null;
+    let fkey = this.getChildFKey(item);
     if (!!fkey) {
       arr = this._childMap[fkey];
       if (!!arr) {
@@ -505,9 +504,9 @@ export class Association extends BaseObject {
     }
     return changedKey;
   }
-  protected _unMapParentItem(item: IEntityItem): string {
-    let fkey: string, changedKey: string = null;
-    fkey = this.getParentFKey(item);
+  protected _unMapParentItem(item: IEntityItem): string | null {
+    let changedKey: string | null = null;
+    let fkey = this.getParentFKey(item);
     if (!!fkey && !!this._parentMap[fkey]) {
       delete this._parentMap[fkey];
       changedKey = fkey;
@@ -522,7 +521,7 @@ export class Association extends BaseObject {
       if (status === 'Deleted') {
         continue;
       }
-      const fkey: string = this.getParentFKey(item);
+      const fkey: string | null = this.getParentFKey(item);
       if (!!fkey) {
         const old: IEntityItem = this._parentMap[fkey];
         if (old !== item) {
@@ -561,7 +560,7 @@ export class Association extends BaseObject {
       if (status === 'Deleted') {
         continue;
       }
-      const fkey: string = this.getChildFKey(item);
+      const fkey: string | null = this.getChildFKey(item);
       if (!!fkey) {
         let arr: IEntityItem[] = this._childMap[fkey];
         if (!arr) {
@@ -601,13 +600,13 @@ export class Association extends BaseObject {
     this._resetChildMap();
     return this._mapChildren(this._childDS.items);
   }
-  getParentFKey(item: IEntityItem): string {
+  getParentFKey(item: IEntityItem): string | null {
     if (!!item && item._aspect.isNew) {
       return item._key;
     }
     return this._getItemKey(this._parentFldInfos, this._parentDS, item);
   }
-  getChildFKey(item: IEntityItem): string {
+  getChildFKey(item: IEntityItem): string | null {
     if (!!item && !!this._childToParentName) {
       // _getFieldVal for childToParentName can store temporary parent's key (which is generated on the client)
       // we first check if it returns it
@@ -641,21 +640,25 @@ export class Association extends BaseObject {
     }
     try {
       const fkey = this.getParentFKey(parent);
-      arr = this._childMap[fkey];
+      if (!!fkey) {
+        arr = this._childMap[fkey];
+      }
     } catch (err) {
       utils.err.reThrow(err, this.handleError(err, this));
     }
     return (!arr) ? [] : arr;
   }
   // get the parent for child item
-  getParentItem(item: IEntityItem): IEntityItem {
-    let obj: IEntityItem = null;
+  getParentItem(item: IEntityItem | null): IEntityItem | null {
+    let obj: IEntityItem | null = null;
     if (!item) {
       return obj;
     }
     try {
       const fkey = this.getChildFKey(item);
-      obj = this._parentMap[fkey];
+      if (!!fkey) {
+        obj = this._parentMap[fkey];
+      }
     } catch (err) {
       utils.err.reThrow(err, this.handleError(err, this));
     }

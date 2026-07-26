@@ -2,8 +2,8 @@ import { ChangeDetectorRef, Directive, Host, OnDestroy, OnInit, Self } from "@an
 import { IErrors, Utils } from "jriapp-lib";
 import { DomHandler } from "primeng/dom";
 import { EditableRow } from 'primeng/table';
-import { TableJriapDirective } from "projects/client-app/src/directives/table-jriap.directive";
-import { IEntityItem } from "projects/jriapp-lib/src/public-api";
+import { TableJriapDirective } from "./table-jriap.directive";
+import { IEntityItem } from "jriapp-lib";
 import { Subscription } from "rxjs";
 
 
@@ -28,7 +28,7 @@ export class TableRowJriapDirective implements OnInit, OnDestroy  {
     this.subscription.add(this.tableJriap.errors$.subscribe({
       next: (errs) => {
         const item: IEntityItem = this.row.data;
-        const itemErrs: IErrors = !errs ? null : errs[item._key];
+        const itemErrs: IErrors | null = !errs ? null : errs[item._key];
         if (!!itemErrs) {
           DomHandler.addClass(this.row.el.nativeElement, 'ng-invalid');
           // instead - it is better to add message service here or tooltip service
@@ -38,7 +38,7 @@ export class TableRowJriapDirective implements OnInit, OnDestroy  {
           DomHandler.removeClass(this.row.el.nativeElement, 'ng-invalid');
         }
       },
-      error: (ex) => {
+      error: (ex: any) => {
         console.error(ex);
       }
     }));

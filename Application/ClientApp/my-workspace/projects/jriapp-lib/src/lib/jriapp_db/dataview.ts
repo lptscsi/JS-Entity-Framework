@@ -28,21 +28,21 @@ const enum VIEW_EVENTS {
 
 export interface IDataViewOptions<TItem extends ICollectionItem = ICollectionItem> {
   dataSource: ICollection<TItem>;
-  fn_filter?: (item: TItem) => boolean;
-  fn_sort?: (item1: TItem, item2: TItem) => number;
-  fn_itemsProvider?: (ds: ICollection<TItem>) => TItem[];
+  fn_filter?: ((item: TItem) => boolean) | null;
+  fn_sort?: ((item1: TItem, item2: TItem) => number) | null;
+  fn_itemsProvider?: ((ds: ICollection<TItem>) => TItem[]) | null;
   refreshTimeout?: number;
   // can be used, if we want to delegate sorting to the underlying dataSource, instead of the default sortLocal
-  fn_sortHandler?: (this: DataView<TItem>, fieldNames: string[], sortOrder: SORT_ORDER) => IPromise<any>;
+  fn_sortHandler?: ((this: DataView<TItem>, fieldNames: string[], sortOrder: SORT_ORDER) => IPromise<any>) | null;
 }
 
 export class DataView<TItem extends ICollectionItem = ICollectionItem> extends BaseCollection<TItem> {
   private _dataSource: ICollection<TItem>;
-  private _fn_filter: (item: TItem) => boolean | null;
-  private _fn_sort: (item1: TItem, item2: TItem) => number | null;
-  private _fn_itemsProvider: (ds: ICollection<TItem>) => TItem[] | null;
-  private _fn_sortHandler: (this: DataView<TItem>, fieldNames: string[], sortOrder: SORT_ORDER) => IPromise<any> | null;
-  private _isAddingNew: boolean;
+  private _fn_filter: ((item: TItem) => boolean) | null;
+  private _fn_sort: ((item1: TItem, item2: TItem) => number) | null;
+  private _fn_itemsProvider: ((ds: ICollection<TItem>) => TItem[]) | null;
+  private _fn_sortHandler: ((this: DataView<TItem>, fieldNames: string[], sortOrder: SORT_ORDER) => IPromise<any>) | null;
+  private _isAddingNew: boolean = false;
   private _refreshDebounce: Debounce;
 
   constructor(options: IDataViewOptions<TItem>) {
@@ -69,7 +69,6 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
     this.setDisposing();
     this._refreshDebounce.dispose();
     this._unbindDS();
-    this._dataSource = null;
     this._fn_filter = null;
     this._fn_sort = null;
     this._fn_sortHandler = null;
@@ -244,15 +243,15 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
         break;
       case 'Remap':
         {
-          const item = self.getItemByKey(args.old_key);
+          const item = self.getItemByKey(args.old_key!);
           if (!!item) {
-            self._remapItem(args.old_key, args.new_key, item);
+            self._remapItem(args.old_key!, args.new_key!, item);
             self._onCollectionChanged(args);
           }
         }
         break;
       default:
-        throw new Error(format(ERRS.ERR_COLLECTION_CHANGETYPE_INVALID, args.changeType));
+        throw new Error(format(ERRS.ERR_COLLECTION_CHANGETYPE_INVALID!, args.changeType));
     }
   }
   protected _onDSStatusChanged(args: ICollItemStatusArgs<TItem>): void {
@@ -260,7 +259,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
 
     if (!self.getItemByKey(key)) {
       if (canFilter) {
-        const isOk = self._fn_filter(item);
+        const isOk = self._fn_filter!(item);
         if (isOk) {
           self.appendItems([item]);
         }
@@ -268,7 +267,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
     } else {
       self._onItemStatusChanged(item, oldStatus);
       if (canFilter) {
-        const isOk = self._fn_filter(item);
+        const isOk = self._fn_filter!(item);
         if (!isOk) {
           self.removeItem(item);
         }
@@ -285,13 +284,13 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
       if (!!self.getItemByKey(args.item._key)) {
         self._onEditing(args.item, true, false);
       }
-    }, self.uniqueID, null, TPriority.AboveNormal);
+    }, self.uniqueID, undefined, TPriority.AboveNormal);
     ds.addOnEndEdit((args) => {
       let isOk: boolean;
       const item = args.item, canFilter = !!self._fn_filter;
       if (!self.getItemByKey(item._key)) {
         if (!args.isCanceled && canFilter) {
-          isOk = self._fn_filter(item);
+          isOk = self._fn_filter!(item);
           if (isOk) {
             self.appendItems([item]);
           }
@@ -299,25 +298,25 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
       } else {
         self._onEditing(item, false, args.isCanceled);
         if (!args.isCanceled && canFilter) {
-          isOk = self._fn_filter(item);
+          isOk = self._fn_filter!(item);
           if (!isOk) {
             self.removeItem(item);
           }
         }
       }
-    }, self.uniqueID, null, TPriority.AboveNormal);
+    }, self.uniqueID, undefined, TPriority.AboveNormal);
     ds.addOnErrorsChanged((args) => {
       if (!!self.getItemByKey(args.item._key)) {
         self._getInternal().onErrorsChanged(args);
       }
-    }, self.uniqueID, null, TPriority.AboveNormal);
+    }, self.uniqueID, undefined, TPriority.AboveNormal);
     ds.addOnStatusChanged(self._onDSStatusChanged, self.uniqueID, self, TPriority.AboveNormal);
 
     ds.addOnItemDeleting((args) => {
       if (!!self.getItemByKey(args.item._key)) {
         self._onItemDeleting(args);
       }
-    }, self.uniqueID, null, TPriority.AboveNormal);
+    }, self.uniqueID, undefined, TPriority.AboveNormal);
     ds.addOnItemAdded((args) => {
       if (self._isAddingNew) {
         if (!self.getItemByKey(args.item._key)) {
@@ -327,12 +326,12 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
         self._onEditing(args.item, true, false);
         self._onItemAdded(args.item);
       }
-    }, self.uniqueID, null, TPriority.AboveNormal);
+    }, self.uniqueID, undefined, TPriority.AboveNormal);
     ds.addOnItemAdding((args) => {
       if (self._isAddingNew) {
         self._onItemAdding(args.item);
       }
-    }, self.uniqueID, null, TPriority.AboveNormal);
+    }, self.uniqueID, undefined, TPriority.AboveNormal);
   }
   protected _unbindDS(): void {
     const self = this, ds = this._dataSource;
@@ -376,7 +375,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
   protected _createNew(): TItem {
     throw new Error("Not implemented");
   }
-  override _getStrValue(val: any, fieldInfo: IFieldInfo): string {
+  override _getStrValue(val: any, fieldInfo: IFieldInfo): string | null {
     return (<BaseCollection<TItem>>this._dataSource)._getInternal().getStrValue(val, fieldInfo);
   }
   // override
@@ -408,7 +407,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
     return this._fillItems({ items: items, reason: 'None', clear: false, isAppend: true });
   }
   override addNew(): TItem {
-    let item: TItem = null;
+    let item: TItem | null = null;
     this._isAddingNew = true;
     try {
       item = this._dataSource.addNew();
@@ -465,7 +464,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
   override get permissions(): IPermissions {
     return this._dataSource.permissions;
   }
-  get fn_filter(): (item: TItem) => boolean {
+  get fn_filter(): ((item: TItem) => boolean) | null {
     return this._fn_filter;
   }
   set fn_filter(v) {
@@ -474,7 +473,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
       this._refresh('None');
     }
   }
-  get fn_sort(): (item1: TItem, item2: TItem) => number {
+  get fn_sort(): ((item1: TItem, item2: TItem) => number) | null {
     return this._fn_sort;
   }
   set fn_sort(v) {
@@ -483,7 +482,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
       this._refresh('Sorting');
     }
   }
-  get fn_itemsProvider(): (ds: ICollection<TItem>) => TItem[] {
+  get fn_itemsProvider(): ((ds: ICollection<TItem>) => TItem[]) | null {
     return this._fn_itemsProvider;
   }
   set fn_itemsProvider(v) {
@@ -492,7 +491,7 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
       this._refresh('Refresh');
     }
   }
-  get fn_sortHandler(): (this: DataView<TItem>, fieldNames: string[], sortOrder: SORT_ORDER) => IPromise<any> | null {
+  get fn_sortHandler(): ((this: DataView<TItem>, fieldNames: string[], sortOrder: SORT_ORDER) => IPromise<any>) | null {
     return this._fn_sortHandler;
   }
   set fn_sortHandler(v) {

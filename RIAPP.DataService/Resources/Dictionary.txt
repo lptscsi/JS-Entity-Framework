@@ -5,8 +5,8 @@
 	override itemFactory(aspect: RIAPP.ListItemAspect): {{ITEM_TYPE_NAME}} {
 		return new {{ITEM_TYPE_NAME}}(aspect);
 	}
-	findItem({{PK_VALS}}): {{ITEM_TYPE_NAME}} {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+	findItem({{PK_VALS}}): {{ITEM_TYPE_NAME}} | null {
+		return this.findByPK(...arguments);
 	}
 	override toString() {
 		return '{{DICT_NAME}}';

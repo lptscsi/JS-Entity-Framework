@@ -1,12 +1,12 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import {
-    BaseObject,
-    LocaleERRS as ERRS,
-    IBaseObject,
-    IErrorNotification,
-    IValidationInfo,
-    TEventHandler,
-    Utils
+  BaseObject,
+  LocaleERRS as ERRS,
+  IBaseObject,
+  IErrorNotification,
+  IValidationInfo,
+  TEventHandler,
+  Utils
 } from "../jriapp_shared";
 import { IFieldInfo } from "../jriapp_shared/collection/int";
 import { EntityAspect } from "./entity_aspect";
@@ -52,7 +52,7 @@ export abstract class BaseComplexProperty extends BaseObject implements IBaseCom
   getPropertyByName(name: string): IFieldInfo {
     const arrProps = this.getProperties().filter((f) => { return f.fieldName === name; });
     if (!arrProps || arrProps.length !== 1) {
-      throw new Error(format(ERRS.ERR_ASSERTION_FAILED, "arrProps.length === 1"));
+      throw new Error(format(ERRS.ERR_ASSERTION_FAILED!, "arrProps.length === 1"));
     }
     return arrProps[0];
   }
@@ -60,8 +60,8 @@ export abstract class BaseComplexProperty extends BaseObject implements IBaseCom
     return this.getEntity().getIsHasErrors();
   }
   addOnErrorsChanged(fn: TEventHandler, nmspace?: string, context?: any): void {
-    this.getEntity().addOnErrorsChanged(function (this: any, args) { 
-      fn.apply(this, [args]); 
+    this.getEntity().addOnErrorsChanged(function (this: any, args) {
+      fn.apply(this, [args]);
     }, nmspace, context);
   }
   offOnErrorsChanged(nmspace?: string): void {
@@ -104,7 +104,7 @@ export class RootComplexProperty extends BaseComplexProperty {
     return this._entity.getFieldInfo(this.getName());
   }
   getProperties(): IFieldInfo[] {
-    return this.getFieldInfo().nested;
+    return this.getFieldInfo().nested ?? [];
   }
   getEntity(): EntityAspect {
     return this._entity;
@@ -139,7 +139,7 @@ export class ChildComplexProperty extends BaseComplexProperty implements IChildC
     return this._parent.getPropertyByName(name);
   }
   getProperties(): IFieldInfo[] {
-    return this.getFieldInfo().nested;
+    return this.getFieldInfo().nested ?? [];
   }
   getFullPath(name: string): string {
     return this._parent._getFullPath(this.getName() + "." + name);
@@ -156,7 +156,7 @@ export class ChildComplexProperty extends BaseComplexProperty implements IChildC
       parent = (<ChildComplexProperty>parent).getParent();
     }
     if (!parent || !(parent instanceof RootComplexProperty)) {
-      throw new Error(format(ERRS.ERR_ASSERTION_FAILED, "parent instanceof RootComplexProperty"));
+      throw new Error(format(ERRS.ERR_ASSERTION_FAILED!, "parent instanceof RootComplexProperty"));
     }
     return parent;
   }

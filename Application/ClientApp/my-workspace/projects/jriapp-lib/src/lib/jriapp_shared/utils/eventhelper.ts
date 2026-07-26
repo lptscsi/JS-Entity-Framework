@@ -111,7 +111,7 @@ class EventList {
 const evList = EventList;
 
 export class EventHelper {
-  static removeNS(ev: IIndexer<IEventList>, ns?: string): void {
+  static removeNS(ev: IIndexer<IEventList> | null | undefined, ns?: string | null): void {
     if (!ev) {
       return;
     }
@@ -127,17 +127,17 @@ export class EventHelper {
       }
     }
   }
-  static add(ev: IIndexer<IEventList>, name: string, handler: TEventHandler, nmspace?: string, context?: object, priority?: TPriority): void {
+  static add(ev: IIndexer<IEventList>, name: string, handler: TEventHandler, nmspace?: string | null, context?: object | null, priority?: TPriority | null): void {
     if (!ev) {
       debug.checkStartDebugger();
-      throw new Error(format(ERRS.ERR_ASSERTION_FAILED, "ev is a valid object"));
+      throw new Error(format(ERRS.ERR_ASSERTION_FAILED!, "ev is a valid object"));
     }
     if (!isFunc(handler)) {
-      throw new Error(ERRS.ERR_EVENT_INVALID_FUNC);
+      throw new Error(ERRS.ERR_EVENT_INVALID_FUNC!);
     }
 
     if (!name) {
-      throw new Error(format(ERRS.ERR_EVENT_INVALID, "[Empty]"));
+      throw new Error(format(ERRS.ERR_EVENT_INVALID!, "[Empty]"));
     }
 
     const n = name, ns = !nmspace ? "*" : "" + nmspace;
@@ -149,11 +149,11 @@ export class EventHelper {
       ev[n] = list = evList.Create();
     }
 
-    evList.append(list, node, ns, priority);
+    evList.append(list, node, ns, priority ?? TPriority.Normal);
   }
-  static remove(ev: IIndexer<IEventList>, name?: string, nmspace?: string): void {
+  static remove(ev: IIndexer<IEventList> | null | undefined, name?: string | null, nmspace?: string | null): void {
     if (!ev) {
-      return null;
+      return;
     }
     const ns = !nmspace ? "*" : "" + nmspace;
 

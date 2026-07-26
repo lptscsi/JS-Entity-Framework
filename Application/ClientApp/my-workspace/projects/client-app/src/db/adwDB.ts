@@ -1,5 +1,5 @@
 /*
-	Generated from: /api/demo/ts on 2026-07-25 at 20:49
+	Generated from: /api/demo/ts on 2026-07-26 at 10:53
 	Don't make manual changes here, they will be lost when this interface will be regenerated!
 */
 
@@ -138,8 +138,8 @@ export class TestDictionary extends RIAPP.BaseDictionary<TestModelListItem> {
 	override itemFactory(aspect: RIAPP.ListItemAspect): TestModelListItem {
 		return new TestModelListItem(aspect);
 	}
-	findItem(key: string): TestModelListItem {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+	findItem(key: string): TestModelListItem | null {
+		return this.findByPK(...arguments);
 	}
 	override toString() {
 		return 'TestDictionary';
@@ -175,8 +175,8 @@ export class KeyValDictionary extends RIAPP.BaseDictionary<KeyValListItem> {
 	override itemFactory(aspect: RIAPP.ListItemAspect): KeyValListItem {
 		return new KeyValListItem(aspect);
 	}
-	findItem(key: number): KeyValListItem {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+	findItem(key: number): KeyValListItem | null {
+		return this.findByPK(...arguments);
 	}
 	override toString() {
 		return 'KeyValDictionary';
@@ -200,8 +200,8 @@ export class StrKeyValDictionary extends RIAPP.BaseDictionary<StrKeyValListItem>
 	override itemFactory(aspect: RIAPP.ListItemAspect): StrKeyValListItem {
 		return new StrKeyValListItem(aspect);
 	}
-	findItem(key: string): StrKeyValListItem {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+	findItem(key: string): StrKeyValListItem | null {
+		return this.findByPK(...arguments);
 	}
 	override toString() {
 		return 'StrKeyValDictionary';
@@ -227,8 +227,8 @@ export class RadioValDictionary extends RIAPP.BaseDictionary<RadioValListItem> {
 	override itemFactory(aspect: RIAPP.ListItemAspect): RadioValListItem {
 		return new RadioValListItem(aspect);
 	}
-	findItem(key: string): RadioValListItem {
-		return this.findByPK(RIAPP.Utils.arr.fromList(arguments));
+	findItem(key: string): RadioValListItem | null {
+		return this.findByPK(...arguments);
 	}
 	override toString() {
 		return 'RadioValDictionary';
@@ -277,7 +277,7 @@ export class Customer_Contact1 extends RIAPP.ChildComplexProperty
 
 export class Customer_CustomerName extends RIAPP.RootComplexProperty 
 {
-	private _Contact: Customer_Contact1;
+	private _Contact: Customer_Contact1 | null;
 	constructor(name: string, owner: RIAPP.EntityAspect) {
 		super(name, owner);
 		this._Contact = null;
@@ -345,7 +345,7 @@ export class AddressDb extends RIAPP.DbSet<Address>
        opts.itemFactory = (aspect) => new Address(aspect);
        super(opts);
     }
-	findEntity(addressId: number): Address {
+	findEntity(addressId: number): Address | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -356,7 +356,7 @@ export class AddressDb extends RIAPP.DbSet<Address>
 	}): RIAPP.DataQuery<Address>
 	{
 		var query = this.createQuery('ReadAddressByIds');
-		query.params = args;
+		query.params = args ?? {};
 		return query;
 	}
 	createReadAddressQuery(): RIAPP.DataQuery<Address>
@@ -393,7 +393,7 @@ export class AddressInfoDb extends RIAPP.DbSet<AddressInfo>
        opts.itemFactory = (aspect) => new AddressInfo(aspect);
        super(opts);
     }
-	findEntity(addressId: number): AddressInfo {
+	findEntity(addressId: number): AddressInfo | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -423,7 +423,7 @@ export interface ICustomer
 
 export class Customer extends RIAPP.Entity 
 {
-	private _CustomerName: Customer_CustomerName;
+	private _CustomerName: Customer_CustomerName | null = null;
 	get CustomerName(): Customer_CustomerName { if (!this._CustomerName) {this._CustomerName = new Customer_CustomerName('CustomerName', this._aspect);} return this._CustomerName; }
 	get CustomerId(): number { return this._aspect._getFieldVal('CustomerId'); }
 	get CompanyName(): string | null { return this._aspect._getFieldVal('CompanyName'); }
@@ -457,7 +457,7 @@ export class CustomerDb extends RIAPP.DbSet<Customer>
        opts.itemFactory = (aspect) => new Customer(aspect);
        super(opts);
     }
-	findEntity(customerId: number): Customer {
+	findEntity(customerId: number): Customer | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -468,7 +468,7 @@ export class CustomerDb extends RIAPP.DbSet<Customer>
 	}): RIAPP.DataQuery<Customer>
 	{
 		var query = this.createQuery('ReadCustomer');
-		query.params = args;
+		query.params = args ?? {};
 		return query;
 	}
 	defineCustomerName_NameField(getFunc: (item: Customer) => string | null) { this.defineCalculatedField('CustomerName.Name', getFunc); }
@@ -512,7 +512,7 @@ export class CustomerAddressDb extends RIAPP.DbSet<CustomerAddress>
        opts.itemFactory = (aspect) => new CustomerAddress(aspect);
        super(opts);
     }
-	findEntity(customerId: number, addressId: number): CustomerAddress {
+	findEntity(customerId: number, addressId: number): CustomerAddress | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -523,7 +523,7 @@ export class CustomerAddressDb extends RIAPP.DbSet<CustomerAddress>
 	}): RIAPP.DataQuery<CustomerAddress>
 	{
 		var query = this.createQuery('ReadAddressForCustomers');
-		query.params = args;
+		query.params = args ?? {};
 		return query;
 	}
 	createReadCustomerAddressQuery(): RIAPP.DataQuery<CustomerAddress>
@@ -557,7 +557,7 @@ export class CustomerJSONDb extends RIAPP.DbSet<CustomerJSON>
        opts.itemFactory = (aspect) => new CustomerJSON(aspect);
        super(opts);
     }
-	findEntity(customerId: number): CustomerJSON {
+	findEntity(customerId: number): CustomerJSON | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -593,7 +593,7 @@ export class LookUpProductDb extends RIAPP.DbSet<LookUpProduct>
        opts.itemFactory = (aspect) => new LookUpProduct(aspect);
        super(opts);
     }
-	findEntity(productId: number): LookUpProduct {
+	findEntity(productId: number): LookUpProduct | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -672,7 +672,7 @@ export class ProductDb extends RIAPP.DbSet<Product>
        opts.itemFactory = (aspect) => new Product(aspect);
        super(opts);
     }
-	findEntity(productId: number): Product {
+	findEntity(productId: number): Product | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -683,7 +683,7 @@ export class ProductDb extends RIAPP.DbSet<Product>
 	}): RIAPP.DataQuery<Product>
 	{
 		var query = this.createQuery('ReadProductByIds');
-		query.params = args;
+		query.params = args ?? {};
 		return query;
 	}
 	createReadProductQuery(args?: {
@@ -692,7 +692,7 @@ export class ProductDb extends RIAPP.DbSet<Product>
 	}): RIAPP.DataQuery<Product>
 	{
 		var query = this.createQuery('ReadProduct');
-		query.params = args;
+		query.params = args ?? {};
 		return query;
 	}
 	defineIsActiveField(getFunc: (item: Product) => boolean | null) { this.defineCalculatedField('IsActive', getFunc); }
@@ -733,7 +733,7 @@ export class ProductCategoryDb extends RIAPP.DbSet<ProductCategory>
        opts.itemFactory = (aspect) => new ProductCategory(aspect);
        super(opts);
     }
-	findEntity(productCategoryId: number): ProductCategory {
+	findEntity(productCategoryId: number): ProductCategory | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -774,7 +774,7 @@ export class ProductDescriptionDb extends RIAPP.DbSet<ProductDescription>
        opts.itemFactory = (aspect) => new ProductDescription(aspect);
        super(opts);
     }
-	findEntity(productDescriptionId: number): ProductDescription {
+	findEntity(productDescriptionId: number): ProductDescription | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -815,7 +815,7 @@ export class ProductModelDb extends RIAPP.DbSet<ProductModel>
        opts.itemFactory = (aspect) => new ProductModel(aspect);
        super(opts);
     }
-	findEntity(productModelId: number): ProductModel {
+	findEntity(productModelId: number): ProductModel | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -863,7 +863,7 @@ export class ProductModelProductDescriptionDb extends RIAPP.DbSet<ProductModelPr
        opts.itemFactory = (aspect) => new ProductModelProductDescription(aspect);
        super(opts);
     }
-	findEntity(productModelId: number, productDescriptionId: number, culture: string): ProductModelProductDescription {
+	findEntity(productModelId: number, productDescriptionId: number, culture: string): ProductModelProductDescription | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -891,7 +891,7 @@ export class SalesInfoDb extends RIAPP.DbSet<SalesInfo>
        opts.itemFactory = (aspect) => new SalesInfo(aspect);
        super(opts);
     }
-	findEntity(salesPerson: string): SalesInfo {
+	findEntity(salesPerson: string): SalesInfo | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -950,7 +950,7 @@ export class SalesOrderDetailDb extends RIAPP.DbSet<SalesOrderDetail>
        opts.itemFactory = (aspect) => new SalesOrderDetail(aspect);
        super(opts);
     }
-	findEntity(salesOrderId: number, salesOrderDetailId: number): SalesOrderDetail {
+	findEntity(salesOrderId: number, salesOrderDetailId: number): SalesOrderDetail | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -1051,7 +1051,7 @@ export class SalesOrderHeaderDb extends RIAPP.DbSet<SalesOrderHeader>
        opts.itemFactory = (aspect) => new SalesOrderHeader(aspect);
        super(opts);
     }
-	findEntity(salesOrderId: number): SalesOrderHeader {
+	findEntity(salesOrderId: number): SalesOrderHeader | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {

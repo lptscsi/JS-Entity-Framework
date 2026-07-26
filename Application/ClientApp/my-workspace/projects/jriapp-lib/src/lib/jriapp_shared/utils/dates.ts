@@ -17,7 +17,7 @@ export const enum TIME_KIND {
 
 export type TIME_RANGE = TIME_KIND.YEAR | TIME_KIND.MONTH | TIME_KIND.WEEK | TIME_KIND.DAY;
 
-function strToDate(val: string, format: string = "YYYYMMDD"): Date {
+function strToDate(val: string, format: string = "YYYYMMDD"): Date | null {
     if (!val) {
         return null;
     }
@@ -25,7 +25,7 @@ function strToDate(val: string, format: string = "YYYYMMDD"): Date {
     const d = dayjs(val, format, true);
 
     if (!d.isValid()) {
-        throw new Error(formatStr(ERRS.ERR_CONV_INVALID_DATE, val));
+        throw new Error(formatStr(ERRS.ERR_CONV_INVALID_DATE!, val));
     }
     return d.toDate();
 }
@@ -50,7 +50,7 @@ export class DateUtils {
         const d = dayjs(val, format, true);
         return d.isValid();
     }
-    static readonly strToDate: (val: string, format?: string) => Date = strToDate;
+    static readonly strToDate: (val: string, format?: string) => Date | null = strToDate;
     static strToDatePartial(format?: string) {
         return (val: string) => strToDate(val, format);
     }

@@ -95,7 +95,7 @@ class Deferred<T = any> implements IStatefulDeferred<T> {
     private readonly _isSync: boolean;
     private _stack: Array<Callback>;
     private _state: PromiseState;
-    private _value: T;
+    private _value: T | null | undefined;
     private _error: any;
 
     constructor(promise: IStatefulPromise<T>, isSync: boolean = false) {
@@ -222,7 +222,7 @@ class Deferred<T = any> implements IStatefulDeferred<T> {
 export class StatefulPromise<T = any> implements IStatefulPromise<T> {
     private _deferred: Deferred<T>;
 
-    constructor(fn: (resolve: (res?: TResolved<T>) => void, reject: (err?: any) => void) => void, isSync: boolean = false) {
+    constructor(fn: ((resolve: (res?: TResolved<T>) => void, reject: (err?: any) => void) => void) | null, isSync: boolean = false) {
         const deferred = new Deferred<T>(this, isSync);
         this._deferred = deferred;
         if (!!fn) {
@@ -295,7 +295,7 @@ export class StatefulPromise<T = any> implements IStatefulPromise<T> {
 export class CancellationTokenSource implements ICancellationTokenSource {
     private _callbacks: { (reason?: string): void }[];
     private _isCancelled: boolean;
-    private _reason: string;
+    private _reason: string | undefined;
 
     constructor() {
         this._callbacks = [];
@@ -347,18 +347,18 @@ export class AbortablePromise<T = any> extends StatefulPromise implements IAbort
 
         if (!!fn) {
             this._tokenSource = new CancellationTokenSource();
-            const self = this, deferred = self.deferred(), tokenSource = self._tokenSource;
+            const deferred = this.deferred(), tokenSource = this._tokenSource;
 
-            self.catch((err) => {
-                if (!!self._tokenSource && ERROR.checkIsAbort(err)) {
-                    self._tokenSource.cancel();
+            this.catch((err) => {
+                if (!!this._tokenSource && ERROR.checkIsAbort(err)) {
+                    this._tokenSource.cancel();
                 }
             }).finally(() => {
-                self._tokenSource = null;
+                this._tokenSource = null;
             });
 
             getTaskQueue().enque(() => {
-                fn((res?: unknown) => deferred.resolve(res as T), (err?: any) => deferred.reject(err), tokenSource.token);
+                fn((res?: unknown) => deferred.resolve(res as T), (err?: any) => deferred.reject(err), tokenSource!.token);
             });
         }
     }

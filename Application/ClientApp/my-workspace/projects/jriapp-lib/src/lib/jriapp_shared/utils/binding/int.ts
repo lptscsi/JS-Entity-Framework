@@ -14,13 +14,13 @@ export type TBindingMode = "OneTime" | "OneWay" | "TwoWay" | "BackWay";
 
 // --Binding interfaces
 export type TBindingOptions = {
-  targetPath: string;
-  sourcePath?: string;
-  target?: IBaseObject;
+  targetPath: string | null;
+  sourcePath?: string | null;
+  target?: IBaseObject | null;
   source?: any;
   isSourceFixed?: boolean;
   mode?: BINDING_MODE;
-  converter?: IConverter;
+  converter?: IConverter | null;
   converterParam?: any;
 };
 
@@ -37,15 +37,15 @@ export type TBindingInfo = {
 };
 
 export interface IBinding extends IBaseObject {
-  target: IBaseObject;
-  source: IBaseObject;
+  target: IBaseObject | null;
+  source: IBaseObject | null;
   targetPath: string[];
   sourcePath: string[];
   sourceValue: any;
   targetValue: any;
   readonly isSourceFixed: boolean;
   readonly mode: BINDING_MODE;
-  readonly converter: IConverter;
+  readonly converter: IConverter | null;
   readonly param: any;
   isDisabled: boolean;
   updateTarget(): void;

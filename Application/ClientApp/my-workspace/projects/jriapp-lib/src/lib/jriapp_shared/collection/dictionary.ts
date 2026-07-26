@@ -24,13 +24,13 @@ export abstract class BaseDictionary<TItem extends IListItem = IListItem> extend
 
   constructor(keyName: string, props: IPropInfo[]) {
     if (!keyName) {
-      throw new Error(format(ERRS.ERR_PARAM_INVALID, "keyName", keyName));
+      throw new Error(format(ERRS.ERR_PARAM_INVALID!, "keyName", keyName));
     }
     super(props);
     this._keyName = keyName;
     const keyFld = this.getFieldInfo(keyName);
     if (!keyFld) {
-      throw new Error(format(ERRS.ERR_DICTKEY_IS_NOTFOUND, keyName));
+      throw new Error(format(ERRS.ERR_DICTKEY_IS_NOTFOUND!, keyName));
     }
     keyFld.isPrimaryKey = 1;
   }
@@ -42,7 +42,7 @@ export abstract class BaseDictionary<TItem extends IListItem = IListItem> extend
       key = this._getNewKey();
     } else {
       if (isNt(vals[this._keyName])) {
-        throw new Error(format(ERRS.ERR_DICTKEY_IS_EMPTY, this._keyName));
+        throw new Error(format(ERRS.ERR_DICTKEY_IS_EMPTY!, this._keyName));
       }
       key = "" + vals[this._keyName];
     }
@@ -54,7 +54,7 @@ export abstract class BaseDictionary<TItem extends IListItem = IListItem> extend
     super._onItemAdded(item);
     const key = (<any>item)[this._keyName], self = this;
     if (isNt(key)) {
-      throw new Error(format(ERRS.ERR_DICTKEY_IS_EMPTY, this._keyName));
+      throw new Error(format(ERRS.ERR_DICTKEY_IS_EMPTY!, this._keyName));
     }
     const oldkey = item._key, newkey = "" + key;
     if (oldkey !== newkey) {

@@ -74,7 +74,7 @@ export class Errors<TItem extends ICollectionItem> {
     });
     this.onErrorsChanged(item);
   }
-  addError(item: TItem, fieldName: string, errors: string[], ignoreChangeErrors?: boolean): void {
+  addError(item: TItem, fieldName: string | null, errors: string[], ignoreChangeErrors?: boolean): void {
     if (!fieldName) {
       fieldName = "*";
     }

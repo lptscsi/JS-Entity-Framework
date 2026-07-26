@@ -9,10 +9,10 @@ class ChildDataView extends RIAPP.ChildDataView<FOLDERBROWSER_SVC.FileSystemObje
 }
 
 export class ExProps extends RIAPP.BaseObject {
-  private _item: FOLDERBROWSER_SVC.FileSystemObject;
-  private _childView: RIAPP.ChildDataView<FOLDERBROWSER_SVC.FileSystemObject>
-  private _dbSet: FOLDERBROWSER_SVC.FileSystemObjectDb;
-  private _dbContext: FOLDERBROWSER_SVC.DbContext;
+  private _item: FOLDERBROWSER_SVC.FileSystemObject | null;
+  private _childView: RIAPP.ChildDataView<FOLDERBROWSER_SVC.FileSystemObject> | null;
+  private _dbSet: FOLDERBROWSER_SVC.FileSystemObjectDb | null;
+  private _dbContext: FOLDERBROWSER_SVC.DbContext | null;
   protected _clickTimeOut: any;
   private items: BehaviorSubject<FOLDERBROWSER_SVC.IFileSystemObject[]>;
 
@@ -29,7 +29,7 @@ export class ExProps extends RIAPP.BaseObject {
       this._childView = this.createChildView();
     }
     this._clickTimeOut = null;
-    this._dbSet = <FOLDERBROWSER_SVC.FileSystemObjectDb>item._aspect.dbSet;
+    this._dbSet = item._aspect.dbSet as unknown as FOLDERBROWSER_SVC.FileSystemObjectDb;
   }
   toggle(): void {
     const self = this;
@@ -44,7 +44,7 @@ export class ExProps extends RIAPP.BaseObject {
       self.childView.items.forEach((item) => {
         item._aspect.deleteItem();
       });
-      self._dbSet.acceptChanges();
+      self._dbSet!.acceptChanges();
       self.refreshCss();
       self.items.next([]);
     }
@@ -79,8 +79,8 @@ export class ExProps extends RIAPP.BaseObject {
     const self = this;
     let dvw = new ChildDataView(
       {
-        association: self._dbContext.associations.getChildToParent(),
-        parentItem: self._item,
+        association: self._dbContext!.associations.getChildToParent(),
+        parentItem: self._item!,
         //we need to use refresh explicitly after the ChildDataView creation
         explicitRefresh: true
       });
@@ -100,18 +100,22 @@ export class ExProps extends RIAPP.BaseObject {
     return dvw;
   }
   loadChildren() {
-    const self = this, query = self._dbSet.createReadChildrenQuery({ 
-      parentKey: self.item.Key, 
-      level: self.item.Level + 1, 
-      path: self.item.fullPath, 
-      includeFiles: false, 
-      infoType: infoType 
+    if (!this.item){
+      throw new Error("item is empty");
+    }
+
+    const self = this, query = self._dbSet!.createReadChildrenQuery({
+      parentKey: self.item!.Key,
+      level: self.item!.Level + 1,
+      path: self.item!.fullPath ?? '',
+      includeFiles: false,
+      infoType: infoType
     });
     query.isClearPrevData = false;
     let promise = query.load();
     return promise;
   }
-  dispose() {
+  override dispose() {
     if (this.getIsDisposed())
       return;
     this.setDisposing();
@@ -119,8 +123,10 @@ export class ExProps extends RIAPP.BaseObject {
     clearTimeout(self._clickTimeOut);
     const vw = this._childView;
     this._childView = null;
-    vw.parentItem = null;
-    vw.dispose();
+    if (vw) {
+      vw.parentItem = null;
+      vw.dispose();
+    }
     this._dbSet = null;
     this._dbContext = null;
     this._item = null;
@@ -133,8 +139,8 @@ export class ExProps extends RIAPP.BaseObject {
   get item() { return this._item; }
   get childView() { return this._childView; }
   get css1() {
-    let children_css = this.item.HasSubDirs ? ' dynatree-has-children' : ''
-    let folder_css = this.item.IsFolder ? ' dynatree-folder' : '';
+    let children_css = this.item!.HasSubDirs ? ' dynatree-has-children' : ''
+    let folder_css = this.item!.IsFolder ? ' dynatree-folder' : '';
     let css = '';
     if (!this._childView)
       css = 'dynatree-node dynatree-exp dynatree-ico-cf'; //dynatree-active
@@ -149,6 +155,6 @@ export class ExProps extends RIAPP.BaseObject {
     return css;
   }
   get css2() {
-    return this.item.HasSubDirs ? 'dynatree-expander' : 'dynatree-connector';
+    return this.item?.HasSubDirs ? 'dynatree-expander' : 'dynatree-connector';
   }
 }

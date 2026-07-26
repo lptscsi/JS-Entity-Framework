@@ -782,15 +782,15 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
       item._aspect._acceptChanges(rowInfo);
       if (itemStatus === 'Added') {
         // on insert
-        item._aspect._updateKeys(rowInfo.serverKey);
-        self._remapItem(oldKey, newKey, item);
+        item._aspect._updateKeys(rowInfo.serverKey!);
+        self._remapItem(oldKey, newKey!, item);
         self._onCollectionChanged({
           changeType: 'Remap',
           reason: 'None',
           oper: 'Commit',
           items: [item],
           old_key: oldKey,
-          new_key: newKey
+          new_key: newKey!
         });
       }
     }

@@ -533,7 +533,7 @@ namespace RIAPP.DataService.Core.CodeGen
                 {
                     sb.AppendFormat("\t\tvar query = this.createQuery('{0}');", methodDescription.methodName);
                     sb.AppendLine();
-                    sb.AppendLine("\t\tquery.params = args;");
+                    sb.AppendLine("\t\tquery.params = args ?? {};");
                     sb.AppendLine("\t\treturn query;");
                 }
                 else
@@ -729,7 +729,7 @@ namespace RIAPP.DataService.Core.CodeGen
                 sbFields.AppendFormat("\tget {0}(): {1} {{ if (!this._{0}) {{this._{0} = new {1}('{0}', this._aspect);}} return this._{0}; }}",
                     f.fieldName, dataType);
                 sbFields.AppendLine();
-                sbFieldsDef.AppendFormat("\tprivate _{0}: {1};", f.fieldName, dataType);
+                sbFieldsDef.AppendFormat("\tprivate _{0}: {1} | null = null;", f.fieldName, dataType);
                 sbFieldsDef.AppendLine();
                 sbFieldsInit.AppendFormat("\t\tthis._{0} = null;", f.fieldName);
                 sbFieldsInit.AppendLine();

@@ -23,7 +23,7 @@ export class BaseConverter implements IConverter {
 export const baseConverter = new BaseConverter();
 
 export class DateConverter implements IConverter {
-    convertToSource(val: any, _param: any): Date {
+    convertToSource(val: any, _param: any): Date | null {
         if (!val) {
             return null;
         }
@@ -42,7 +42,7 @@ export class DateConverter implements IConverter {
 export const dateConverter = new DateConverter();
 
 export class DateTimeConverter implements IConverter {
-  convertToSource(val: string, param: string): Date {
+  convertToSource(val: string, param: string): Date | null {
     if (!isString(val)) {
       return val as any;
     }
@@ -60,7 +60,7 @@ export class DateTimeConverter implements IConverter {
 export const dateTimeConverter = new DateTimeConverter();
 
 export class NumberConverter implements IConverter {
-  convertToSource(val: any, param: any): number {
+  convertToSource(val: any, param: any): number | null {
     if (isNt(val)) {
       return null;
     }
@@ -75,7 +75,7 @@ export class NumberConverter implements IConverter {
     if (value === "") {
       return null;
     }
-    let num: number = null;
+    let num: number | null = null;
     switch (param) {
       case NUM_CONV.SmallInt:
         num = parseInt(value, 10);
@@ -130,7 +130,7 @@ export class NumberConverter implements IConverter {
 export const numberConverter = new NumberConverter();
 
 export class IntegerConverter implements IConverter {
-    convertToSource(val: any, _param: any): number {
+    convertToSource(val: any, _param: any): number | null {
         return numberConverter.convertToSource(val, NUM_CONV.Integer);
     }
     convertToTarget(val: any, _param: any): string {
@@ -143,7 +143,7 @@ export class IntegerConverter implements IConverter {
 export const integerConverter = new IntegerConverter();
 
 export class SmallIntConverter implements IConverter {
-    convertToSource(val: any, _param: any): number {
+    convertToSource(val: any, _param: any): number | null {
         return numberConverter.convertToSource(val, NUM_CONV.SmallInt);
     }
     convertToTarget(val: any, _param: any): string {
@@ -156,7 +156,7 @@ export class SmallIntConverter implements IConverter {
 export const smallIntConverter = new SmallIntConverter();
 
 export class DecimalConverter implements IConverter {
-    convertToSource(val: any, _param: any): number {
+    convertToSource(val: any, _param: any): number | null {
         return numberConverter.convertToSource(val, NUM_CONV.Decimal);
     }
     convertToTarget(val: any, _param: any): string {
@@ -169,7 +169,7 @@ export class DecimalConverter implements IConverter {
 export const decimalConverter = new DecimalConverter();
 
 export class FloatConverter implements IConverter {
-    convertToSource(val: any, _param: any): number {
+    convertToSource(val: any, _param: any): number | null {
         return numberConverter.convertToSource(val, NUM_CONV.Float);
     }
     convertToTarget(val: any, _param: any): string {

@@ -9,9 +9,9 @@ import { FolderService, IFileSystemObject } from '../../services/folder.service'
   styleUrls: ['./tree-sample.component.scss']
 })
 export class TreeSampleComponent implements OnInit {
-  items$: Observable<IFileSystemObject[]>;
-  count$: Observable<number>;
-  initialized$: Observable<boolean>;
+  items$!: Observable<IFileSystemObject[]>;
+  count$!: Observable<number>;
+  initialized$!: Observable<boolean>;
 
   constructor(
     private folderService: FolderService,

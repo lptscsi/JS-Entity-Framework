@@ -33,8 +33,8 @@ function isPropBag(obj: any): obj is IPropertyBag {
 
 export class SysUtils {
     // DUMMY implementations
-    static getConverter: (name: string) => IConverter = (name) => { return null; };
-    static getApp: () => IBaseObject = () => { return null; };
+    static getConverter: (name: string) => IConverter | null = (name) => { return null; };
+    static getApp: () => IBaseObject | null = () => { return null; };
 
     static isBinding: (obj: any) => boolean = () => { return false; };
     static readonly isPropBag: (obj: any) => obj is IPropertyBag = isPropBag;
@@ -67,7 +67,7 @@ export class SysUtils {
         }
         return "validationErrors" in obj;
     }
-    static getErrorNotification(obj: any): IErrorNotification {
+    static getErrorNotification(obj: any): IErrorNotification | null {
         if (!obj) {
             return null;
         }
@@ -79,7 +79,7 @@ export class SysUtils {
 
         return null;
     }
-    static getEditable(obj: any): IEditable {
+    static getEditable(obj: any): IEditable | null {
         if (!obj) {
             return null;
         }
@@ -91,7 +91,7 @@ export class SysUtils {
 
         return null;
     }
-    static getSubmittable(obj: any): ISubmittable {
+    static getSubmittable(obj: any): ISubmittable | null {
         if (!obj) {
             return null;
         }
@@ -104,7 +104,7 @@ export class SysUtils {
         return null;
     }
     static getBraceLen(val: string, start: number, brace: BRACKETS): number {
-        let i: number, cnt = 0, ch: string, literal: string, test = 0;
+        let i: number, cnt = 0, ch: string, literal: string | null = null, test = 0;
         const len = val.length;
         let br1: string, br2: string;
 
@@ -178,11 +178,11 @@ export class SysUtils {
         }
 
         if (test !== 0) {
-            throw new Error(format(ERRS.ERR_EXPR_BRACES_INVALID, val));
+            throw new Error(format(ERRS.ERR_EXPR_BRACES_INVALID!, val));
         }
         return cnt;
     }
-    static getPathParts(path: string): string[] {
+    static getPathParts(path: string | null | undefined): string[] {
         if (!path) {
             return [];
         }

@@ -28,7 +28,7 @@ export class ListItemAspect extends ItemAspect {
     if (this._getProp(name) !== val) {
       try {
         if (fieldInfo.isReadOnly && !(this.isNew && fieldInfo.allowClientDefault)) {
-          throw new Error(ERRS.ERR_FIELD_READONLY);
+          throw new Error(ERRS.ERR_FIELD_READONLY!);
         }
         this._setValue(name, val, 'Current');
         sys.raiseProp(item, name);
@@ -86,7 +86,7 @@ export abstract class BaseList<TItem extends IListItem = IListItem> extends Base
   private _updateFieldMap(props: IPropInfo[]) {
     const self = this;
     if (!isArray(props) || props.length === 0) {
-      throw new Error(format(ERRS.ERR_PARAM_INVALID, "props", props));
+      throw new Error(format(ERRS.ERR_PARAM_INVALID!, "props", props));
     }
 
     self._fieldMap = Indexer();
@@ -106,7 +106,7 @@ export abstract class BaseList<TItem extends IListItem = IListItem> extends Base
     super._clear(reason, oper);
     this._newKey = 0;
   }
-  protected createItem(obj?: object): TItem {
+  protected createItem(obj?: object | null): TItem {
     const isNew = !obj, vals: any = isNew ? initVals(this.getFieldInfos(), {}) : obj,
       key = this._getNewKey();
     const aspect = new ListItemAspect(this, vals, key, isNew);

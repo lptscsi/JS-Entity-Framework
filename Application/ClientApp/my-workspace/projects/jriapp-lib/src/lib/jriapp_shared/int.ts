@@ -68,7 +68,7 @@ export interface ISubmittable {
 }
 
 export interface IValidationInfo {
-  readonly fieldName: string;
+  readonly fieldName: string | null;
   errors: string[];
 }
 

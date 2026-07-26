@@ -28,7 +28,7 @@ export const enum ObjState { None = 0, Disposing = 1, Disposed = 2 }
 
 export class BaseObject implements IBaseObject {
   private _objState: ObjState;
-  private _objEvents: IObjectEvents;
+  private _objEvents: IObjectEvents | null;
   [OBJ_SIGNATURE]: boolean;
 
   constructor() {

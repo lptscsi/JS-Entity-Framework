@@ -1,12 +1,12 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, Optional, SkipSelf } from '@angular/core';
 import {
-    BaseObject,
-    DataView,
-    IColumn,
-    IPromise, IQueryResult,
-    IRowData,
-    IStatefulPromise, Utils
+  BaseObject,
+  DataView,
+  IColumn,
+  IPromise, IQueryResult,
+  IRowData,
+  IStatefulPromise, Utils
 } from 'jriapp-lib';
 import { DbContext, KeyValDictionary, KeyValListItem, Product, ProductCategory } from "../db/adwDB";
 
@@ -31,8 +31,8 @@ type IStaticData = {
 export class Filter extends BaseObject {
   readonly dbContext: DbContext;
 
-  private _parentCategoryId: number = null;
-  private _childCategoryId: number = null;
+  private _parentCategoryId: number | null = null;
+  private _childCategoryId: number | null = null;
   private _parentCategories: DataView<ProductCategory>;
   private _childCategories: DataView<ProductCategory>;
 
@@ -94,7 +94,7 @@ export class Filter extends BaseObject {
     this.childCategoryId = null;
   }
 
-  get parentCategoryId() {  return this._parentCategoryId;  }
+  get parentCategoryId() { return this._parentCategoryId; }
   set parentCategoryId(v) {
     if (this._parentCategoryId != v) {
       this._parentCategoryId = v;
@@ -127,7 +127,7 @@ export class AdwService {
   private _dbContext: DbContext;
   private _uniqueID: string;
   private _initPromise: Promise<any>;
-  private _filter: Filter = null;
+  private _filter: Filter | null = null;
 
   constructor(
     @Optional() @SkipSelf() existingService: AdwService,
@@ -140,10 +140,10 @@ export class AdwService {
     }
 
     const self = this, options: IOptions = { service_url: "/api/demo" };
-    self._uniqueID = utils.core.getNewID();
-    self._dbContext = new DbContext();
+    this._uniqueID = utils.core.getNewID();
+    this._dbContext = new DbContext();
 
-    self._initPromise = self.dbContext.initialize({
+    this._initPromise = self.dbContext.initialize({
       serviceUrl: options.service_url,
       http: http
     }).then(() => {
@@ -168,10 +168,10 @@ export class AdwService {
   async loadStaticData() {
     this._filter = new Filter(this.dbContext);
 
-    console.log("dictionary", this.filter.testDict.items);
-    console.log("dataview", this.filter.testDictVw.items);
+    console.log("dictionary", this.filter!.testDict.items);
+    console.log("dataview", this.filter!.testDictVw.items);
 
-    
+
     const url = this.dbContext.getUrl('static');
     const promise = new Promise<IStaticData>((resolve, reject) => {
       this.http.get(url).subscribe(
@@ -182,14 +182,14 @@ export class AdwService {
     const staticData = await promise;
 
     // subscribe to the dataview refreshed event
-    this.filter.parentCategories.addOnViewRefreshed((args) => {
-      if (this.filter.parentCategories.moveFirst()) {
+    this.filter!.parentCategories.addOnViewRefreshed((args) => {
+      if (this.filter!.parentCategories.moveFirst()) {
         do {
-          const parentItem = this.filter.parentCategories.currentItem;
-          this.filter.parentCategoryId = parentItem.ProductCategoryId;
+          const parentItem = this.filter!.parentCategories.currentItem;
+          this.filter!.parentCategoryId = parentItem?.ProductCategoryId ?? null;
 
-          console.log(`parentCategory: ${this.filter.parentCategoryId}) ${parentItem.Name}`, this.filter.childCategories.items);
-        } while (this.filter.parentCategories.moveNext());
+          console.log(`parentCategory: ${this.filter!.parentCategoryId}) ${parentItem?.Name}`, this.filter!.childCategories.items);
+        } while (this.filter!.parentCategories.moveNext());
       }
 
     }, this.uniqueID);
@@ -218,7 +218,7 @@ export class AdwService {
     self.dbSet.pageIndex = pageIndex;
   }
 
-  sortChanged(field: string, order: number): IStatefulPromise<IQueryResult<Product>>  {
+  sortChanged(field: string, order: number): IStatefulPromise<IQueryResult<Product>> {
     const self = this, query = self.dbSet.query;
     if (!!field) {
       query.clearSort();
@@ -243,7 +243,7 @@ export class AdwService {
   }
   get dbContext() { return this._dbContext; }
   get dbSet() { return this._dbContext.dbSets.Product; }
-  get currentItem(): Product {
+  get currentItem(): Product | null {
     return this.dbSet.currentItem;
   }
   get isHasChanges() {

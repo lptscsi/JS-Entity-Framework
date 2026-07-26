@@ -8,10 +8,10 @@ const error = ERROR, win = window, { check } = Utils, { _undefined } = check;
 export class Debounce implements IDisposable {
   private _timer: any;
   private _interval: number;
-  private _fn: TFunc;
-  private _promise: Promise<any>;
-  private _resolve: (res: any) => void;
-  private _reject: (err: any) => void;
+  private _fn: TFunc | null;
+  private _promise: Promise<any> | null = null;
+  private _resolve: ((res: any) => void) | null = null;
+  private _reject: ((err: any) => void) | null = null;
 
   constructor(interval: number = 0) {
     this._timer = null;

@@ -1,14 +1,14 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import {
-    LocaleERRS as ERRS,
-    IBaseObject, IIndexer, IPromise, IStatefulPromise, IValidationError,
-    Utils
+  LocaleERRS as ERRS,
+  IBaseObject, IIndexer, IPromise, IStatefulPromise, IValidationError,
+  Utils
 } from "../jriapp_shared";
 import { ItemAspect } from "../jriapp_shared/collection/aspect";
 import { ITEM_STATUS, VALS_VERSION } from "../jriapp_shared/collection/const";
 import { ICancellableArgs, IFieldInfo } from "../jriapp_shared/collection/int";
 import {
-    CollectionItem
+  CollectionItem
 } from "../jriapp_shared/collection/item";
 import { ValueUtils } from "../jriapp_shared/collection/utils";
 import { ValidationError } from "../jriapp_shared/errors";
@@ -55,10 +55,10 @@ function fn_walkChanges(val: IValueChange, fn: (name: string, val: IValueChange)
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 
 export class EntityAspect extends ItemAspect {
-  private _srvKey: string;
-  private _origVals: object;
-  private _savedStatus: ITEM_STATUS;
-  private _disposables: Array<IBaseObject>;
+  private _srvKey: string | null;
+  private _origVals: object | null;
+  private _savedStatus: ITEM_STATUS | null;
+  private _disposables: Array<IBaseObject> | null;
 
   constructor(dbSet: DbSet, vals: object, key: string, isNew: boolean) {
     super(dbSet, vals, key, isNew);
@@ -151,9 +151,9 @@ export class EntityAspect extends ItemAspect {
       }
     }
   }
-  protected _getValueChange(fullName: string, fieldInfo: IFieldInfo, changedOnly: boolean): IValueChange {
+  protected _getValueChange(fullName: string, fieldInfo: IFieldInfo, changedOnly: boolean): IValueChange | null {
     const self = this, dbSet = self.dbSet;
-    let res: IValueChange = null;
+    let res: IValueChange | null = null;
 
     if (fn_isNotSubmittable(fieldInfo)) {
       return res;
@@ -170,11 +170,11 @@ export class EntityAspect extends ItemAspect {
         break;
       case 'Object':
         res = { fieldName: fieldInfo.fieldName, val: null, orig: null, flags: FLAGS.None, nested: [] };
-        const len = fieldInfo.nested.length;
+        const len = fieldInfo.nested?.length ?? 0;
         for (let i = 0; i < len; i += 1) {
-          const tmp = self._getValueChange(fullName + "." + fieldInfo.nested[i].fieldName, fieldInfo.nested[i], changedOnly);
+          const tmp = self._getValueChange(fullName + "." + fieldInfo.nested![i].fieldName, fieldInfo.nested![i], changedOnly);
           if (!!tmp) {
-            res.nested.push(tmp);
+            res.nested!.push(tmp);
           }
         }
         break;
@@ -212,7 +212,7 @@ export class EntityAspect extends ItemAspect {
 
     if (changedOnly) {
       if (fieldInfo.fieldType === 'Object') {
-        return (res.nested.length > 0) ? res : null;
+        return ((res.nested?.length ?? 0) > 0) ? res : null;
       } else if ((res.flags & FLAGS.Changed) === FLAGS.Changed) {
         return res;
       } else {
@@ -229,10 +229,10 @@ export class EntityAspect extends ItemAspect {
     });
 
     // remove nulls
-    const res2 = res.filter((vc: IValueChange) => {
+    const res2 = res.filter((vc: IValueChange | null) => {
       return !!vc;
     });
-    return res2;
+    return res2 as IValueChange[];
   }
   protected _fldChanging(_fieldName: string, _fieldInfo: IFieldInfo, _oldV: any, _newV: any): boolean {
     if (!this._origVals) {
@@ -275,14 +275,14 @@ export class EntityAspect extends ItemAspect {
     const self = this, changes: IValueChange[] = this._getValueChanges(true), dbSet = this.dbSet;
     this._restoreVals('Temporary');
     dbSet.errors.removeAllErrors(this.item as IEntityItem);
-    this._setStatus(this._savedStatus);
+    this._setStatus(this._savedStatus!);
     this._savedStatus = null;
 
     const dependents = utils.core.Indexer();
     for (const change of changes) {
       const fld = dbSet.getFieldInfo(change.fieldName);
       if (!fld) {
-        throw new Error(format(ERRS.ERR_DBSET_INVALID_FIELDNAME, self.dbSetName, change.fieldName));
+        throw new Error(format(ERRS.ERR_DBSET_INVALID_FIELDNAME!, self.dbSetName, change.fieldName));
       }
       self._onFieldChanged(change.fieldName, dependents, fld);
     }
@@ -329,13 +329,13 @@ export class EntityAspect extends ItemAspect {
   }
   _checkCanRefresh(): void {
     if (this.key === null || this.status === 'Added') {
-      throw new Error(ERRS.ERR_OPER_REFRESH_INVALID);
+      throw new Error(ERRS.ERR_OPER_REFRESH_INVALID!);
     }
   }
   _refreshValue(val: any, fullName: string, refreshMode: REFRESH_MODE, dependents: IIndexer<any>): void {
     const self = this, fld = self.dbSet.getFieldInfo(fullName);
     if (!fld) {
-      throw new Error(format(ERRS.ERR_DBSET_INVALID_FIELDNAME, self.dbSetName, fullName));
+      throw new Error(format(ERRS.ERR_DBSET_INVALID_FIELDNAME!, self.dbSetName, fullName));
     }
     const dataType = fld.dataType;
     let newVal = parseValue(val, dataType), oldVal = self._getValue(fullName, 'Current');
@@ -379,7 +379,7 @@ export class EntityAspect extends ItemAspect {
         }
         break;
       default:
-        throw new Error(format(ERRS.ERR_PARAM_INVALID, "refreshMode", refreshMode));
+        throw new Error(format(ERRS.ERR_PARAM_INVALID!, "refreshMode", refreshMode));
     }
   }
   _refreshValues(rowInfo: IRowInfo, refreshMode: REFRESH_MODE): void {
@@ -443,7 +443,7 @@ export class EntityAspect extends ItemAspect {
       oldV = this._getFieldVal(fieldName), fieldInfo = this.getFieldInfo(fieldName);
     let newV = val, res = false;
     if (!fieldInfo) {
-      throw new Error(format(ERRS.ERR_DBSET_INVALID_FIELDNAME, dbSetName, fieldName));
+      throw new Error(format(ERRS.ERR_DBSET_INVALID_FIELDNAME!, dbSetName, fieldName));
     }
     if (!(this.isEditing || this.isUpdating)) {
       this.beginEdit();
@@ -495,7 +495,7 @@ export class EntityAspect extends ItemAspect {
   _setSrvKey(v: string): void {
     this._srvKey = v;
   }
-  _acceptChanges(rowInfo?: IRowInfo): void {
+  _acceptChanges(rowInfo?: IRowInfo | null): void {
     if (this.getIsDisposed()) {
       return;
     }
@@ -613,7 +613,7 @@ export class EntityAspect extends ItemAspect {
   protected get hasOrigVals(): boolean {
     return !!this._origVals;
   }
-  get srvKey(): string {
+  get srvKey(): string | null {
     return this._srvKey;
   }
   override get isCanSubmit(): boolean {
@@ -627,7 +627,6 @@ export class EntityAspect extends ItemAspect {
   }
 }
 
-export class Entity extends CollectionItem<EntityAspect>
-{
+export class Entity extends CollectionItem<EntityAspect> {
 }
 

@@ -44,7 +44,7 @@ export interface IFieldInfo {
   fieldType: FIELD_TYPE;
   dependentOn: string | null;
   nested: IFieldInfo[] | null;
-  dependents?: string[];
+  dependents?: string[] | null;
   fullName?: string | null;
 }
 

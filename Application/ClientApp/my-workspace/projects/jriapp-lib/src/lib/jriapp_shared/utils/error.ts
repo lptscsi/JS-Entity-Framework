@@ -20,7 +20,7 @@ export class ERROR {
             return true;
         }
 
-        let handler: IErrorHandler, isHandled = false;
+        let handler: IErrorHandler | null, isHandled = false;
 
         handler = ERROR._handlers[APP_NAME];
         if (!!handler) {

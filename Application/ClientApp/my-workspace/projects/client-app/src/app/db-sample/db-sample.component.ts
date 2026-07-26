@@ -4,7 +4,7 @@ import { DbSet, Utils } from "jriapp-lib";
 import { SortEvent } from 'primeng/api';
 import { PaginatorState } from 'primeng/paginator';
 import { Table } from 'primeng/table';
-import { Product } from 'projects/client-app/src/db/adwDB';
+import { Product } from '../../db/adwDB';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { dateConverter, dateTimeConverter, decimalConverter } from "../../logic/converter";
 import { AdwService } from '../../services/adw.service';
@@ -28,9 +28,9 @@ export class DbSampleComponent implements OnInit {
   readonly dateTimeConverter = dateTimeConverter;
   readonly dateConverter = dateConverter;
 
-  @ViewChild('dt') dt: Table;
+  @ViewChild('dt') dt!: Table;
 
-  initialized$: Observable<boolean>;
+  initialized$!: Observable<boolean>;
 
   metaKey: boolean = true;
 
@@ -46,7 +46,7 @@ export class DbSampleComponent implements OnInit {
     return this.products.currentItem;
   }
 
-  set selectedProduct(v: Product) {
+  set selectedProduct(v: Product | null) {
     this.products.currentItem = v;
   }
 
@@ -68,10 +68,10 @@ export class DbSampleComponent implements OnInit {
     initialized.next(true);
 
     await this.adwService.loadStaticData();
-    await this.adwService.load(0, this.pageSize);
+    await this.adwService.load(0, this.pageSize ?? 0);
   }
 
-  pageIndex: number = 0;
+  pageIndex: number  = 0;
   pageSize: number = 50;
   offset: number = 0;
 
@@ -79,18 +79,20 @@ export class DbSampleComponent implements OnInit {
   customSort(event: SortEvent) {
     const field = event.field;
     const order = event.order;
-    //console.log("sort", event);
-    this.adwService.sortChanged(field, order).finally(() => {
-      this.pageIndex = 0;
-      this.offset = 0;
-    });
+    if (!!field && order !== undefined) {
+      //console.log("sort", event);
+      this.adwService.sortChanged(field, order).finally(() => {
+        this.pageIndex = 0;
+        this.offset = 0;
+      });
+    }
   }
 
   onPageChange(event: PaginatorState) {
-    this.offset = event.first;
-    this.pageSize = event.rows;
-    this.pageIndex = event.page;
-    this.adwService.pageChanged(this.pageIndex, this.pageSize);
+    this.offset = event.first ?? 0;
+    this.pageSize = event.rows ?? 50;
+    this.pageIndex = event.page ?? 0;
+    this.adwService.pageChanged(this.pageIndex, this.pageSize ?? 0);
   }
 
   onRowEditInit(product: Product) {
@@ -117,7 +119,7 @@ export class DbSampleComponent implements OnInit {
   }
   */
 
-  get currentProduct(): Product {
+  get currentProduct(): Product | null {
     return this.adwService.currentItem;
   }
   get isHasChanges() {
@@ -140,7 +142,7 @@ export class DbSampleComponent implements OnInit {
 
   //#region Forms
 
-  public productForm: UntypedFormGroup;
+  public productForm!: UntypedFormGroup;
 
   //#endregion
 

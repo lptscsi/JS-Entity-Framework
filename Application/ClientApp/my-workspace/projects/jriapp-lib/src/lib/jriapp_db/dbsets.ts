@@ -17,7 +17,7 @@ export class DbSets extends BaseObject {
   private _dbSetOptions: IIndexer<IDbSetConstuctorOptions>;
   private _initializedDbSets: IIndexer<DbSet>;
   private _count: number;
-  private _dbContext: DbContext;
+  private _dbContext: DbContext | null;
 
 
   constructor(dbConext: DbContext) {
@@ -46,7 +46,7 @@ export class DbSets extends BaseObject {
   protected _onDbSetInitialized(name: string, dbSet: DbSet): void {
     this._initializedDbSets[name] = dbSet;
     dbSet.objEvents.onProp("isHasChanges", () => {
-      this._dbContext._getInternal().onDbSetHasChangesChanged(dbSet);
+      this._dbContext?._getInternal().onDbSetHasChangesChanged(dbSet);
     });
   }
   _addDbSetOptions(name: string, options: IDbSetConstuctorOptions): void {
@@ -110,7 +110,7 @@ export class DbSets extends BaseObject {
     if (!res) {
       return null;
     }
-    return res.Value;
+    return res.Value ?? null;
   }
   getDbSet(name: string): DbSet {
     const dbSet = this.findDbSet(name);

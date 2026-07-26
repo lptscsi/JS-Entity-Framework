@@ -5,7 +5,7 @@ import { CoreUtils } from "./coreutils";
 
 
 const { Indexer } = CoreUtils, error = ERROR, MAX_NUM = 99999900000;
-let taskQueue: TaskQueue = null;
+let taskQueue: TaskQueue | null = null;
 
 export interface IQueue {
     cancel: (taskId: number) => void;
@@ -19,7 +19,7 @@ export interface ITaskQueue {
 
 interface ITask {
     taskId: number;
-    func: () => void;
+    func: (() => void) | null;
 }
 
 export function createQueue(interval: number = 0): IQueue {

@@ -1,5 +1,5 @@
 /*
-	Generated from: /api/folders/ts on 2026-07-25 at 20:51
+	Generated from: /api/folders/ts on 2026-07-26 at 10:55
 	Don't make manual changes here, they will be lost when this interface will be regenerated!
 */
 
@@ -47,7 +47,7 @@ export class FileSystemObjectDb extends RIAPP.DbSet<FileSystemObject>
        opts.itemFactory = (aspect) => new FileSystemObject(aspect);
        super(opts);
     }
-	findEntity(key: string): FileSystemObject {
+	findEntity(key: string): FileSystemObject | null {
 		return this.findByPK(...arguments);
 	}
 	override toString(): string {
@@ -59,7 +59,7 @@ export class FileSystemObjectDb extends RIAPP.DbSet<FileSystemObject>
 	}): RIAPP.DataQuery<FileSystemObject>
 	{
 		var query = this.createQuery('ReadAll');
-		query.params = args;
+		query.params = args ?? {};
 		return query;
 	}
 	createReadChildrenQuery(args?: {
@@ -71,7 +71,7 @@ export class FileSystemObjectDb extends RIAPP.DbSet<FileSystemObject>
 	}): RIAPP.DataQuery<FileSystemObject>
 	{
 		var query = this.createQuery('ReadChildren');
-		query.params = args;
+		query.params = args ?? {};
 		return query;
 	}
 	createReadRootQuery(args?: {
@@ -80,7 +80,7 @@ export class FileSystemObjectDb extends RIAPP.DbSet<FileSystemObject>
 	}): RIAPP.DataQuery<FileSystemObject>
 	{
 		var query = this.createQuery('ReadRoot');
-		query.params = args;
+		query.params = args ?? {};
 		return query;
 	}
 	defineFullPathField(getFunc: (item: FileSystemObject) => string | null) { this.defineCalculatedField('fullPath', getFunc); }

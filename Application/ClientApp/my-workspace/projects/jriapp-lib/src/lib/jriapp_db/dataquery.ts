@@ -31,7 +31,7 @@ export class DataQuery<TItem extends IEntityItem = IEntityItem> extends BaseObje
   private _loadPageCount: number;
   private _isClearCacheOnEveryLoad: boolean;
   private _isForAppend: boolean;
-  private _dataCache: DataCache;
+  private _dataCache: DataCache | null;
   private _cacheInvalidated: boolean;
   private _internal: IInternalQueryMethods;
   private _isPagingEnabled: boolean;
@@ -80,9 +80,9 @@ export class DataQuery<TItem extends IEntityItem = IEntityItem> extends BaseObje
     this._clearCache();
     super.dispose();
   }
-  private _addSort(fieldName: string, sortOrder: SORT_ORDER): void {
+  private _addSort(fieldName: string, sortOrder?: SORT_ORDER|null): void {
     const ord = !isNt(sortOrder) ? sortOrder : 'ASC';
-    const sortItem = { fieldName: fieldName, sortOrder: ord };
+    const sortItem = { fieldName: fieldName, sortOrder: ord! };
     this._sortInfo.sortItems.push(sortItem);
     this._cacheInvalidated = true;
   }
@@ -95,13 +95,13 @@ export class DataQuery<TItem extends IEntityItem = IEntityItem> extends BaseObje
     }
 
     const tmpVals = arrHelper.clone(vals);
-    let fld: IFieldInfo = null;
+    let fld: IFieldInfo | null = null;
     if (checkFieldName) {
       fld = this.getFieldInfo(fieldName);
     }
 
     if (!!fld) {
-      vals = tmpVals.map((v) => valUtils.stringifyValue(v, fld.dataType));
+      vals = tmpVals.map((v) => valUtils.stringifyValue(v, fld?.dataType ?? 'None'));
     } else {
       vals = tmpVals.map((v) => valUtils.stringifyValue(v, isDate(v) ? 'Date' : 'None'));
     }
@@ -125,7 +125,7 @@ export class DataQuery<TItem extends IEntityItem = IEntityItem> extends BaseObje
         }
         break;
       default:
-        throw new Error(format(ERRS.ERR_QUERY_OPERATOR_INVALID, operand));
+        throw new Error(format(ERRS.ERR_QUERY_OPERATOR_INVALID!, operand));
     }
 
     const filterItem = { fieldName: fieldName, kind: fkind, values: vals } as const;

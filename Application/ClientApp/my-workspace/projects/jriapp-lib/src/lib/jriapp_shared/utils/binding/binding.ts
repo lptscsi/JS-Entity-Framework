@@ -87,7 +87,7 @@ export function getBindingOptions(bindInfo: TBindingInfo, defTarget: IBaseObject
     converter: null,
     converterParam: null
   };
-  let converter: IConverter;
+  let converter: IConverter | null;
   if (isString(bindInfo.converter)) {
     converter = sys.getConverter(bindInfo.converter);
   } else {
@@ -157,9 +157,9 @@ export function getBindingOptions(bindInfo: TBindingInfo, defTarget: IBaseObject
 }
 
 export class Binding extends BaseObject implements IBinding {
-  private _state: IBindingState;
+  private _state: IBindingState | null;
   private _mode: BINDING_MODE;
-  private _converter: IConverter;
+  private _converter: IConverter | null;
   // converter Param
   private _param: any;
   private _srcPath: string[];
@@ -172,7 +172,7 @@ export class Binding extends BaseObject implements IBinding {
   // the last object in the target path
   private _tgtEnd: any;
   private _source: any;
-  private _target: IBaseObject;
+  private _target: IBaseObject | null;
   private _umask: number;
   private _cntUtgt: number;
   private _cntUSrc: number;
@@ -185,20 +185,20 @@ export class Binding extends BaseObject implements IBinding {
 
     if (!isString(options.targetPath)) {
       debug.checkStartDebugger();
-      throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID, options.targetPath));
+      throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID!, options.targetPath));
     }
 
     if (isNt(options.mode)) {
       debug.checkStartDebugger();
-      throw new Error(format(ERRS.ERR_BIND_MODE_INVALID, options.mode));
+      throw new Error(format(ERRS.ERR_BIND_MODE_INVALID!, options.mode));
     }
 
     if (!options.target) {
-      throw new Error(ERRS.ERR_BIND_TARGET_EMPTY);
+      throw new Error(ERRS.ERR_BIND_TARGET_EMPTY!);
     }
 
     if (!sys.isBaseObj(options.target)) {
-      throw new Error(ERRS.ERR_BIND_TARGET_INVALID);
+      throw new Error(ERRS.ERR_BIND_TARGET_INVALID!);
     }
 
     // save the state - source and target, when the binding is disabled
@@ -209,7 +209,7 @@ export class Binding extends BaseObject implements IBinding {
     this._srcPath = getPathParts(options.sourcePath);
     this._tgtPath = getPathParts(options.targetPath);
     if (this._tgtPath.length < 1) {
-      throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID, options.targetPath));
+      throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID!, options.targetPath));
     }
     this._srcFixed = (!!options.isSourceFixed);
     this._pathItems = Indexer();
@@ -246,8 +246,8 @@ export class Binding extends BaseObject implements IBinding {
     this._state = null;
     this._converter = null;
     this._param = null;
-    this._srcPath = null;
-    this._tgtPath = null;
+    this._srcPath = [];
+    this._tgtPath = [];
     this._srcEnd = null;
     this._tgtEnd = null;
     this._source = null;
@@ -495,12 +495,12 @@ export class Binding extends BaseObject implements IBinding {
       }
     }
   }
-  private _setPathItem(newObj: IBaseObject, bindingTo: BindTo, lvl: number, path: string[]): void {
+  private _setPathItem(newObj: IBaseObject | null, bindingTo: BindTo, lvl: number, path: string[]): void {
     const len = lvl + path.length;
     for (let i = lvl; i < len; i += 1) {
       const key = (bindingTo === BindTo.Source) ? ("s" + i) : ((bindingTo === BindTo.Target) ? ("t" + i) : null);
       if (!key) {
-        throw new Error(format(ERRS.ERR_PARAM_INVALID, "bindingTo", bindingTo));
+        throw new Error(format(ERRS.ERR_PARAM_INVALID!, "bindingTo", bindingTo));
       }
 
       const oldObj = this._pathItems[key];
@@ -588,12 +588,12 @@ export class Binding extends BaseObject implements IBinding {
       }
       this._setPathItem(null, BindTo.Target, 0, this._tgtPath);
       if (!!value && !sys.isBaseObj(value)) {
-        throw new Error(ERRS.ERR_BIND_TARGET_INVALID);
+        throw new Error(ERRS.ERR_BIND_TARGET_INVALID!);
       }
       this._target = value;
       this._parseTgt(this._target, this._tgtPath, 0);
       if (!!this._target && !this._tgtEnd) {
-        throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID, this._tgtPath.join(".")));
+        throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID!, this._tgtPath.join(".")));
       }
 
       return true;
@@ -673,10 +673,10 @@ export class Binding extends BaseObject implements IBinding {
   get uniqueID(): string {
     return this._uniqueID;
   }
-  get target(): IBaseObject {
+  get target(): IBaseObject | null {
     return this._target;
   }
-  set target(v: IBaseObject) {
+  set target(v: IBaseObject | null) {
     if (this._setTarget(v)) {
       this._update();
     }
@@ -735,10 +735,10 @@ export class Binding extends BaseObject implements IBinding {
   get mode(): BINDING_MODE {
     return this._mode;
   }
-  get converter(): IConverter {
+  get converter(): IConverter | null {
     return this._converter;
   }
-  set converter(val: IConverter) {
+  set converter(val: IConverter | null) {
     if (this._converter !== val) {
       this._converter = val;
       this._update();
@@ -757,7 +757,7 @@ export class Binding extends BaseObject implements IBinding {
     return !!this._state;
   }
   set isDisabled(v: boolean) {
-    let s: IBindingState;
+    let s: IBindingState | null;
     v = !!v;
     if (this.isDisabled !== v) {
       if (v) {
@@ -773,14 +773,14 @@ export class Binding extends BaseObject implements IBinding {
         // restoring from disabled state
         s = this._state;
         this._state = null;
-        this._setTarget(s.target);
-        this._setSource(s.source);
+        this._setTarget(s?.target);
+        this._setSource(s?.source);
         this._update();
       }
     }
   }
 
-  get app(): IBaseObject {
+  get app(): IBaseObject | null {
     return sys.getApp();
   }
 }

@@ -42,7 +42,7 @@ namespace RIAPP.DataService.Core.CodeGen
             StringBuilder sbFieldsInit = new();
             StringBuilder sbInterfaceFields = new();
 
-            Action<Field> AddProperty = f =>
+            void AddProperty(Field f)
             {
                 string dataType = GetFieldDataType(f);
                 sbProperties.AppendFormat("\tget {0}(): {2} {{ return this.getValue('{1}'); }}", f.fieldName,
@@ -57,9 +57,9 @@ namespace RIAPP.DataService.Core.CodeGen
 
                 sbInterfaceFields.AppendFormat("\t{0}{1}: {2};", f.isReadOnly ? "readonly " : "", f.fieldName, dataType);
                 sbInterfaceFields.AppendLine();
-            };
+            }
 
-            Action<Field> AddCalculatedProperty = f =>
+            void AddCalculatedProperty(Field f)
             {
                 string dataType = GetFieldDataType(f);
                 sbProperties.AppendFormat("\tget {0}(): {2} {{ return this.getEntity()._getCalcFieldVal('{1}'); }}",
@@ -68,22 +68,22 @@ namespace RIAPP.DataService.Core.CodeGen
 
                 sbInterfaceFields.AppendFormat("\treadonly {0}: {1};", f.fieldName, dataType);
                 sbInterfaceFields.AppendLine();
-            };
+            }
 
-            Action<Field, string> AddComplexProperty = (f, dataType) =>
+            void AddComplexProperty(Field f, string dataType)
             {
                 sbProperties.AppendFormat(
                     "\tget {0}(): {1} {{ if (!this._{0}) {{this._{0} = new {1}('{0}', this);}} return this._{0}; }}",
                     f.fieldName, dataType);
                 sbProperties.AppendLine();
-                sbFieldsDef.AppendFormat("\tprivate _{0}: {1};", f.fieldName, dataType);
+                sbFieldsDef.AppendFormat("\tprivate _{0}: {1} | null;", f.fieldName, dataType);
                 sbFieldsDef.AppendLine();
                 sbFieldsInit.AppendFormat("\t\tthis._{0} = null;", f.fieldName);
                 sbFieldsInit.AppendLine();
 
                 sbInterfaceFields.AppendFormat("\treadonly {0}: {1};", f.fieldName, dataType);
                 sbInterfaceFields.AppendLine();
-            };
+            }
 
             fieldInfo.nested.ForEach(f =>
             {
@@ -139,7 +139,7 @@ namespace RIAPP.DataService.Core.CodeGen
             return sb.ToString().TrimEnd('\r', '\n');
         }
 
-        private string GetFieldDataType(Field fieldInfo)
+        private static string GetFieldDataType(Field fieldInfo)
         {
             string fieldName = fieldInfo.fieldName;
             string fieldType = "any";

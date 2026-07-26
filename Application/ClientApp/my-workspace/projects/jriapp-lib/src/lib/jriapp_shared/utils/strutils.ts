@@ -18,7 +18,7 @@ export class StringUtils {
         }
         return hasNativeTrim ? str.trim() : trim(str, spaceChars, SIDE.BOTH);
     }
-    static trim(str: string, chars: string[] = null, side: SIDE = SIDE.BOTH): string {
+    static trim(str: string, chars: string[] | null = null, side: SIDE = SIDE.BOTH): string {
         if (!str) {
             return "";
         }
@@ -116,11 +116,11 @@ export class StringUtils {
      *    Usage:     formatNumber(123456.789, 2, '.', ',');
      *    result:    123,456.79
     **/
-    static formatNumber(num: any, decimals?: number, decPoint?: string, thousandsSep?: string): string {
+    static formatNumber(num: any, decimals?: number | null, decPoint?: string | null, thousandsSep?: string | null): string {
         num = (num + "").replace(/[^0-9+-Ee.]/g, "");
-        const n = !isFinite(+num) ? 0 : +num, dec = (decPoint === _undefined) ? "." : decPoint,
+        const n = !isFinite(+num) ? 0 : +num, dec = !decPoint ? "." : decPoint,
         sep = (thousandsSep === _undefined) ? "," : thousandsSep;
-        let prec = !isFinite(+decimals) ? 0 : Math.abs(decimals), s = [""];
+        let prec = (decimals === _undefined || decimals === num || !isFinite(+decimals!)) ? 0 : Math.abs(decimals!), s = [""];
         // Fix for IE parseFloat(0.55).toFixed(0) = 0;
         const toFixedFix = function (n: number, prec: number) {
                 const k = Math.pow(10, prec);

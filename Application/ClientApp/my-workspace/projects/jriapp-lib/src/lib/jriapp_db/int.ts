@@ -54,7 +54,7 @@ export interface IValueChange {
   orig: any;
   fieldName: string;
   flags: number;
-  nested: IValueChange[];
+  nested: IValueChange[] | null;
 }
 
 export interface IValidationErrorInfo {
@@ -65,9 +65,9 @@ export interface IValidationErrorInfo {
 export interface IRowInfo {
   values: IValueChange[];
   changeType: ITEM_STATUS;
-  serverKey: string;
+  serverKey: string | null;
   clientKey: string;
-  error: string;
+  error: string | null;
   invalid?: IValidationErrorInfo[];
 }
 

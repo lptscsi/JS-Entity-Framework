@@ -53,12 +53,12 @@ function checkDetached(aspect: IItemAspect): void {
 
 export abstract class ItemAspect extends BaseObject implements IItemAspect {
   private _key: string;
-  private _item: ICollectionItem;
+  private _item: ICollectionItem | null;
   private _coll: BaseCollection;
   private _flags: number;
-  private _valueBag: IIndexer<ICustomVal>;
+  private _valueBag: IIndexer<ICustomVal> | null;
   private _status: ITEM_STATUS;
-  private _tempVals: object;
+  private _tempVals: object | null;
   private _vals: object;
 
   constructor(collection: BaseCollection, vals: any, key: string, isNew: boolean) {
@@ -124,18 +124,18 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     let isHandled: boolean = false;
     if (coll.isEditing) {
       const item = coll._getInternal().getEditingItem();
-      if (item._aspect === this) {
+      if (item!._aspect === this) {
         return false;
       }
       try {
-        item._aspect.endEdit();
-        if (item._aspect.getIsHasErrors()) {
-          this.handleError(new ValidationError(item._aspect.getAllErrors(), item), item);
-          item._aspect.cancelEdit();
+        item!._aspect.endEdit();
+        if (item!._aspect.getIsHasErrors()) {
+          this.handleError(new ValidationError(item!._aspect.getAllErrors(), item), item);
+          item!._aspect.cancelEdit();
         }
       } catch (ex) {
         isHandled = this.handleError(ex, item);
-        item._aspect.cancelEdit();
+        item!._aspect.cancelEdit();
         ERROR.reThrow(ex, isHandled);
       }
     }
@@ -188,14 +188,14 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
   protected _validateItem(): IValidationInfo[] {
     return this.coll.errors.validateItem(this.item);
   }
-  protected _validateField(fieldName: string): IValidationInfo {
+  protected _validateField(fieldName: string): IValidationInfo | null {
     const fieldInfo = this.getFieldInfo(fieldName), errors = this.coll.errors;
     const value = getValue(this._vals, fieldName);
     if (this._skipValidate(fieldInfo, value)) {
       return null;
     }
     const standardErrors: string[] = Validations.checkField(fieldInfo, value, this.isNew);
-    const customValidation: IValidationInfo = errors.validateItemField(this.item, fieldName);
+    const customValidation: IValidationInfo | null = errors.validateItemField(this.item, fieldName);
 
     const result = { fieldName: fieldName, errors: <string[]>[] };
     if (standardErrors.length > 0) {
@@ -213,7 +213,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     // revalidate all fields one by one
     walkFields(fieldInfos, (fld, fullName) => {
       if (fld.fieldType !== 'Object') {
-        const fieldValidation: IValidationInfo = self._validateField(fullName);
+        const fieldValidation: IValidationInfo | null = self._validateField(fullName);
         if (!!fieldValidation && fieldValidation.errors.length > 0) {
           res.push(fieldValidation);
         }
@@ -436,7 +436,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     if (!itemErrors) {
       return res;
     }
-    let name = fieldName;
+    let name: string | null = fieldName;
     if (!fieldName) {
       fieldName = "*";
     }
@@ -465,7 +465,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
       return res;
     }
     forEach(itemErrors, (name) => {
-      let fieldName: string = null;
+      let fieldName: string | null = null;
       if (name !== "*") {
         fieldName = name;
       }

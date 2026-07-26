@@ -2,6 +2,7 @@
 export * from "./jriapp_shared/consts";
 export * from "./jriapp_shared/int";
 export * from "./jriapp_shared/errors";
+export * from "./jriapp_shared/events";
 export * from "./jriapp_shared/object";
 export * from "./jriapp_shared/object-ext";
 export * from "./jriapp_shared/utils/dates";

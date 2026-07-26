@@ -24,9 +24,9 @@ class RootDataView extends DataView<FOLDER_DB.FileSystemObject> {
 export class FolderService {
   private count: BehaviorSubject<number> = new BehaviorSubject<number>(0);
   private items: BehaviorSubject<IFileSystemObject[]> = new BehaviorSubject<IFileSystemObject[]>([]);
-  private _dbSet: FOLDER_DB.FileSystemObjectDb;
+  private _dbSet: FOLDER_DB.FileSystemObjectDb | null = null;
   private _dbContext: FOLDER_DB.DbContext;
-  private _rootView: DataView<FOLDER_DB.FileSystemObject>;
+  private _rootView: DataView<FOLDER_DB.FileSystemObject> | null = null;
   private _initPromise: Promise<any>;
 
   count$: Observable<number> = this.count.asObservable();
@@ -42,21 +42,21 @@ export class FolderService {
     }
     const self = this, options: IOptions = { service_url: "/api/folders" };
 
-    self._dbContext = new FOLDER_DB.DbContext();
-    self._initPromise = self.dbContext.initialize({
+    this._dbContext = new FOLDER_DB.DbContext();
+    this._initPromise = self.dbContext!.initialize({
       serviceUrl: options.service_url,
       http: http
     }).then(() => {
-      self._dbSet = self.dbContext.dbSets.FileSystemObject;
+      self._dbSet = self.dbContext!.dbSets.FileSystemObject;
 
-      self._dbContext.dbSets.FileSystemObject.defineFullPathField(function (item) {
+      self._dbContext!.dbSets.FileSystemObject.defineFullPathField(function (item) {
         return self.getFullPath(item);
       });
 
-      self._dbContext.dbSets.FileSystemObject.defineExtraPropsField(function (item) {
+      self._dbContext!.dbSets.FileSystemObject.defineExtraPropsField(function (item) {
         let res = <ExProps>item._aspect.getCustomVal("exprop");
         if (!res) {
-          res = new ExProps(item, self.dbContext);
+          res = new ExProps(item, self.dbContext!);
           item._aspect.setCustomVal("exprop", res);
           res.addOnClicked((args) => {
             console.log("clicked", args.item.Name);
@@ -76,7 +76,7 @@ export class FolderService {
     const self = this;
     let res = new RootDataView(
       {
-        dataSource: self._dbSet,
+        dataSource: self._dbSet!,
         fn_filter: (item) => {
           //console.log(item.Level);
           return item.Level == 0;
@@ -84,7 +84,7 @@ export class FolderService {
       });
     return res;
   }
-  private _getFullPath(item: FOLDER_DB.FileSystemObject, path: string): string {
+  private _getFullPath(item: FOLDER_DB.FileSystemObject, path: string | null): string {
     const self = this;
     let part: string;
     if (utils.check.isNt(path))
@@ -93,7 +93,7 @@ export class FolderService {
       part = '';
     else
       part = '\\' + path;
-    let parent = <FOLDER_DB.FileSystemObject>self.dbContext.associations.getChildToParent().getParentItem(item);
+    let parent = <FOLDER_DB.FileSystemObject>self.dbContext!.associations.getChildToParent().getParentItem(item);
     if (!parent) {
       return item.Name + part;
     }
@@ -105,7 +105,7 @@ export class FolderService {
     return this._getFullPath(item, null);
   }
   loadRootFolder() {
-    const self = this, query = self._dbSet.createReadRootQuery({ includeFiles: false, infoType: "BASE_ROOT" });
+    const self = this, query = self._dbSet!.createReadRootQuery({ includeFiles: false, infoType: "BASE_ROOT" });
     query.isClearPrevData = true;
     let promise = query.load();
     promise.then(function (res) {
@@ -115,14 +115,14 @@ export class FolderService {
     return promise;
   }
   loadAll() {
-    const self = this, query = self._dbSet.createReadAllQuery({ includeFiles: false, infoType: "BASE_ROOT" });
+    const self = this, query = self._dbSet!.createReadAllQuery({ includeFiles: false, infoType: "BASE_ROOT" });
     query.isClearPrevData = true;
     let promise = query.load();
     return promise;
   }
   private _onLoaded() {
     try {
-      const topLevel = this.rootView.items.map(item => {
+      const topLevel = this.rootView!.items.map(item => {
         let vals = item._aspect.vals;
         try {
           utils.sys.setProp(vals, "exProp", item.ExtraProps);

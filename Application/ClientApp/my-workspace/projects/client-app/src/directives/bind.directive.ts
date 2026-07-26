@@ -1,7 +1,7 @@
 import { ChangeDetectorRef, Directive, Inject, Input, OnChanges, OnDestroy, OnInit, Optional, SimpleChanges } from "@angular/core";
 import { NgControl } from "@angular/forms";
 import { BaseObject, Binding, getBindingOptions, IValidatable, IValidationInfo, TBindingInfo, Utils } from "jriapp-lib";
-import { IConverter } from "projects/client-app/src/logic/converter";
+import { IConverter } from "../logic/converter";
 import { Subscription } from "rxjs";
 import { DATASOURCE, DataSourceDirective } from "./datasource.directive";
 
@@ -27,12 +27,12 @@ class BindTarget extends BaseObject implements IValidatable {
   }
 
   get value(): any {
-    return this.ngControl.control.value;
+    return this.ngControl.control?.value;
   }
 
   set value(v: any) {
     if (this.value !== v) {
-      this.ngControl.control.setValue(v);
+      this.ngControl.control?.setValue(v);
       // probably not needed here, because NgControl handles this (but it does not hurt)
       this.changeDetectorRef.markForCheck();
     }
@@ -50,7 +50,7 @@ class BindTarget extends BaseObject implements IValidatable {
   set validationErrors(v: IValidationInfo[]) {
     this._validationErrors = v;
     if (this._validationErrors.length > 0) {
-      const errors = this._validationErrors.reduce((prev, e) => {
+      const errors = this._validationErrors.reduce((prev: any, e: any) => {
         if (!prev[e.fieldName]) {
           prev[e.fieldName] = [];
         }
@@ -58,10 +58,10 @@ class BindTarget extends BaseObject implements IValidatable {
         return prev;
       }, {});
 
-      this.ngControl.control.setErrors(errors);
+      this.ngControl.control?.setErrors(errors);
     }
     else {
-      this.ngControl.control.setErrors(null);
+      this.ngControl.control?.setErrors(null);
     }
   }
 }
@@ -73,7 +73,7 @@ export type TBindingMode = "OneTime" | "OneWay" | "TwoWay" | "BackWay";
 })
 export class BindDirective implements OnDestroy, OnInit, OnChanges {
   private readonly subscription: Subscription = new Subscription();
-  private readonly ngControl: NgControl = null;
+  private readonly ngControl: NgControl | null = null;
   private readonly dataSourceDirective: DataSourceDirective | null;
 
   private target: BindTarget | null = null;
@@ -87,7 +87,7 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
 
   @Input('bindMode') mode: TBindingMode = "OneWay";
 
-  @Input('converter') converter: IConverter = null;
+  @Input('converter') converter: IConverter | null = null;
 
   @Input('converterParam') converterParam: any = null;
 
@@ -107,7 +107,7 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
   }
 
   ngOnInit() {
-    this.target = new BindTarget(this.ngControl, this.changeDetectorRef);
+    this.target = new BindTarget(this.ngControl!, this.changeDetectorRef!);
     queue.enque(() => {
       this.binding = this.bindDataSource();
       if (!!this.dataSourceDirective) {
@@ -156,7 +156,7 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
       converter: this.converter,
       converterParam: this.converterParam
     };
-    const bindOptions = getBindingOptions(bindInfo, this.target, this.dataSource);
+    const bindOptions = getBindingOptions(bindInfo, this.target!, this.dataSource);
     
     return new Binding(bindOptions);
   }

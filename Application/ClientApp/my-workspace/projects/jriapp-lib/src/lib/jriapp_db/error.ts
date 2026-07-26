@@ -10,7 +10,7 @@ export class DataOperationError extends BaseError {
     protected _origError: any;
 
     constructor(originalError: any, operationName: DATA_OPER) {
-        let message: string;
+        let message: string = '';
         if (originalError instanceof Error) {
             message = (<Error>originalError).message;
         } else if (originalError instanceof BaseError) {
