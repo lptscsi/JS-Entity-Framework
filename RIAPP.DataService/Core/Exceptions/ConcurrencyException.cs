@@ -2,6 +2,9 @@
 
 namespace RIAPP.DataService.Core.Exceptions
 {
+    /// <summary>
+    /// Ошибка парралельного изменения
+    /// </summary>
     public class ConcurrencyException : DomainServiceException
     {
         public ConcurrencyException()

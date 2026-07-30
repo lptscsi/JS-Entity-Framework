@@ -7,6 +7,14 @@ using System.Linq;
 
 namespace RIAPP.DataService.Core.Metadata
 {
+    /// <summary>
+    /// Метаданные времени выполнения
+    /// </summary>
+    /// <param name="dbSets"></param>
+    /// <param name="associations"></param>
+    /// <param name="svcMethods"></param>
+    /// <param name="operMethods"></param>
+    /// <param name="typeScriptImports"></param>
     public class RunTimeMetadata(
         DbSetInfoMap dbSets,
         AssociationMap associations,

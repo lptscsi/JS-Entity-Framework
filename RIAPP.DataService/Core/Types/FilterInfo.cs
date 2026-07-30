@@ -3,33 +3,36 @@ using System.Text.Json.Serialization;
 
 namespace RIAPP.DataService.Core.Types
 {
-
+    /// <summary>
+    /// Отдельный элемент выражения для фильтра
+    /// </summary>
     public class FilterItem
     {
-        public FilterItem()
-        {
-            fieldName = string.Empty;
-            values = [];
-            kind = FilterType.Equals;
-        }
+        /// <summary>
+        /// Имя поля
+        /// </summary>
+        public string fieldName { get; set; } = "";
 
-        public string fieldName { get; set; }
+        /// <summary>
+        /// Значения поля для фильтра
+        /// </summary>
+        public List<string> values { get; set; } = [];
 
-        public List<string> values { get; set; }
-
+        /// <summary>
+        /// Оператор для фильтра
+        /// </summary>
         [JsonConverter(typeof(JsonStringEnumConverter))]
-        public FilterType kind { get; set; }
+        public FilterType kind { get; set; } = FilterType.Equals;
     }
 
-
+    /// <summary>
+    /// Данные для фильтра
+    /// </summary>
     public class FilterInfo
     {
-        public FilterInfo()
-        {
-            FilterItems = [];
-        }
-
-
-        public List<FilterItem> FilterItems { get; set; }
+        /// <summary>
+        /// Элементы фильтра
+        /// </summary>
+        public List<FilterItem> FilterItems { get; set; } = [];
     }
 }

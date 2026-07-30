@@ -5,11 +5,13 @@ namespace RIAPP.DataService.Core.Metadata
 {
 
     /// <summary>
-    /// Metadata DTO to send to the client side
-    /// serializable to JSON
+    /// DTO с метаданными, которое отсылается на сторону клиента
     /// </summary>
     public class MetadataResult
     {
+        /// <summary>
+        /// Конструктор
+        /// </summary>
         public MetadataResult()
         {
             serverTimezone = DateTimeHelper.GetTimezoneOffset();

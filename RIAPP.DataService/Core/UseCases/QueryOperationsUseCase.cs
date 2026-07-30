@@ -16,14 +16,21 @@ namespace RIAPP.DataService.Core
         private readonly Func<Exception, string> _onError = onError ?? throw new ArgumentNullException(nameof(onError));
         private readonly RequestDelegate<QueryContext<TService>> _pipeline = pipeline;
 
+        /// <summary>
+        /// Обработчик запроса
+        /// </summary>
+        /// <param name="message"></param>
+        /// <param name="outputPort"></param>
+        /// <returns></returns>
         public async Task<bool> Handle(QueryRequest message, IOutputPort<QueryResponse> outputPort)
         {
             QueryResponse response = new()
             {
+                columns = [],
                 pageIndex = message.pageIndex,
                 pageCount = message.pageCount,
                 dbSetName = message.dbSetName,
-                rows = new Row[0],
+                rows = [],
                 totalCount = null,
                 error = null
             };
@@ -31,12 +38,15 @@ namespace RIAPP.DataService.Core
             try
             {
                 Metadata.RunTimeMetadata metadata = _service.GetMetadata();
-                DbSetInfo dbSetInfo = metadata.DbSets.Get(message.dbSetName) ?? throw new InvalidOperationException($"The DbSet {message.dbSetName} was not found in metadata");
+                DbSetInfo dbSetInfo = metadata.DbSets.Get(message.dbSetName) ?? 
+                    throw new InvalidOperationException($"The DbSet {message.dbSetName} was not found in metadata");
+
                 message.SetDbSetInfo(dbSetInfo);
 
                 bool isMultyPageRequest = dbSetInfo.enablePaging && message.pageCount > 1;
 
-                QueryContext<TService> context = new(message,
+                QueryContext<TService> context = new(
+                    message,
                     response,
                     (TService)_service,
                     _serviceContainer,

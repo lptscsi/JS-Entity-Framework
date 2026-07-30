@@ -1,19 +1,20 @@
-﻿namespace RIAPP.DataService.Core.Types
+﻿#nullable enable
+
+namespace RIAPP.DataService.Core.Types
 {
     /// <summary>
-    /// Column metadata for the result of query
+    /// Информация о колонке таблицы
     /// </summary>
     public class Column
     {
         /// <summary>
-        /// Field name
+        /// Имя поля
         /// </summary>
-        public string name { get; set; }
+        public string? name { get; set; }
 
         /// <summary>
-        /// For object field it contains property names (nested fields)
-        /// otherwise it is null
+        /// Список вложенных колонок (для сложных типов) или null
         /// </summary>
-        public Column[] nested { get; set; }
+        public Column[]? nested { get; set; }
     }
 }

@@ -2,6 +2,9 @@
 
 namespace RIAPP.DataService.Core.Exceptions
 {
+    /// <summary>
+    /// Ошибка разрешения на доступ
+    /// </summary>
     public class AccessDeniedException : DomainServiceException
     {
         public AccessDeniedException()

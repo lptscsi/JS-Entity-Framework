@@ -8,34 +8,28 @@ namespace RIAPP.DataService.Core.Types
     /// </summary>
     public class SortItem
     {
-        public SortItem()
-        {
-            fieldName = string.Empty;
-            sortOrder = SortOrder.ASC;
-        }
-
         /// <summary>
         /// Имя поля
         /// </summary>
-        public string fieldName { get; set; }
+        public string fieldName { get; set; } = "";
 
         /// <summary>
         /// Направление сортировки
         /// </summary>
         [JsonConverter(typeof(JsonStringEnumConverter))]
-        public SortOrder sortOrder { get; set; }
+        public SortOrder sortOrder { get; set; } = SortOrder.ASC;
     }
 
 
 
+    /// <summary>
+    /// Все критерии сортировки
+    /// </summary>
     public class SortInfo
     {
-        public SortInfo()
-        {
-            SortItems = [];
-        }
-
-
-        public List<SortItem> SortItems { get; set; }
+        /// <summary>
+        /// Список критериев сортировки
+        /// </summary>
+        public List<SortItem> SortItems { get; set; } = [];
     }
 }

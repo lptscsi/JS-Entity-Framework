@@ -1,46 +1,57 @@
 ﻿using System.Collections.Generic;
 
+#nullable enable
+
 namespace RIAPP.DataService.Core.Types
 {
-
+    /// <summary>
+    /// Ответ на <see cref="QueryRequest"/>
+    /// </summary>
     public class QueryResponse
     {
         /// <summary>
-        /// Field names returned in the rows
+        /// Имя колонок набора данных
         /// </summary>
-        public IEnumerable<Column> columns { get; set; }
-
-
-        public IEnumerable<Row> rows { get; set; }
-
-
-        public int? pageIndex { get; set; }
-
-
-        public int? pageCount { get; set; }
-
-
-        public string dbSetName { get; set; }
+        public required IEnumerable<Column> columns { get; set; }
 
         /// <summary>
-        /// Client can ask to return rows totalcount (in paging scenarios)
+        /// Записи набора данных
+        /// </summary>
+        public required IEnumerable<Row> rows { get; set; }
+
+        /// <summary>
+        /// Индекс страницы данных
+        /// </summary>
+        public int? pageIndex { get; set; }
+
+        /// <summary>
+        /// Количество страниц данных
+        /// </summary>
+        public int? pageCount { get; set; }
+
+        /// <summary>
+        /// Имя набора данных
+        /// </summary>
+        public required string dbSetName { get; set; }
+
+        /// <summary>
+        /// Полное количество записей
         /// </summary>
         public int? totalCount { get; set; }
 
-
-        public object extraInfo { get; set; }
+        /// <summary>
+        /// Дополнительные данные (любой формат)
+        /// </summary>
+        public object? extraInfo { get; set; }
 
         /// <summary>
-        ///  Client must first check this field
-        ///  if all ok, then error is empty
-        ///  otherwise it contains error message
+        /// Ошибка (если есть)
         /// </summary>
-        public ErrorInfo error { get; set; }
-
+        public ErrorInfo? error { get; set; }
 
         /// <summary>
-        /// related child entities (from navigation properties) included in the main result
+        /// Добавочные наборы данных присоединенные к данному результату
         /// </summary>
-        public IEnumerable<Subset> subsets { get; set; }
+        public IEnumerable<Subset>? subsets { get; set; }
     }
 }

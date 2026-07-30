@@ -9,12 +9,6 @@
             private set;
         }
 
-
-        public OperationOutput()
-        {
-
-        }
-
         public void Handle(TUseCaseResponse response)
         {
             Response = response;

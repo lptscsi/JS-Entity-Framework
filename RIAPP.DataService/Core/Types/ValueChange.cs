@@ -1,30 +1,35 @@
-﻿namespace RIAPP.DataService.Core.Types
-{
+﻿#nullable enable
 
+namespace RIAPP.DataService.Core.Types
+{
+    /// <summary>
+    /// Изменение значения поля
+    /// </summary>
     public class ValueChange
     {
-        public ValueChange()
-        {
-            val = null;
-            orig = null;
-            flags = (int)ValueFlags.None;
-            fieldName = string.Empty;
-        }
+        /// <summary>
+        /// Текущее значение поля
+        /// </summary>
+        public string? val { get; set; }
 
-        public string val { get; set; }
+        /// <summary>
+        /// Оригинал значения поля
+        /// </summary>
+        public string? orig { get; set; }
 
-        public string orig { get; set; }
-
-        public string fieldName { get; set; }
+        /// <summary>
+        /// Имя поля
+        /// </summary>
+        public string fieldName { get; set; } = "";
 
         /// <summary>
         /// Flags has the type <see cref="ValueFlags"/> 
         /// </summary>
-        public int flags { get; set; }
+        public int flags { get; set; } = 0;
 
         /// <summary>
         /// Nested values used for object field
         /// </summary>
-        public ValuesList nested { get; set; }
+        public ValuesList? nested { get; set; }
     }
 }

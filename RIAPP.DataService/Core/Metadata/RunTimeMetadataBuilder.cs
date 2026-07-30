@@ -13,6 +13,13 @@ using System.Text;
 
 namespace RIAPP.DataService.Core.Metadata
 {
+    /// <summary>
+    /// Билдердля метаданных времени выполнения
+    /// </summary>
+    /// <param name="domainServiceType"></param>
+    /// <param name="designTimeMetadata"></param>
+    /// <param name="dataHelper"></param>
+    /// <param name="valueConverter"></param>
     public class RunTimeMetadataBuilder(Type domainServiceType,
         DesignTimeMetadata designTimeMetadata,
         IDataHelper dataHelper,
@@ -27,6 +34,11 @@ namespace RIAPP.DataService.Core.Metadata
 
         #endregion
 
+        /// <summary>
+        /// Создает <see cref="RunTimeMetadata"/>
+        /// </summary>
+        /// <returns></returns>
+        /// <exception cref="InvalidOperationException"></exception>
         public RunTimeMetadata Build()
         {
             HashSet<string> dbSetNames = [];

@@ -5,44 +5,49 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 
+#nullable enable
+
 namespace RIAPP.DataService.Core.Types
 {
     /// <summary>
-    ///  Stores parameter description (it's attributes)
+    /// Параметр метода
     /// </summary>
-
     public class MethodParameter
     {
-        public MethodParameter()
-        {
-            name = "";
-            value = null;
-        }
-
-
+        /// <summary>
+        /// Имя параметрра
+        /// </summary>
         [Description("Parameter name")]
-        public string name { get; set; }
+        public string name { get; set; } = "";
 
-
-
+        /// <summary>
+        /// Значение параметра
+        /// </summary>
         [Description("Parameter value as string")]
-        public string value { get; set; }
+        public string? value { get; set; } = null;
     }
 
-
+    /// <summary>
+    /// Описание всех параметров метода
+    /// </summary>
     public class MethodParameters
     {
-        public MethodParameters()
+        /// <summary>
+        /// Параметры метода
+        /// </summary>
+        public List<MethodParameter> parameters { get; set; } = [];
+
+        /// <summary>
+        /// Возвращает значение параметра
+        /// </summary>
+        /// <param name="name"></param>
+        /// <param name="methodDescription"></param>
+        /// <param name="dataHelper"></param>
+        /// <returns></returns>
+        /// <exception cref="DomainServiceException"></exception>
+        public object? GetValue(string name, MethodDescription methodDescription, IDataHelper dataHelper)
         {
-            parameters = [];
-        }
-
-
-        public List<MethodParameter> parameters { get; set; }
-
-        public object GetValue(string name, MethodDescription methodDescription, IDataHelper dataHelper)
-        {
-            MethodParameter par = parameters
+            MethodParameter? par = parameters
                 .Where(p => p.name == name)
                 .FirstOrDefault();
 
@@ -51,17 +56,17 @@ namespace RIAPP.DataService.Core.Types
                 return null;
             }
 
-            ParamMetadata paraminfo = methodDescription
+            ParamMetadata? paraminfo = methodDescription
                 .parameters
                 .Where(p => p.name == name)
-                .FirstOrDefault();
-
-            if (paraminfo == null)
-            {
+                .FirstOrDefault() ??
                 throw new DomainServiceException(string.Format("Method: {0} has no parameter with a name: {1}",
                     methodDescription.methodName, name));
-            }
-            return dataHelper.ParseParameter(paraminfo.GetParameterType(), paraminfo, paraminfo.isArray,
+
+            return dataHelper.ParseParameter(
+                paraminfo.GetParameterType(), 
+                paraminfo, 
+                paraminfo.isArray,
                 par.value);
         }
     }

@@ -2,6 +2,9 @@
 
 namespace RIAPP.DataService.Core.Exceptions
 {
+    /// <summary>
+    /// Ошибка - маркер (для выода из стэка)
+    /// </summary>
     public class DummyException : DomainServiceException
     {
         public DummyException()

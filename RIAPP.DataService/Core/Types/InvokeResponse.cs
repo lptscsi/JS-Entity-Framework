@@ -1,16 +1,21 @@
-﻿namespace RIAPP.DataService.Core.Types
-{
+﻿#nullable enable
 
+namespace RIAPP.DataService.Core.Types
+{
+    /// <summary>
+    /// Ответ на <see cref="InvokeRequest"/>
+    /// </summary>
     public class InvokeResponse
     {
-        public object result { get; set; }
+        /// <summary>
+        /// Результат вызова
+        /// </summary>
+        public object? result { get; set; }
+
 
         /// <summary>
-        ///  Client must first check this field
-        ///  if all ok, then error is empty
-        ///  otherwise it contains error message
+        /// Ошибка вызова (если была)
         /// </summary>
-
-        public ErrorInfo error { get; set; }
+        public ErrorInfo? error { get; set; }
     }
 }

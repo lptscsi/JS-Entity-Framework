@@ -2,6 +2,9 @@
 
 namespace RIAPP.DataService.Core.Exceptions
 {
+    /// <summary>
+    /// Ошибка - неподдерживаемый тип данных
+    /// </summary>
     public class UnsupportedTypeException : DomainServiceException
     {
         public UnsupportedTypeException()

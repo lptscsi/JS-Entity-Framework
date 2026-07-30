@@ -6,7 +6,10 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core.Metadata
 {
-
+    /// <summary>
+    /// Метаданные с описанием методов сервиса
+    /// </summary>
+    /// <param name="data"></param>
     public class MethodDescription(MethodInfoData data)
     {
         public string methodName => _methodData.MethodInfo.Name;

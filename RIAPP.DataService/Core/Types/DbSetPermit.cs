@@ -1,16 +1,21 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-
+    /// <summary>
+    /// Разрешения на действие  с абором данных (сейчас все возвращают true)
+    /// </summary>
     public class DbSetPermit
     {
-        public string dbSetName { get; set; }
+        /// <summary>
+        /// Имя набора данных
+        /// </summary>
+        public required string dbSetName { get; set; }
 
-        public bool canAddRow { get; set; }
+        public required bool canAddRow { get; set; }
 
-        public bool canEditRow { get; set; }
+        public required bool canEditRow { get; set; }
 
-        public bool canDeleteRow { get; set; }
+        public required bool canDeleteRow { get; set; }
 
-        public bool canRefreshRow { get; set; }
+        public required bool canRefreshRow { get; set; }
     }
 }

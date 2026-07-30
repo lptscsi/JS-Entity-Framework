@@ -1,14 +1,24 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-
+    /// <summary>
+    /// Значение возвращаемое на клиент для записи данных
+    /// </summary>
     public class Row
     {
+        /// <summary>
+        /// Конструктор
+        /// </summary>
         public Row()
         {
             v = [];
             k = string.Empty;
         }
 
+        /// <summary>
+        /// Конструктор
+        /// </summary>
+        /// <param name="v"></param>
+        /// <param name="k"></param>
         public Row(object[] v, string k)
         {
             this.v = v;
@@ -16,18 +26,14 @@
         }
 
         /// <summary>
-        ///     array of row values, each value in its string form
-        ///     but for object fields the value is an array of values (that's why the property uses object[] type)
+        /// Список значений полей в виде строк
+        /// для объектных полей значение поля в виде массива, поэтому используется тип object
         /// </summary>
-
         public object[] v { get; set; }
 
-
         /// <summary>
-        ///     Unique key in a DbSet - primary key values concantenated by ;
-        ///     used on the client to uniquely identify Entities
+        ///  Уникальный ключ записи (состоит из соединенных разделителем ; знчений)
         /// </summary>
-
         public string k { get; set; }
     }
 }

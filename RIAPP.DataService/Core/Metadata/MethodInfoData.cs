@@ -4,6 +4,9 @@ using System.Reflection;
 
 namespace RIAPP.DataService.Core.Metadata
 {
+    /// <summary>
+    /// Информация о методе
+    /// </summary>
     public class MethodInfoData
     {
         public Type EntityType;
@@ -16,10 +19,14 @@ namespace RIAPP.DataService.Core.Metadata
 
         public MethodInfo MethodInfo;
 
-        // is it a query, insert, update, delete ... method?
+        /// <summary>
+        /// Какой тип метода (query, insert, update, delete ... method?)
+        /// </summary>
         public MethodType MethodType;
 
-
+        /// <summary>
+        /// Ссылка на CLR тип владельца метода
+        /// </summary>
         public Type OwnerType;
     }
 }

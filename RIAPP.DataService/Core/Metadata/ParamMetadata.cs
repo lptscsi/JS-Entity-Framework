@@ -11,11 +11,10 @@ using System.Reflection;
 namespace RIAPP.DataService.Core.Metadata
 {
     /// <summary>
-    ///  Stores information about parameter
-    ///  used to check values recieved from client
-    ///  before service method invocations
+    /// Сохраняет информацию о параметрах методов
+    /// используется для проверки значений получаемых от клиента
+    /// перед выполнением методов
     /// </summary>
-
     public class ParamMetadata
     {
         public ParamMetadata()

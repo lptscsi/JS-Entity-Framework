@@ -4,7 +4,9 @@ using System;
 
 namespace RIAPP.DataService.Core.Metadata
 {
-
+    /// <summary>
+    /// Хэлпер для работы с метаданными
+    /// </summary>
     public static class MetadataHelper
     {
         private static readonly MetadataCache _metadataCache = new();

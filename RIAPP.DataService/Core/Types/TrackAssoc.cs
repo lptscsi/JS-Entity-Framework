@@ -1,14 +1,25 @@
-﻿namespace RIAPP.DataService.Core.Types
-{
+﻿#nullable enable
 
+namespace RIAPP.DataService.Core.Types
+{
+    /// <summary>
+    /// Сопоставление главный- подчиненный
+    /// </summary>
     public class TrackAssoc
     {
-        public string assocName { get; set; }
+        /// <summary>
+        /// Имя связи
+        /// </summary>
+        public required string assocName { get; set; }
 
+        /// <summary>
+        /// Значение ключа для родителя
+        /// </summary>
+        public required string parentKey { get; set; }
 
-        public string parentKey { get; set; }
-
-
-        public string childKey { get; set; }
+        /// <summary>
+        /// Значение ключа для подчиненного
+        /// </summary>
+        public required string childKey { get; set; }
     }
 }

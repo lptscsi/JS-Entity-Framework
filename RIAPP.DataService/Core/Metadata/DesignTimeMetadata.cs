@@ -10,6 +10,9 @@ using System.Xml.Linq;
 
 namespace RIAPP.DataService.Core.Metadata
 {
+    /// <summary>
+    /// Метаданные для времени разработки
+    /// </summary>
     public class DesignTimeMetadata
     {
         // private static readonly XNamespace NS_XAML_PRESENTATION = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";

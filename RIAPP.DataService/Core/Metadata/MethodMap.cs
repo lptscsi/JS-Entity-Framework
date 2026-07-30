@@ -5,6 +5,9 @@ using System.Linq;
 
 namespace RIAPP.DataService.Core.Metadata
 {
+    /// <summary>
+    /// Маппер (словарь) всех методов сервиса
+    /// </summary>
     public class MethodMap : MultiMap<string, MethodDescription>
     {
         public IEnumerable<MethodDescription> GetQueryMethods(string dbSetName)

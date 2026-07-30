@@ -2,6 +2,9 @@
 
 namespace RIAPP.DataService.Core.Exceptions
 {
+    /// <summary>
+    /// Ошибка при выполнении методов сервиса
+    /// </summary>
     public class DomainServiceException : Exception
     {
         public DomainServiceException()

@@ -1,47 +1,49 @@
 ﻿using System.Text.Json.Serialization;
 
+#nullable enable
+
 namespace RIAPP.DataService.Core.Types
 {
-
+    /// <summary>
+    /// Информация об отдельной записи
+    /// </summary>
     public class RowInfo
     {
-        public RowInfo()
-        {
-            changeType = ChangeType.None;
-            values = [];
-            serverKey = string.Empty;
-            _dbSetInfo = null;
-            _changeState = null;
-        }
-
-
-        public ValuesList values { get; set; }
-
+        /// <summary>
+        /// Значения полей
+        /// </summary>
+        public ValuesList values { get; set; } = [];
 
         [JsonConverter(typeof(JsonStringEnumConverter))]
-        public ChangeType changeType { get; set; }
+        public ChangeType changeType { get; set; } = ChangeType.None;
 
         /// <summary>
-        ///     Unique server row id in DbSet - primary key values concantenated by ;
+        /// Уникальный ключ - (primary key values concantenated by ;)
         /// </summary>
-
-        public string serverKey { get; set; }
+        public string? serverKey { get; set; } = null;
 
         /// <summary>
-        ///     When row change type is added row has empty serverKey
-        ///     client assigns unique row id to the added row, so after executing insert operation on server
-        ///     the client could find the row in its rows store.
+        /// Уникальный ключ для клиентской стороны
+        /// (нужен пока произошла вставка на сервере и не сгенерировался реальный ключ)
         /// </summary>
+        public string clientKey { get; set; } = "";
 
-        public string clientKey { get; set; }
+        /// <summary>
+        /// Ошибка если есть
+        /// </summary>
+        public string? error { get; set; }
 
+        /// <summary>
+        /// Ошибки валидации
+        /// </summary>
+        public ValidationErrorInfo[]? invalid { get; set; } = null;
 
-        public string error { get; set; }
+#pragma warning disable IDE1006 // Naming Styles
+        internal DbSetInfo? _dbSetInfo { get; set; } = null;
+#pragma warning restore IDE1006 // Naming Styles
 
-        public ValidationErrorInfo[] invalid { get; set; }
-
-        internal DbSetInfo _dbSetInfo { get; set; }
-
-        internal EntityChangeState _changeState { get; set; }
+#pragma warning disable IDE1006 // Naming Styles
+        internal EntityChangeState? _changeState { get; set; } = null;
+#pragma warning restore IDE1006 // Naming Styles
     }
 }

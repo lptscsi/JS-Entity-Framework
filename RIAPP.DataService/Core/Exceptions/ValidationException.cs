@@ -2,6 +2,9 @@
 
 namespace RIAPP.DataService.Core.Exceptions
 {
+    /// <summary>
+    /// Ошибка валидации данных
+    /// </summary>
     public class ValidationException : DomainServiceException
     {
         public ValidationException()

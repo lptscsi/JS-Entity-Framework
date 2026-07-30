@@ -1,12 +1,25 @@
-﻿namespace RIAPP.DataService.Core.Types
-{
+﻿#nullable enable
 
+namespace RIAPP.DataService.Core.Types
+{
+    /// <summary>
+    /// Ответ на <see cref="RefreshRequest"/>
+    /// </summary>
     public class RefreshResponse
     {
-        public string dbSetName { get; set; }
+        /// <summary>
+        /// Имя набора данных
+        /// </summary>
+        public required string dbSetName { get; set; }
 
-        public RowInfo rowInfo { get; set; }
+        /// <summary>
+        /// Обновленная запись
+        /// </summary>
+        public required RowInfo rowInfo { get; set; }
 
-        public ErrorInfo error { get; set; }
+        /// <summary>
+        /// Ошибка (если есть)
+        /// </summary>
+        public ErrorInfo? error { get; set; }
     }
 }

@@ -1,8 +1,15 @@
-﻿namespace RIAPP.DataService.Core.Types
-{
+﻿#nullable enable
 
+namespace RIAPP.DataService.Core.Types
+{
+    /// <summary>
+    /// Значение поля
+    /// </summary>
     public class Value
     {
+        /// <summary>
+        /// Конструктор
+        /// </summary>
         public Value()
         {
             val = null;
@@ -10,10 +17,14 @@
         }
 
 
-        public string val { get; set; }
+        /// <summary>
+        /// Значение
+        /// </summary>
+        public string? val { get; set; }
 
-
-
+        /// <summary>
+        /// Порядок (номер)
+        /// </summary>
         public int ord { get; set; }
     }
 }
