@@ -955,10 +955,15 @@ export abstract class DbContext<TMethods extends {
     });
   }
   rejectChanges(): void {
-    const arr = this._dbSets!.arrDbSets;
-    arr.forEach((dbSet) => {
-      dbSet.rejectChanges();
-    });
+    try {
+      const arr = this._dbSets!.arrDbSets;
+      arr.forEach((dbSet) => {
+        dbSet.rejectChanges();
+      });
+    }
+    finally {
+      this.objEvents.raise(DBCTX_EVENTS.REJECT_CHANGES, {});
+    }
   }
   abortRequests(reason?: string, operType?: DATA_OPER): void {
     if (isNt(operType)) {
