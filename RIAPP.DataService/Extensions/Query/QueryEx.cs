@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Routing.Matching;
 using RIAPP.DataService.Core.Exceptions;
 using RIAPP.DataService.Core.Types;
 using RIAPP.DataService.Resources;
@@ -47,21 +46,21 @@ namespace RIAPP.DataService.Core.Query
         /// <param name="dataService">Domain service handling the request.</param>
         /// <param name="entities">Source query before this operation.</param>
         /// <param name="sort">Ordered list of fields and directions, or null to preserve the input order.</param>
+        /// <param name="dbInfo">Entity set metadata for this query.</param>
         /// <returns>A deferred ordered query or the source when no criteria are supplied.</returns>
         /// <exception cref="RIAPP.DataService.Core.Exceptions.DomainServiceException">The entity set is ambiguous, a field is unavailable or a direction is invalid.</exception>
         public static IQueryable<T> PerformSort<T>(this IDataServiceComponent dataService, IQueryable<T> entities,
-            SortInfo sort)
+            SortInfo sort,
+            DbSetInfo dbInfo)
             where T : class
         {
             if (sort?.SortItems == null || sort.SortItems.Count == 0)
                 return entities;
 
-            var info = (Utils.RequestCallContext.CurrentContext?.CurrentQueryInfo?.GetDbSetInfo()) 
-                ?? throw new DomainServiceException($"Cannot resolve sort metadata for {typeof(T).Name}.");
             List<string> order = [];
             foreach (var item in sort.SortItems)
             {
-                ResolveField(info, item?.fieldName, typeof(T), out _);
+                ResolveField(dbInfo, item?.fieldName, typeof(T), out _);
                 order.Add(item.sortOrder switch
                 {
                     SortOrder.ASC => item.fieldName,
@@ -269,7 +268,7 @@ namespace RIAPP.DataService.Core.Query
             {
                 totalCountQuery = entities;
             }
-            entities = PerformSort(dataService, entities, queryInfo.sortInfo);
+            entities = PerformSort(dataService, entities, queryInfo.sortInfo, queryInfo.GetDbSetInfo());
             entities = GetPage(dataService, entities, queryInfo.pageIndex, queryInfo.pageSize, queryInfo.pageCount, queryInfo.GetDbSetInfo());
             return entities;
         }
