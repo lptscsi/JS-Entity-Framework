@@ -203,6 +203,7 @@ export class AdwService {
     const self = this, query = self.dbSet.createReadProductQuery({ param1: [0], param2: "test" });
     query.isClearPrevData = true;
     query.isPagingEnabled = true;
+    query.loadPageCount = 3;
     query.pageIndex = pageIndex;
     query.pageSize = pageSize;
     query
