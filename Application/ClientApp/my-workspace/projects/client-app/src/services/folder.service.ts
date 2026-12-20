@@ -78,7 +78,6 @@ export class FolderService {
       {
         dataSource: self._dbSet!,
         fn_filter: (item) => {
-          //console.log(item.Level);
           return item.Level == 0;
         }
       });
@@ -104,15 +103,14 @@ export class FolderService {
   getFullPath(item: FOLDER_DB.FileSystemObject) {
     return this._getFullPath(item, null);
   }
-  loadRootFolder() {
+  async loadRootFolder() {
     const self = this, query = self._dbSet!.createReadRootQuery({ includeFiles: false, infoType: "BASE_ROOT" });
     query.isClearPrevData = true;
-    let promise = query.load();
-    promise.then(function (res) {
+    let res = await query.load();
+    console.log("ROOT LOADED: ", res.items.length);
+    setTimeout(() => {
       self._onLoaded();
-      //self._rootView.refresh();
     });
-    return promise;
   }
   loadAll() {
     const self = this, query = self._dbSet!.createReadAllQuery({ includeFiles: false, infoType: "BASE_ROOT" });
