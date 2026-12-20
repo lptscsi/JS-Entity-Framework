@@ -4,29 +4,23 @@ using System.Reflection;
 
 namespace RIAPP.DataService.Core.Metadata
 {
-    /// <summary>
-    /// Информация о методе
-    /// </summary>
+    /// <summary>Identifies the server method that implements a service operation.</summary>
     public class MethodInfoData
     {
+        /// <summary>Specifies the entity type associated with the operation.</summary>
         public Type EntityType;
 
-        /// <summary>
-        ///  if this method is implemented in a data manager instead of the data service
-        /// </summary>
+        /// <summary>Indicates whether the method belongs to a set-specific manager.</summary>
         public bool IsInDataManager;
 
 
+        /// <summary>Provides the reflected method used for dispatch.</summary>
         public MethodInfo MethodInfo;
 
-        /// <summary>
-        /// Какой тип метода (query, insert, update, delete ... method?)
-        /// </summary>
+        /// <summary>Classifies the operation for handler selection.</summary>
         public MethodType MethodType;
 
-        /// <summary>
-        /// Ссылка на CLR тип владельца метода
-        /// </summary>
+        /// <summary>Identifies the CLR type declaring the handler.</summary>
         public Type OwnerType;
     }
 }

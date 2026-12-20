@@ -1,4 +1,5 @@
-﻿#if !UAP10_0 && !NET35
+﻿#nullable enable annotations
+#if !UAP10_0 && !NET35
 using System.Collections.Generic;
 using System.Dynamic;
 using System.Reflection;

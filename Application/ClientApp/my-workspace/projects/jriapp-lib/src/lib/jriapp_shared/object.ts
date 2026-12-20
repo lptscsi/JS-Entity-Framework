@@ -12,11 +12,16 @@ import { OBJ_EVENTS, dummyEvents, IObjectEvents, createObjectEvents } from './ev
 const { isHasProp } = Checks, sys = SysUtils;
 
 // it can be used in external IBaseObject implementations
+/** Unique marker identifying a JRIApp base object. */
 export const OBJ_SIGNATURE: unique symbol = Symbol("BaseObject");
 
+/** Event and lifecycle contract shared by framework objects. */
 export interface IBaseObject extends IErrorHandler, IDisposable {
+  /** Whether disposal is in progress or has finished. */
   getIsStateDirty(): boolean;
+  /** Tests whether a named property is available on this object. */
   isHasProp(prop: string): boolean;
+  /** Dispatcher for this object's events and property notifications. */
   readonly objEvents: IObjectEvents;
 }
 
@@ -24,11 +29,20 @@ sys.isBaseObj = (obj: any): obj is IBaseObject => {
   return (!!obj && obj[OBJ_SIGNATURE] === true);
 };
 
-export const enum ObjState { None = 0, Disposing = 1, Disposed = 2 }
+/** Lifecycle stages used to guard operations during disposal. */
+export const enum ObjState {
+  /** The object is available for use. */
+  None = 0,
+  /** Cleanup has started. */
+  Disposing = 1,
+  /** Cleanup has finished. */
+  Disposed = 2 }
 
+/** BaseObject supplies event dispatch, error handling and disposal to framework objects. */
 export class BaseObject implements IBaseObject {
   private _objState: ObjState;
   private _objEvents: IObjectEvents | null;
+  /** Marks the instance for framework type checks. */
   [OBJ_SIGNATURE]: boolean;
 
   constructor() {
@@ -39,9 +53,11 @@ export class BaseObject implements IBaseObject {
   protected setDisposing() {
     this._objState = ObjState.Disposing;
   }
+  /** Tests whether a named property is available on this object. */
   isHasProp(prop: string): boolean {
     return isHasProp(this, prop);
   }
+  /** Returns true when the failure has been handled. */
   handleError(error: any, source: any): boolean {
     if (ERROR.checkIsDummy(error)) {
       return true;
@@ -59,12 +75,15 @@ export class BaseObject implements IBaseObject {
 
     return isHandled;
   }
+  /** Whether disposal has completed. */
   getIsDisposed(): boolean {
     return this._objState === ObjState.Disposed;
   }
+  /** Whether disposal is in progress or has finished. */
   getIsStateDirty(): boolean {
     return this._objState !== ObjState.None;
   }
+  /** Releases resources held by this instance. */
   dispose(): void {
     if (this._objState === ObjState.Disposed) {
       return;
@@ -79,6 +98,7 @@ export class BaseObject implements IBaseObject {
       this._objState = ObjState.Disposed;
     }
   }
+  /** Dispatcher for this object's events and property notifications. */
   get objEvents(): IObjectEvents<this> {
     if (this._objState === ObjState.Disposed) {
       return dummyEvents;

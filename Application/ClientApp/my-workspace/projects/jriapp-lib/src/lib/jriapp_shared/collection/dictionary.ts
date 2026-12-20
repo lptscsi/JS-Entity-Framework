@@ -19,6 +19,7 @@ sys.getItemByProp = (obj: any, prop: string) => {
 };
 
 
+/** BaseDictionary looks up list items by a designated key field. */
 export abstract class BaseDictionary<TItem extends IListItem = IListItem> extends BaseList<TItem> {
   private _keyName: string;
 
@@ -76,9 +77,11 @@ export abstract class BaseDictionary<TItem extends IListItem = IListItem> extend
     super._onRemoved(item);
     this.objEvents.raiseProp(<any>`[${key}]`);
   }
+  /** Field containing the lookup key. */
   get keyName(): string {
     return this._keyName;
   }
+  /** Returns a diagnostic label for this object. */
   override toString(): string {
     return "BaseDictionary";
   }

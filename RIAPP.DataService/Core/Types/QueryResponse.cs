@@ -4,54 +4,34 @@
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Ответ на <see cref="QueryRequest"/>
-    /// </summary>
+    /// <summary>Carries a projected page and its column definitions.</summary>
     public class QueryResponse
     {
-        /// <summary>
-        /// Имя колонок набора данных
-        /// </summary>
+        /// <summary>Describes the positions in each row's value array.</summary>
         public required IEnumerable<Column> columns { get; set; }
 
-        /// <summary>
-        /// Записи набора данных
-        /// </summary>
+        /// <summary>Provides the serialized rows in query order.</summary>
         public required IEnumerable<Row> rows { get; set; }
 
-        /// <summary>
-        /// Индекс страницы данных
-        /// </summary>
+        /// <summary>Echoes the requested starting page.</summary>
         public int? pageIndex { get; set; }
 
-        /// <summary>
-        /// Количество страниц данных
-        /// </summary>
+        /// <summary>Echoes the requested number of pages.</summary>
         public int? pageCount { get; set; }
 
-        /// <summary>
-        /// Имя набора данных
-        /// </summary>
+        /// <summary>Identifies the entity set that supplied the rows.</summary>
         public required string dbSetName { get; set; }
 
-        /// <summary>
-        /// Полное количество записей
-        /// </summary>
+        /// <summary>Reports the filtered count before paging, or null if unavailable.</summary>
         public int? totalCount { get; set; }
 
-        /// <summary>
-        /// Дополнительные данные (любой формат)
-        /// </summary>
+        /// <summary>Carries optional application-specific query details.</summary>
         public object? extraInfo { get; set; }
 
-        /// <summary>
-        /// Ошибка (если есть)
-        /// </summary>
+        /// <summary>Reports the query failure, or is null on success.</summary>
         public ErrorInfo? error { get; set; }
 
-        /// <summary>
-        /// Добавочные наборы данных присоединенные к данному результату
-        /// </summary>
+        /// <summary>Carries related sets returned alongside the main rows.</summary>
         public IEnumerable<Subset>? subsets { get; set; }
     }
 }

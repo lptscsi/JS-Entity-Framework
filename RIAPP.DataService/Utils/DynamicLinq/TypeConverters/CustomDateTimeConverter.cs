@@ -1,4 +1,5 @@
-﻿using System.ComponentModel;
+﻿#nullable enable annotations
+using System.ComponentModel;
 using System.Globalization;
 
 namespace System.Linq.Dynamic.Core.TypeConverters;

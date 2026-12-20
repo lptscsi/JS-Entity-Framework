@@ -1,8 +1,8 @@
-﻿export class {{TYPE_NAME}} extends RIAPP.ChildComplexProperty
+﻿{{DECLARATION}}export class {{TYPE_NAME}} extends RIAPP.ChildComplexProperty
 {
 {{FIELDS_DEF}}
 	constructor(name: string, parent: RIAPP.BaseComplexProperty) {
-		super(name,parent);
+		super(name, parent{{CHILDREN}});
 {{FIELDS_INIT}}
 	}
 {{PROPERTIES}}

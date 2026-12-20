@@ -1,23 +1,15 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Тип конвертации даты
-    /// </summary>
+    /// <summary>Controls time-zone conversion across the service boundary.</summary>
     public enum DateConversion
     {
-        /// <summary>
-        /// Без конвертации
-        /// </summary>
+        /// <summary>Preserve the supplied date and time without zone conversion.</summary>
         None = 0,
         
-        /// <summary>
-        /// Локальное серверное, в локальное клиентское
-        /// </summary>
+        /// <summary>Convert server-local time to client-local time.</summary>
         ServerLocalToClientLocal = 1,
 
-        /// <summary>
-        /// UTC в локальное клиентское
-        /// </summary>
+        /// <summary>Convert UTC to client-local time.</summary>
         UtcToClientLocal = 2
     }
 

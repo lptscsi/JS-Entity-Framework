@@ -5,6 +5,20 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="RIAPP.DataService.Tests" />
+    <!--
+      Вложенный каталог встраиваемой зависимости DynamicLinq (System.Linq.Dynamic.Core)
+      содержит собственные bin/obj, в которых могут генерироваться *.cs
+      (AssemblyAttributes/AssemblyInfo). Каталог не попадает под исключение SDK
+      по пути каталога промежуточных результатов родителя, поэтому эти файлы включаются
+      в компиляцию RIAPP.DataService и дают CS0579 — повторяющиеся сборочные атрибуты.
+      Исключаем их явно.
+    -->
+    <Compile Remove="Utils\DynamicLinq\bin\**" />
+    <Compile Remove="Utils\DynamicLinq\obj\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Remove="Resources\ChildComplexProperty.txt" />
     <None Remove="Resources\DbContext.txt" />
     <None Remove="Resources\DbSet.txt" />

@@ -7,8 +7,13 @@ using System.Xml.Linq;
 
 namespace RIAPP.DataService.Utils
 {
+    /// <summary>Builds XML descriptions of entity mutations for change tracking.</summary>
     public static class DiffGram
     {
+        /// <summary>Follows a dotted property path on an entity.</summary>
+        /// <param name="obj">Object to serialize.</param>
+        /// <param name="propertyName">Name of the property to access.</param>
+        /// <returns>The value at the end of the path.</returns>
         private static object GetValue(object obj, string propertyName)
         {
             string[] parts = propertyName.Split('.');
@@ -32,6 +37,11 @@ namespace RIAPP.DataService.Utils
             return GetValue(pval, string.Join(".", parts.Skip(1)));
         }
 
+        /// <summary>Extracts the named properties for comparison.</summary>
+        /// <param name="t">CLR type to expose to the client.</param>
+        /// <param name="obj">Object to serialize.</param>
+        /// <param name="propNames">Names of the properties to compare.</param>
+        /// <returns>Property values indexed by path.</returns>
         private static IDictionary<string, object> GetValues(Type t, object obj, string[] propNames)
         {
             Expando res = [];
@@ -48,6 +58,15 @@ namespace RIAPP.DataService.Utils
             return res;
         }
 
+        /// <summary>Compares two field maps and records key information.</summary>
+        /// <param name="d1">First set of field values.</param>
+        /// <param name="d2">Second set of field values.</param>
+        /// <param name="t">CLR type whose property values are compared.</param>
+        /// <param name="pkNames">Names of the key properties.</param>
+        /// <param name="dpk">Key values identifying the row.</param>
+        /// <param name="changeType">Kind of mutation applied to the entity.</param>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <returns>An XML change record.</returns>
         public static string GetDiffGram(
             IDictionary<string, object> d1,
             IDictionary<string, object> d2,
@@ -151,6 +170,15 @@ namespace RIAPP.DataService.Utils
             return x.ToString();
         }
 
+        /// <summary>Reads selected properties from two entities and compares them.</summary>
+        /// <param name="obj1">First object to compare.</param>
+        /// <param name="obj2">Second object to compare.</param>
+        /// <param name="t">CLR type whose property values are compared.</param>
+        /// <param name="propNames">Names of the properties to compare.</param>
+        /// <param name="pkNames">Names of the key properties.</param>
+        /// <param name="changeType">Kind of mutation applied to the entity.</param>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <returns>An XML change record for the specified operation.</returns>
         public static string GetDiffGram(object obj1, object obj2, Type t, string[] propNames, string[] pkNames, ChangeType changeType, string dbSetName)
         {
             IDictionary<string, object> d1 = GetValues(t, obj1, propNames);
@@ -163,10 +191,13 @@ namespace RIAPP.DataService.Utils
 
         private struct Vals
         {
+            /// <summary>Identifies the field whose values are compared.</summary>
             public string Name { get; set; }
 
+            /// <summary>Stores the first value in a tracked comparison.</summary>
             public object Val1 { get; set; }
 
+            /// <summary>Stores the second value in a tracked comparison.</summary>
             public object Val2 { get; set; }
         }
     }

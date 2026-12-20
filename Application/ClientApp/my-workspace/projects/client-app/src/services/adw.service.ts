@@ -4,9 +4,9 @@ import {
   BaseObject,
   DataView,
   IColumn,
-  IPromise, IQueryResult,
+  IQueryResult,
   IRowData,
-  IStatefulPromise, Utils
+  Utils
 } from 'jriapp-lib';
 import { DbContext, KeyValDictionary, KeyValListItem, Product, ProductCategory } from "../db/adwDB";
 
@@ -199,7 +199,7 @@ export class AdwService {
     this.dbContext.dbSets.ProductCategory.fillData(staticData.ProductCategoryData);
   }
 
-  load(pageIndex: number = 0, pageSize: number): IStatefulPromise<IQueryResult<Product>> {
+  load(pageIndex: number = 0, pageSize: number): Promise<IQueryResult<Product>> {
     const self = this, query = self.dbSet.createReadProductQuery({ param1: [0], param2: "test" });
     query.isClearPrevData = true;
     query.isPagingEnabled = true;
@@ -218,7 +218,7 @@ export class AdwService {
     self.dbSet.pageIndex = pageIndex;
   }
 
-  sortChanged(field: string, order: number): IStatefulPromise<IQueryResult<Product>> {
+  sortChanged(field: string, order: number): Promise<IQueryResult<Product>> {
     const self = this, query = self.dbSet.query;
     if (!!field) {
       query.clearSort();
@@ -234,7 +234,7 @@ export class AdwService {
     return query.load();
   }
 
-  submit(): IPromise<any> {
+  submit(): Promise<any> {
     const self = this;
     return self.dbContext.submitChanges();
   }

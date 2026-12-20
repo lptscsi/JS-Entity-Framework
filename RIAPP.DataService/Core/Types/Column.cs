@@ -2,19 +2,13 @@
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Информация о колонке таблицы
-    /// </summary>
+    /// <summary>Describes one position in a serialized result row.</summary>
     public class Column
     {
-        /// <summary>
-        /// Имя поля
-        /// </summary>
+        /// <summary>Names the field at this position.</summary>
         public string? name { get; set; }
 
-        /// <summary>
-        /// Список вложенных колонок (для сложных типов) или null
-        /// </summary>
+        /// <summary>Describes the child columns of a complex value.</summary>
         public Column[]? nested { get; set; }
     }
 }

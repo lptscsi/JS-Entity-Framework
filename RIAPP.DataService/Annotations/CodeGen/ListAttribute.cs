@@ -2,12 +2,11 @@
 
 namespace RIAPP.DataService.Annotations.CodeGen
 {
+    /// <summary>Requests a named client list for the annotated type.</summary>
     [AttributeUsage(AttributeTargets.Class, Inherited = false)]
     public class ListAttribute : Attribute
     {
-        /// <summary>
-        ///     The name of the typed list that will be generated on the client
-        /// </summary>
+        /// <summary>Names the generated list.</summary>
         public string ListName { get; set; }
     }
 }

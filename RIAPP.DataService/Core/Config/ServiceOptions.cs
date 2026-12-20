@@ -5,27 +5,23 @@ using System.Security.Claims;
 
 namespace RIAPP.DataService.Core.Config
 {
-    /// <summary>
-    /// Опции для сервиса данных
-    /// </summary>
-    /// <param name="services"></param>
+    /// <summary>Configures dependency registration, user resolution and generated client types.</summary>
+    /// <param name="services">Service registrations to extend.</param>
     public class ServiceOptions(IServiceCollection services) : IServiceOptions
     {
+        /// <inheritdoc/>
         public Func<IServiceProvider, ClaimsPrincipal> UserFactory { get; set; }
 
-        /// <summary>
-        /// Типы данных для кодогенерации typescript
-        /// </summary>
+        /// <inheritdoc/>
         public Func<IEnumerable<Type>> ClientTypes { get; set; }
 
-        /// <summary>
-        /// Путь для импорта типов из библиотеки JRIAPP (для кодогенерации typescript)
-        /// </summary>
+        /// <summary>Specifies where generated clients import the jRIApp runtime.</summary>
         public string JriappImportPath { get; set; } = "jriapp-lib";
 
-        /// <summary>
-        /// Набор зарегистрированных сервисов
-        /// </summary>
+        /// <summary>Generate complex properties for the Proxy-capable jRIApp runtime.</summary>
+        public bool UseComplexPropertyProxies { get; set; }
+
+        /// <inheritdoc/>
         public IServiceCollection Services => services;
     }
 }

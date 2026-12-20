@@ -7,13 +7,19 @@ import { CoreUtils } from "./coreutils";
 const { Indexer } = CoreUtils, error = ERROR, MAX_NUM = 99999900000;
 let taskQueue: TaskQueue | null = null;
 
+/** Deferred work that can be cancelled by task identifier. */
 export interface IQueue {
+    /** Prevents the identified pending task from running. */
     cancel: (taskId: number) => void;
+    /** Schedules work for a later batch and returns its cancellation identifier. */
     enque: (func: () => any) => number;
 }
 
+/** Shared scheduling contract for framework callbacks. */
 export interface ITaskQueue {
+    /** Schedules work for a later batch and returns its cancellation identifier. */
     enque(task: () => void): number;
+    /** Prevents the identified pending task from running. */
     cancel(taskId: number): void;
 }
 
@@ -22,6 +28,7 @@ interface ITask {
     func: (() => void) | null;
 }
 
+/** Creates an independent queue with a batching delay in milliseconds. */
 export function createQueue(interval: number = 0): IQueue {
   let _tasks: ITask[] = [], _taskMap: IIndexer<ITask> = Indexer(),
     _timer: any = null, _newTaskId = 1;
@@ -81,6 +88,7 @@ export function createQueue(interval: number = 0): IQueue {
 }
 
 
+/** Returns the shared task scheduler. */
 export function getTaskQueue(): ITaskQueue {
     if (!taskQueue) {
         taskQueue = new TaskQueue();
@@ -88,6 +96,7 @@ export function getTaskQueue(): ITaskQueue {
     return taskQueue;
 }
 
+/** TaskQueue schedules framework callbacks in deferred batches. */
 class TaskQueue implements ITaskQueue {
     private _queue: IQueue;
 
@@ -95,10 +104,12 @@ class TaskQueue implements ITaskQueue {
         this._queue = createQueue(0);
     }
 
+    /** Schedules work and returns its cancellation identifier. */
     enque(task: () => void): number {
         return this._queue.enque(task);
     }
 
+    /** Prevents a pending callback from running. */
     cancel(taskId: number): void {
         this._queue.cancel(taskId);
     }

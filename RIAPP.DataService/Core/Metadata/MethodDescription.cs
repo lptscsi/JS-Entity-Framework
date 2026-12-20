@@ -6,18 +6,19 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core.Metadata
 {
-    /// <summary>
-    /// Метаданные с описанием методов сервиса
-    /// </summary>
-    /// <param name="data"></param>
+    /// <summary>Describes the client signature of an exposed method.</summary>
+    /// <param name="data">Reflected operation descriptor.</param>
     public class MethodDescription(MethodInfoData data)
     {
+        /// <summary>Identifies the method in client requests.</summary>
         public string methodName => _methodData.MethodInfo.Name;
 
 
+        /// <summary>Lists parameter definitions in argument order.</summary>
         public List<ParamMetadata> parameters { get; set; } = [];
 
 
+        /// <summary>Indicates whether the operation supplies a result.</summary>
         [Description("Is it returns or not result from method's invocation")]
         public bool methodResult
         {
@@ -30,16 +31,18 @@ namespace RIAPP.DataService.Core.Metadata
         }
 
 
+        /// <summary>Indicates whether the method reads rows from a set.</summary>
         [Description("Is it a Query method")]
         public bool isQuery => _methodData.MethodType == MethodType.Query;
 
 
+        /// <summary>Retains the reflected operation used for server dispatch.</summary>
         internal MethodInfoData _methodData { get; } = data;
 
-        /// <summary>
-        ///     Generates Data Services' method description which is convertable to JSON
-        ///     and can be consumed by clients
-        /// </summary>
+        /// <summary>Builds a client signature from a reflected handler.</summary>
+        /// <param name="data">Reflected operation descriptor.</param>
+        /// <param name="valueConverter">Converter used to map scalar types.</param>
+        /// <returns>The method and its ordered parameter descriptors.</returns>
         public static MethodDescription FromMethodInfo(MethodInfoData data, IValueConverter valueConverter)
         {
             MethodDescription methDescription = new(data);

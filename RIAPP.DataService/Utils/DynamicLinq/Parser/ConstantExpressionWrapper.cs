@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿#nullable enable annotations
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 #if UAP10_0 || NETSTANDARD1_3
 using System.Reflection;

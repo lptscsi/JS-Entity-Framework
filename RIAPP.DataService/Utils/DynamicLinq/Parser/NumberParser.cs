@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿#nullable enable annotations
+using System.Globalization;
 using System.Linq.Dynamic.Core.Exceptions;
 using System.Linq.Dynamic.Core.Validation;
 using System.Linq.Expressions;

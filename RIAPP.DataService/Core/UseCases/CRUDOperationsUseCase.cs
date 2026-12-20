@@ -7,6 +7,11 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core
 {
+    /// <summary>Coordinates authorization, application, validation and commit for a batch.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    /// <param name="service">Domain service handling the request.</param>
+    /// <param name="serviceMethods">Callbacks supplied by the domain service.</param>
+    /// <param name="pipeline">Configured middleware chain for this operation.</param>
     public class CRUDOperationsUseCase<TService>(BaseDomainService service,
         CRUDServiceMethods serviceMethods,
         RequestDelegate<CRUDContext<TService>> pipeline) : ICRUDOperationsUseCase<TService>
@@ -17,6 +22,7 @@ namespace RIAPP.DataService.Core
         private readonly CRUDServiceMethods _serviceMethods = serviceMethods;
         private readonly RequestDelegate<CRUDContext<TService>> _pipeline = pipeline;
 
+        /// <inheritdoc/>
         public async Task<bool> Handle(ChangeSetRequest message, IOutputPort<ChangeSetResponse> outputPort)
         {
             ChangeSetResponse response = new(message);

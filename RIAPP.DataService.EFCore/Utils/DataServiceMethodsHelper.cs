@@ -7,8 +7,13 @@ using System.Text;
 
 namespace RIAPP.DataService.EFCore.Utils
 {
+    /// <summary>Builds C# method declarations from service metadata and context properties.</summary>
     public static class DataServiceMethodsHelper
     {
+        /// <summary>Looks up the context set property for an entity type.</summary>
+        /// <param name="DB">Context supplying the EF model.</param>
+        /// <param name="entityType">CLR type of the entity.</param>
+        /// <returns>The CLR property name or an empty string when no matching set exists.</returns>
         private static string GetTableName(DbContext DB, Type entityType)
         {
             Type tableType = typeof(DbSet<>).MakeGenericType(entityType);
@@ -25,6 +30,10 @@ namespace RIAPP.DataService.EFCore.Utils
             return propertyInfo.Name;
         }
 
+        /// <summary>Generates data access methods for a single exposed set.</summary>
+        /// <param name="dbSetInfo">Metadata for the entity set.</param>
+        /// <param name="tableName">CLR name of the context set property.</param>
+        /// <returns>C# source referencing the specified context property.</returns>
         private static string CreateDbSetMethods(DbSetInfo dbSetInfo, string tableName)
         {
             StringBuilder sb = new StringBuilder(512);
@@ -70,6 +79,10 @@ namespace RIAPP.DataService.EFCore.Utils
             return sb.ToString();
         }
 
+        /// <summary>Generates methods for service sets with matching context properties.</summary>
+        /// <param name="metadata">Resolved schema for the operation.</param>
+        /// <param name="DB">Context supplying the EF model.</param>
+        /// <returns>Combined C# source, skipping sets without a matching property.</returns>
         public static string CreateMethods(RunTimeMetadata metadata, DbContext DB)
         {
             StringBuilder sb = new StringBuilder(4096);

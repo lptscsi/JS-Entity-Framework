@@ -1,58 +1,36 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Тип оператора фильтра
-    /// </summary>
+    /// <summary>Specifies how a query compares a field with supplied values.</summary>
     public enum FilterType
     {
-        /// <summary>
-        /// Равно
-        /// </summary>
+        /// <summary>Match a single value or any member of a supplied list.</summary>
         Equals = 0,
 
-        /// <summary>
-        /// Между
-        /// </summary>
+        /// <summary>Match values between two inclusive bounds.</summary>
         Between = 1,
 
-        /// <summary>
-        /// Начинается с
-        /// </summary>
+        /// <summary>Match text with the supplied prefix.</summary>
         StartsWith = 2,
 
-        /// <summary>
-        /// Кончается на
-        /// </summary>
+        /// <summary>Match text with the supplied suffix.</summary>
         EndsWith = 3,
 
-        /// <summary>
-        /// Содержит
-        /// </summary>
+        /// <summary>Match text containing the supplied substring.</summary>
         Contains = 4,
 
-        /// <summary>
-        /// Больше
-        /// </summary>
+        /// <summary>Require a value greater than the operand.</summary>
         Gt = 5,
 
-        /// <summary>
-        /// Меньше
-        /// </summary>
+        /// <summary>Require a value less than the operand.</summary>
         Lt = 6,
 
-        /// <summary>
-        /// Больше или равно
-        /// </summary>
+        /// <summary>Require a value at least as large as the operand.</summary>
         GtEq = 7,
 
-        /// <summary>
-        /// Меньше или равно
-        /// </summary>
+        /// <summary>Require a value no greater than the operand.</summary>
         LtEq = 8,
 
-        /// <summary>
-        /// Не равно
-        /// </summary>
+        /// <summary>Exclude the specified value.</summary>
         NotEq = 9
     }
 }

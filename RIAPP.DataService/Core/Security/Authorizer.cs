@@ -10,6 +10,8 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core.Security
 {
+    /// <summary>Checks service, manager and method policies for the current principal.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
     public class Authorizer<TService> : IAuthorizer<TService>
         where TService : BaseDomainService
     {
@@ -18,6 +20,11 @@ namespace RIAPP.DataService.Core.Security
 
         private readonly Lazy<IEnumerable<IAuthorizeData>> _serviceAuthorization;
 
+        /// <summary>Binds the service to its policy evaluator and user provider.</summary>
+        /// <param name="service">Domain service handling the request.</param>
+        /// <param name="policyProvider">Resolver for named authorization policies.</param>
+        /// <param name="authorizationService">Evaluator for the combined policy.</param>
+        /// <param name="userProvider">Source of the current principal.</param>
         public Authorizer(TService service, IAuthorizationPolicyProvider policyProvider, IAuthorizationService authorizationService, IUserProvider userProvider)
         {
             ServiceType = service.GetType();
@@ -27,18 +34,19 @@ namespace RIAPP.DataService.Core.Security
             _serviceAuthorization = new Lazy<IEnumerable<IAuthorizeData>>(() => ServiceType.GetTypeAuthorization(), true);
         }
 
+        /// <summary>Resolves named authorization policies.</summary>
         public IAuthorizationPolicyProvider PolicyProvider { get; }
 
+        /// <summary>Evaluates combined policies against the current principal.</summary>
         public IAuthorizationService AuthorizationService { get; }
 
+        /// <inheritdoc/>
         public ClaimsPrincipal User => _userProvider.User;
 
+        /// <inheritdoc/>
         public Type ServiceType { get; }
 
-        /// <summary>
-        ///  throws AccesDeniedExeption if user have no rights to execute operation
-        /// </summary>
-        /// <param name="changeSet"></param>
+        /// <inheritdoc/>
         public async Task CheckUserRightsToExecute(IEnumerable<MethodInfoData> methods)
         {
             AuthorizationTree authorizationTree = GetServiceAuthorization().GetAuthorizationTree(methods);
@@ -52,16 +60,14 @@ namespace RIAPP.DataService.Core.Security
             }
         }
 
+        /// <inheritdoc/>
         public Task<bool> CanAccessMethod(MethodInfoData method)
         {
             AuthorizationTree authorizationTree = GetServiceAuthorization().GetAuthorizationTree(new[] { method });
             return CheckAccess(authorizationTree);
         }
 
-        /// <summary>
-        ///   throws AccesDeniedExeption if user have no rights to execute operation
-        /// </summary>
-        /// <param name="changeSet"></param>
+        /// <inheritdoc/>
         public async Task CheckUserRightsToExecute(MethodInfoData method)
         {
             if (!await CanAccessMethod(method))
@@ -75,6 +81,9 @@ namespace RIAPP.DataService.Core.Security
 
         #region Private methods
 
+        /// <summary>Combines authorization requirements and evaluates the resulting policy.</summary>
+        /// <param name="authorizeData">Authorization requirements to combine.</param>
+        /// <returns>True when the requirements are satisfied.</returns>
         private async Task<bool> CheckAccessCore(IEnumerable<IAuthorizeData> authorizeData)
         {
             if (User == null)
@@ -97,17 +106,17 @@ namespace RIAPP.DataService.Core.Security
             return result.Succeeded;
         }
 
+        /// <summary>Reads the lazily cached authorization requirements for the domain service.</summary>
+        /// <returns>Authorization metadata for the service.</returns>
         private IEnumerable<IAuthorizeData> GetServiceAuthorization()
         {
             return _serviceAuthorization.Value;
         }
 
-        /// <summary>
-        /// Checks access to multiple methods. If access to one method fails, then the access is blocked to all the methods
-        /// </summary>
-        /// <param name="allowServiceAccess"></param>
-        /// <param name="methodAuthorizations"></param>
-        /// <returns></returns>
+        /// <summary>Evaluates method overrides and anonymous access with inherited permissions.</summary>
+        /// <param name="allowServiceAccess">Result of the enclosing service check.</param>
+        /// <param name="methodAuthorizations">Requirements attached to individual handlers.</param>
+        /// <returns>True when method access is granted.</returns>
         private async Task<bool> CheckMethodAccess(bool allowServiceAccess, IEnumerable<MethodAuthorization> methodAuthorizations)
         {
             bool result = true;
@@ -144,6 +153,10 @@ namespace RIAPP.DataService.Core.Security
             return result;
         }
 
+        /// <summary>Evaluates manager requirements before the associated methods.</summary>
+        /// <param name="allowServiceAccess">Result of the enclosing service check.</param>
+        /// <param name="ownerAuthorization">Requirements attached to the declaring manager.</param>
+        /// <returns>True when the group is accessible.</returns>
         private async Task<bool> CheckOwnerAccess(bool allowServiceAccess, DataManagerAuthorization ownerAuthorization)
         {
             if (ownerAuthorization.IsAllowAnonymous)
@@ -171,6 +184,9 @@ namespace RIAPP.DataService.Core.Security
             return true;
         }
 
+        /// <summary>Checks the combined requirements for the operation.</summary>
+        /// <param name="authorizationTree">Combined service, manager and method policies.</param>
+        /// <returns>True when execution is permitted.</returns>
         private async Task<bool> CheckAccess(AuthorizationTree authorizationTree)
         {
             bool result = true;

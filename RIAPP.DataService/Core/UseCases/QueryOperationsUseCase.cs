@@ -8,6 +8,11 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core
 {
+    /// <summary>Resolves set metadata and runs the query pipeline.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    /// <param name="service">Domain service handling the request.</param>
+    /// <param name="onError">Callback that maps an exception to a client-facing message.</param>
+    /// <param name="pipeline">Configured middleware chain for this operation.</param>
     public class QueryOperationsUseCase<TService>(BaseDomainService service, Func<Exception, string> onError, RequestDelegate<QueryContext<TService>> pipeline) : IQueryOperationsUseCase<TService>
          where TService : BaseDomainService
     {
@@ -16,12 +21,7 @@ namespace RIAPP.DataService.Core
         private readonly Func<Exception, string> _onError = onError ?? throw new ArgumentNullException(nameof(onError));
         private readonly RequestDelegate<QueryContext<TService>> _pipeline = pipeline;
 
-        /// <summary>
-        /// Обработчик запроса
-        /// </summary>
-        /// <param name="message"></param>
-        /// <param name="outputPort"></param>
-        /// <returns></returns>
+        /// <inheritdoc/>
         public async Task<bool> Handle(QueryRequest message, IOutputPort<QueryResponse> outputPort)
         {
             QueryResponse response = new()

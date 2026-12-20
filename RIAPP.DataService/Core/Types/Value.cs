@@ -2,14 +2,10 @@
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Значение поля
-    /// </summary>
+    /// <summary>Pairs a serialized field value with its position.</summary>
     public class Value
     {
-        /// <summary>
-        /// Конструктор
-        /// </summary>
+        /// <summary>Initializes the value to null and the position to -1.</summary>
         public Value()
         {
             val = null;
@@ -17,14 +13,10 @@ namespace RIAPP.DataService.Core.Types
         }
 
 
-        /// <summary>
-        /// Значение
-        /// </summary>
+        /// <summary>Contains the serialized field value.</summary>
         public string? val { get; set; }
 
-        /// <summary>
-        /// Порядок (номер)
-        /// </summary>
+        /// <summary>Gives the field position, or -1 before assignment.</summary>
         public int ord { get; set; }
     }
 }

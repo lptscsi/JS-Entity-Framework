@@ -11,8 +11,12 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core.UseCases
 {
+    /// <summary>Defines the default ordering of middleware stages.</summary>
     public class Configuration
     {
+        /// <summary>Builds the authorization, mutation, validation and persistence pipeline.</summary>
+        /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+        /// <param name="builder">Builder to which the stages are appended.</param>
         public static void ConfigureCRUD<TService>(PipelineBuilder<TService, CRUDContext<TService>> builder)
              where TService : BaseDomainService
         {
@@ -38,6 +42,9 @@ namespace RIAPP.DataService.Core.UseCases
             });
         }
 
+        /// <summary>Builds the authorization and read pipeline.</summary>
+        /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+        /// <param name="builder">Builder to which the stages are appended.</param>
         public static void ConfigureQuery<TService>(PipelineBuilder<TService, QueryContext<TService>> builder)
           where TService : BaseDomainService
         {
@@ -52,6 +59,9 @@ namespace RIAPP.DataService.Core.UseCases
             });
         }
 
+        /// <summary>Builds the authorization and invocation pipeline.</summary>
+        /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+        /// <param name="builder">Builder to which the stages are appended.</param>
         public static void ConfigureInvoke<TService>(PipelineBuilder<TService, InvokeContext<TService>> builder)
           where TService : BaseDomainService
         {
@@ -66,6 +76,9 @@ namespace RIAPP.DataService.Core.UseCases
             });
         }
 
+        /// <summary>Builds the authorization and row refresh pipeline.</summary>
+        /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+        /// <param name="builder">Builder to which the stages are appended.</param>
         public static void ConfigureRefresh<TService>(PipelineBuilder<TService, RefreshContext<TService>> builder)
          where TService : BaseDomainService
         {

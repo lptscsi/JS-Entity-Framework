@@ -7,8 +7,12 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Utils.Extensions
 {
+    /// <summary>Classifies CLR types for service metadata and result conversion.</summary>
     public static class TypeEx
     {
+        /// <summary>Unwraps a generic task result type.</summary>
+        /// <param name="type">CLR type to inspect.</param>
+        /// <returns>The result type or the original type when no unwrapping applies.</returns>
         public static Type GetTaskResultType(this Type type)
         {
             if (type.IsGenericType && typeof(Task).IsAssignableFrom(type))
@@ -19,11 +23,17 @@ namespace RIAPP.DataService.Utils.Extensions
             return type;
         }
 
+        /// <summary>Checks for a nullable value type.</summary>
+        /// <param name="type">CLR type to inspect.</param>
+        /// <returns>True for a constructed nullable value type.</returns>
         public static bool IsNullableType(this Type type)
         {
             return type.IsGenericType && type.GetGenericTypeDefinition() == typeof(System.Nullable<>);
         }
 
+        /// <summary>Checks whether the service treats a type as an array.</summary>
+        /// <param name="type">CLR type to inspect.</param>
+        /// <returns>True for arrays other than binary byte arrays.</returns>
         public static bool IsArrayType(this Type type)
         {
             bool isArray = type.IsArray;
@@ -58,6 +68,9 @@ namespace RIAPP.DataService.Utils.Extensions
             { typeof(Guid), DataType.Guid }
         };
 
+        /// <summary>Maps a supported CLR type to the service type system.</summary>
+        /// <param name="type">CLR type to inspect.</param>
+        /// <returns>The scalar metadata type.</returns>
         public static DataType GetDataType(this Type type)
         {
             bool isArray = type.IsArray;

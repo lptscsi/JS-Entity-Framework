@@ -15,18 +15,13 @@ using System;
 
 namespace RIAPP.DataService.Core.Config
 {
-    /// <summary>
-    /// Методы расширения для регистрации сервисов необходимых для работы <see cref="BaseDomainService"/>
-    /// </summary>
+    /// <summary>Registers domain services and their request pipelines.</summary>
     public static class ServiceConfigureEx
     {
-        /// <summary>
-        /// добавляет сервисы в DI
-        /// </summary>
-        /// <typeparam name="TService"></typeparam>
-        /// <param name="services"></param>
-        /// <param name="configure"></param>
-        /// <exception cref="ArgumentNullException"></exception>
+        /// <summary>Adds the configured service, metadata providers and operation handlers to dependency injection.</summary>
+        /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+        /// <param name="services">Service registrations to extend.</param>
+        /// <param name="configure">Callback that configures the service.</param>
         public static void AddDomainService<TService>(this IServiceCollection services,
             Action<ServiceOptions> configure)
          where TService : BaseDomainService
@@ -101,7 +96,10 @@ namespace RIAPP.DataService.Core.Config
             services.AddScoped<ICodeGenProviderFactory<TService>>((sp) =>
             {
                 IServiceContainer<TService> sc = sp.GetRequiredService<IServiceContainer<TService>>();
-                return new TypeScriptProviderFactory<TService>(sc, options.JriappImportPath, options.ClientTypes);
+                return new TypeScriptProviderFactory<TService>(sc, options.JriappImportPath, options.ClientTypes)
+                {
+                    UseComplexPropertyProxies = options.UseComplexPropertyProxies
+                };
             });
 
             #endregion

@@ -6,17 +6,15 @@ using System.Linq;
 
 namespace RIAPP.DataService.Core.CodeGen
 {
-    /// <summary>
-    /// Провайдер функции генерации кода на typescript
-    /// </summary>
-    /// <typeparam name="TService"></typeparam>
-    /// <param name="owner"></param>
-    /// <param name="serializer"></param>
-    /// <param name="dataHelper"></param>
-    /// <param name="valueConverter"></param>
-    /// <param name="lang"></param>
-    /// <param name="jriappImportPath"></param>
-    /// <param name="clientTypes"></param>
+    /// <summary>Generates TypeScript client code from service metadata.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    /// <param name="owner">Domain service supplying the schema.</param>
+    /// <param name="serializer">Serializer used for client payloads.</param>
+    /// <param name="dataHelper">Field and argument conversion service.</param>
+    /// <param name="valueConverter">Converter used to map scalar types.</param>
+    /// <param name="lang">Language identifier used for provider selection.</param>
+    /// <param name="jriappImportPath">Module specifier for the jRIApp client runtime.</param>
+    /// <param name="clientTypes">Additional CLR types to expose in client code.</param>
     public class TypeScriptProvider<TService>(
         IMetaDataProvider owner,
         ISerializer serializer,
@@ -32,9 +30,16 @@ namespace RIAPP.DataService.Core.CodeGen
         private readonly IDataHelper _dataHelper = dataHelper ?? throw new ArgumentNullException(nameof(dataHelper));
         private readonly IValueConverter _valueConverter = valueConverter ?? throw new ArgumentNullException(nameof(valueConverter));
 
+        /// <inheritdoc/>
         public string Lang => lang;
+
+        /// <summary>Generate complex properties for the Proxy-capable jRIApp runtime.</summary>
+        public bool UseComplexPropertyProxies { get; init; }
+
+        /// <inheritdoc/>
         public IMetaDataProvider Owner { get; } = owner ?? throw new ArgumentNullException(nameof(owner));
 
+        /// <inheritdoc/>
         public virtual string GenerateScript(string comment = null, bool isDraft = false)
         {
             RunTimeMetadata metadata = Owner.GetMetadata();
@@ -45,11 +50,16 @@ namespace RIAPP.DataService.Core.CodeGen
                 metadata,
                 jriappImportPath,
                 _clientTypes()
-            );
+            ) { UseComplexPropertyProxies = UseComplexPropertyProxies };
             return helper.CreateTypeScript(comment);
         }
     }
 
+    /// <summary>Creates TypeScript providers with the configured imports and client types.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    /// <param name="serviceContainer">Dependencies for the current domain service.</param>
+    /// <param name="jriappImportPath">Module specifier for the jRIApp client runtime.</param>
+    /// <param name="clientTypes">Additional CLR types to expose in client code.</param>
     public class TypeScriptProviderFactory<TService>(
         IServiceContainer<TService> serviceContainer,
         string jriappImportPath,
@@ -59,11 +69,13 @@ namespace RIAPP.DataService.Core.CodeGen
     {
         private readonly IServiceContainer<TService> _serviceContainer = serviceContainer ?? throw new ArgumentNullException(nameof(serviceContainer));
 
+        /// <inheritdoc/>
         public ICodeGenProvider Create(BaseDomainService owner)
         {
             return Create((TService)owner);
         }
 
+        /// <inheritdoc/>
         public ICodeGenProvider<TService> Create(TService owner)
         {
             return new TypeScriptProvider<TService>(
@@ -73,11 +85,16 @@ namespace RIAPP.DataService.Core.CodeGen
                 _serviceContainer.GetValueConverter(),
                 Lang,
                 JriappImportPath,
-                clientTypes);
+                clientTypes) { UseComplexPropertyProxies = UseComplexPropertyProxies };
         }
 
+        /// <inheritdoc/>
         public string Lang => "ts";
 
+        /// <summary>Specifies the module path for the jRIApp runtime import.</summary>
         public string JriappImportPath => jriappImportPath;
+
+        /// <summary>Generate complex properties for the Proxy-capable jRIApp runtime.</summary>
+        public bool UseComplexPropertyProxies { get; init; }
     }
 }

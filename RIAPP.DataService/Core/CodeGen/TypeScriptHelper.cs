@@ -12,9 +12,7 @@ using System.Text;
 
 namespace RIAPP.DataService.Core.CodeGen
 {
-    /// <summary>
-    /// Хэлпер для кодогенерации на языке typescript
-    /// </summary>
+    /// <summary>Builds the TypeScript service client from resolved metadata.</summary>
     public class TypeScriptHelper
     {
         private readonly List<Type> _clientTypes;
@@ -34,16 +32,16 @@ namespace RIAPP.DataService.Core.CodeGen
         private readonly CodeGenTemplate _listItemTemplate = new("ListItem.txt");
         private readonly CodeGenTemplate _dbSetTemplate = new("DbSet.txt");
 
-        /// <summary>
-        /// Конструктор
-        /// </summary>
-        /// <param name="serializer"></param>
-        /// <param name="dataHelper"></param>
-        /// <param name="valueConverter"></param>
-        /// <param name="metadata"></param>
-        /// <param name="jriappImportPath"></param>
-        /// <param name="clientTypes"></param>
-        /// <exception cref="ArgumentNullException"></exception>
+        /// <summary>Generate complex properties for the Proxy-capable jRIApp runtime.</summary>
+        public bool UseComplexPropertyProxies { get; init; }
+
+        /// <summary>Initializes the client generator and its conversion dependencies.</summary>
+        /// <param name="serializer">Serializer used for client payloads.</param>
+        /// <param name="dataHelper">Field and argument conversion service.</param>
+        /// <param name="valueConverter">Converter used to map scalar types.</param>
+        /// <param name="metadata">Resolved schema for the operation.</param>
+        /// <param name="jriappImportPath">Module specifier for the jRIApp client runtime.</param>
+        /// <param name="clientTypes">Additional CLR types to expose in client code.</param>
         public TypeScriptHelper(
             ISerializer serializer,
             IDataHelper dataHelper,
@@ -62,6 +60,8 @@ namespace RIAPP.DataService.Core.CodeGen
             _associations = [.. _metadata.Associations.Values.OrderBy(a => a.name)];
         }
 
+        /// <summary>Tracks additional CLR types discovered during generation.</summary>
+        /// <param name="type">CLR type to inspect.</param>
         private void _OnNewClientTypeAdded(Type type)
         {
             if (!_clientTypes.Contains(type))
@@ -98,6 +98,9 @@ namespace RIAPP.DataService.Core.CodeGen
             return string.Empty;
         }
 
+        /// <summary>Renders the context, entities and their related client declarations.</summary>
+        /// <param name="comment">Optional comment to include in generated source.</param>
+        /// <returns>The generated TypeScript source.</returns>
         public string CreateTypeScript(string comment = null)
         {
             using (DotNet2TS dotNet2TS = new(_valueConverter, (t) => _OnNewClientTypeAdded(t)))
@@ -151,7 +154,7 @@ namespace RIAPP.DataService.Core.CodeGen
 
                 //this.WriteStringLine(this.createQueryNames());
 
-                ComplexTypeBuilder ctbuilder = new(dotNet2TS);
+                ComplexTypeBuilder ctbuilder = new(dotNet2TS) { UseComplexPropertyProxies = UseComplexPropertyProxies };
 
                 _dbSets.ForEach(dbSetInfo =>
                 {
@@ -256,6 +259,8 @@ namespace RIAPP.DataService.Core.CodeGen
                 paramInfo.dataType != DataType.None && paramInfo.isArray ? "[]" : "");
         }
 
+        /// <summary>Registers types referenced by method arguments before emitting signatures.</summary>
+        /// <param name="dotNet2TS">Type mapper shared by the generated declarations.</param>
         private void ProcessMethodArgs(DotNet2TS dotNet2TS)
         {
             foreach (MethodDescription methodInfo in _metadata.GetInvokeMethods())
@@ -548,7 +553,7 @@ namespace RIAPP.DataService.Core.CodeGen
             return TrimEnd(sb.ToString());
         }
 
-        private string CreateCalcFields(DbSetInfo dbSetInfo)
+        private string CreateCalcFields(DbSetInfo dbSetInfo, DotNet2TS dotNet2TS)
         {
             string entityType = GetEntityTypeName(dbSetInfo.dbSetName);
             string entityInterfaceName = GetEntityInterfaceName(dbSetInfo.dbSetName);
@@ -561,7 +566,7 @@ namespace RIAPP.DataService.Core.CodeGen
                     if (f.fieldType == FieldType.Calculated)
                     {
                         sb.AppendFormat("\tdefine{0}Field(getFunc: (item: {1}) => {2})", fullName.ToPascalCase().Replace('.', '_'),
-                            entityInterfaceName, GetFieldDataType(f));
+                            entityInterfaceName, GetFieldDataType(dbSetInfo, f, dotNet2TS));
                         sb.Append(" { ");
                         sb.AppendFormat("this.defineCalculatedField('{0}', getFunc);", fullName);
                         sb.Append(" }");
@@ -601,9 +606,13 @@ namespace RIAPP.DataService.Core.CodeGen
 
         private class EntityDefinition
         {
+            /// <summary>Names the generated interface for an entity.</summary>
             public string interfaceName;
+            /// <summary>Names the generated entity implementation.</summary>
             public string entityName;
+            /// <summary>Holds the source for the entity implementation.</summary>
             public string entityDefinition;
+            /// <summary>Holds the source for the entity interface.</summary>
             public string interfaceDefinition;
         }
 
@@ -625,7 +634,7 @@ namespace RIAPP.DataService.Core.CodeGen
                     pkVals += ", ";
                 }
 
-                pkVals += pkField.fieldName.ToCamelCase() + ": " + GetFieldDataType(pkField);
+                pkVals += pkField.fieldName.ToCamelCase() + ": " + GetFieldDataType(dbSetInfo, pkField, dotNet2TS);
             }
 
             Dictionary<string, Func<TemplateParser.Context, string>> dic = new()
@@ -649,7 +658,7 @@ namespace RIAPP.DataService.Core.CodeGen
                 { "CHILD_ASSOC", (context) => _serializer.Serialize(childAssoc) },
                 { "PARENT_ASSOC", (context) => _serializer.Serialize(parentAssoc) },
                 { "QUERIES", (context) => CreateDbSetQueries(dbSetInfo, dotNet2TS) },
-                { "CALC_FIELDS", (context) => CreateCalcFields(dbSetInfo) },
+                { "CALC_FIELDS", (context) => CreateCalcFields(dbSetInfo, dotNet2TS) },
                 { "PK_VALS", (context) => pkVals }
             };
 
@@ -694,7 +703,7 @@ namespace RIAPP.DataService.Core.CodeGen
 
             void AddCalculatedField(Field f)
             {
-                string dataType = GetFieldDataType(f);
+                string dataType = GetFieldDataType(dbSetInfo, f, dotNet2TS);
                 sbFields.AppendFormat("\tget {0}(): {1} {{ return this._aspect._getCalcFieldVal('{0}'); }}", f.fieldName,
                     dataType);
                 sbFields.AppendLine();
@@ -705,7 +714,7 @@ namespace RIAPP.DataService.Core.CodeGen
 
             void AddNavigationField(Field f)
             {
-                string dataType = GetFieldDataType(f);
+                string dataType = GetFieldDataType(dbSetInfo, f, dotNet2TS);
                 sbFields.AppendFormat("\tget {0}(): {1} {{ return this._aspect._getNavFieldVal('{0}'); }}", f.fieldName,
                     dataType);
                 sbFields.AppendLine();
@@ -724,7 +733,7 @@ namespace RIAPP.DataService.Core.CodeGen
 
             void AddComplexTypeField(Field f)
             {
-                string dataType = GetFieldDataType(f);
+                string dataType = GetFieldDataType(dbSetInfo, f, dotNet2TS);
 
                 sbFields.AppendFormat("\tget {0}(): {1} {{ if (!this._{0}) {{this._{0} = new {1}('{0}', this._aspect);}} return this._{0}; }}",
                     f.fieldName, dataType);
@@ -740,7 +749,7 @@ namespace RIAPP.DataService.Core.CodeGen
 
             void AddSimpleField(Field f)
             {
-                string dataType = GetFieldDataType(f);
+                string dataType = GetFieldDataType(dbSetInfo, f, dotNet2TS);
                 sbFields.AppendFormat("\tget {0}(): {1} {{ return this._aspect._getFieldVal('{0}'); }}", f.fieldName,
                     dataType);
                 sbFields.AppendLine();
@@ -792,7 +801,7 @@ namespace RIAPP.DataService.Core.CodeGen
             return entityDef;
         }
 
-        private string GetFieldDataType(Field fieldInfo)
+        internal static string GetFieldDataType(DbSetInfo dbSetInfo, Field fieldInfo, DotNet2TS dotNet2TS = null)
         {
             string result;
             DataType dataType = fieldInfo.dataType;
@@ -811,22 +820,53 @@ namespace RIAPP.DataService.Core.CodeGen
             }
             else
             {
-                result = fieldInfo.isNullable ? $"{DotNet2TS.DataTypeToTypeName(dataType)} | null" : DotNet2TS.DataTypeToTypeName(dataType);
+                string type = GetEnumNames(dbSetInfo, fieldInfo, dotNet2TS) ?? DotNet2TS.DataTypeToTypeName(dataType);
+                result = fieldInfo.isNullable ? $"{type} | null" : type;
             }
 
             return result;
         }
 
+        internal static string GetEnumNames(DbSetInfo dbSetInfo, Field field, DotNet2TS dotNet2TS)
+        {
+            if (field.dataType != DataType.String || dbSetInfo._EntityType == null)
+            {
+                return null;
+            }
+
+            Type type = dbSetInfo._EntityType;
+            foreach (string part in (field.GetFullName() ?? field.fieldName).Split('.'))
+            {
+                Type property = type.GetProperty(part)?.PropertyType;
+                if (property == null)
+                {
+                    return null;
+                }
+                type = Nullable.GetUnderlyingType(property) ?? property;
+            }
+
+            return type.IsEnum ? dotNet2TS?.GetEnumAlias(type) ?? string.Join(" | ", Enum.GetNames(type).Select(name => $"'{name}'")) : null;
+        }
+
+        /// <summary>Derives the client set type from a metadata name.</summary>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <returns>The generated set type name.</returns>
         public static string GetDbSetTypeName(string dbSetName)
         {
             return string.Format("{0}Db", dbSetName);
         }
 
+        /// <summary>Derives the client entity class name.</summary>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <returns>The generated class name.</returns>
         public static string GetEntityTypeName(string dbSetName)
         {
             return string.Format("{0}", dbSetName);
         }
 
+        /// <summary>Derives the client entity interface name.</summary>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <returns>The generated interface name.</returns>
         public static string GetEntityInterfaceName(string dbSetName)
         {
             return string.Format("{0}", dbSetName);

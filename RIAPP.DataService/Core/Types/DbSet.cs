@@ -1,26 +1,18 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Информация о наборе данных передаваемая на клиент
-    /// </summary>
+    /// <summary>Groups rows belonging to the same metadata set.</summary>
     public class DbSet
     {
-        /// <summary>
-        /// Коструктор
-        /// </summary>
+        /// <summary>Initializes a row collection for a submitted set.</summary>
         public DbSet()
         {
             rows = [];
         }
 
-        /// <summary>
-        /// Имя набора данных
-        /// </summary>
+        /// <summary>Identifies the set used to interpret the rows.</summary>
         public required string dbSetName { get; set; }
 
-        /// <summary>
-        /// Данные записей
-        /// </summary>
+        /// <summary>Contains changes for the named set.</summary>
         public required RowsList rows { get; set; }
     }
 }

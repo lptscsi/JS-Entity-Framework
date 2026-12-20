@@ -3,9 +3,7 @@ using System.ComponentModel;
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Информация о наборе данных (для метаданных)
-    /// </summary>
+    /// <summary>Defines an entity set and the metadata needed to process its rows.</summary>
     public class DbSetInfo
     {
         #region Fields
@@ -14,10 +12,8 @@ namespace RIAPP.DataService.Core.Types
 
         #endregion
 
-        /// <summary>
-        /// Коструктор
-        /// </summary>
-        /// <param name="dbSetName"></param>
+        /// <summary>Creates a named set with paging enabled and a default page size of 100.</summary>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
         public DbSetInfo(string dbSetName)
         {
             this.dbSetName = dbSetName;
@@ -26,21 +22,17 @@ namespace RIAPP.DataService.Core.Types
             _isTrackChanges = false;
         }
 
-        /// <summary>
-        /// Конструктор
-        /// </summary>
-        /// <param name="dbSetName"></param>
-        /// <param name="fields"></param>
+        /// <summary>Initializes a set with its field definitions.</summary>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <param name="fields">Field definitions to process.</param>
         public DbSetInfo(string dbSetName, FieldsList fields)
             : this(dbSetName)
         {
             _fields = fields;
         }
 
-        /// <summary>
-        /// Конструктор
-        /// </summary>
-        /// <param name="other"></param>
+        /// <summary>Copies set settings and shares the source field definitions.</summary>
+        /// <param name="other">Source definition to copy.</param>
         public DbSetInfo(DbSetInfo other)
         {
             dbSetName = other.dbSetName;
@@ -53,78 +45,66 @@ namespace RIAPP.DataService.Core.Types
             _ValidatorType = other._ValidatorType;
         }
 
-        /// <summary>
-        /// Конструктор
-        /// </summary>
-        /// <param name="other"></param>
-        /// <param name="fields"></param>
+        /// <summary>Copies set settings while replacing the field definitions.</summary>
+        /// <param name="other">Source definition to copy.</param>
+        /// <param name="fields">Field definitions to process.</param>
         public DbSetInfo(DbSetInfo other, FieldsList fields)
             : this(other)
         {
             _fields = fields;
         }
 
-        /// <summary>
-        /// Список полей
-        /// </summary>
+        /// <summary>Provides the ordered field definitions for this set.</summary>
         public IFieldsList fieldInfos => _fields;
 
-        /// <summary>
-        /// Включено ли пэйджирование (paging) результатов
-        /// </summary>
+        /// <summary>Indicates whether a nonnegative page index enables paging.</summary>
         public bool enablePaging { get; set; }
 
-        /// <summary>
-        /// Размер страницы
-        /// </summary>
+        /// <summary>Specifies the configured number of rows per page.</summary>
         public int pageSize { get; set; }
 
-        /// <summary>
-        /// Имя набора данных
-        /// </summary>
+        /// <summary>Identifies the set in requests and relationships.</summary>
         public string dbSetName { get; set; }
 
         #region Server Side Properties
 
-        /// <summary>
-        /// Поля, которые включаются в результат запроса
-        /// </summary>
-        /// <returns></returns>
+        /// <summary>Returns fields included in serialized results.</summary>
+        /// <returns>Fields ordered by result ordinal.</returns>
         public Field[] GetInResultFields()
         {
             return _fields.GetInResultFields();
         }
 
-        /// <summary>
-        /// Поля первичного ключа
-        /// </summary>
-        /// <returns></returns>
+        /// <summary>Returns fields forming the entity key.</summary>
+        /// <returns>Key fields in primary-key order.</returns>
         public Field[] GetPKFields()
         {
             return _fields.GetPKFields();
         }
 
-        /// <summary>
-        /// Поля используемые для оптимистической блокировке
-        /// </summary>
-        /// <returns></returns>
+        /// <summary>Locates the field used for optimistic concurrency.</summary>
+        /// <returns>The version field or null if absent.</returns>
         public Field GetTimeStampField()
         {
             return _fields.GetTimeStampField();
         }
 
 #pragma warning disable IDE1006 // Naming Styles
+        /// <summary>Identifies the CLR model materialized for this set.</summary>
         internal Type _EntityType { get; set; }
 #pragma warning restore IDE1006 // Naming Styles
 
 #pragma warning disable IDE1006 // Naming Styles
+        /// <summary>Identifies the manager handling set operations.</summary>
         internal Type _HandlerType { get; set; }
 #pragma warning restore IDE1006 // Naming Styles
 
 #pragma warning disable IDE1006 // Naming Styles
+        /// <summary>Identifies the model validator for this set.</summary>
         internal Type _ValidatorType { get; set; }
 #pragma warning restore IDE1006 // Naming Styles
 
+        /// <summary>Controls whether changes to this set are recorded.</summary>
         [DefaultValue(false)]
 #pragma warning disable IDE1006 // Naming Styles
         internal bool _isTrackChanges { get; set; }

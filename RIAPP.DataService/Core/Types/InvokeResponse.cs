@@ -2,20 +2,14 @@
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Ответ на <see cref="InvokeRequest"/>
-    /// </summary>
+    /// <summary>Carries the outcome of a method invocation.</summary>
     public class InvokeResponse
     {
-        /// <summary>
-        /// Результат вызова
-        /// </summary>
+        /// <summary>Holds the value returned by the invoked method.</summary>
         public object? result { get; set; }
 
 
-        /// <summary>
-        /// Ошибка вызова (если была)
-        /// </summary>
+        /// <summary>Describes an invocation failure, or is null on success.</summary>
         public ErrorInfo? error { get; set; }
     }
 }

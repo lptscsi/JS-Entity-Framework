@@ -9,23 +9,23 @@ using System.Threading.Tasks;
 
 namespace Pipeline.Extensions
 {
-    /// <summary>
-    /// Extension methods for adding typed middleware.
-    /// </summary>
+    /// <summary>Activates middleware and resolves invocation arguments from request services.</summary>
     public static class UseMiddlewareExtensions
     {
+        /// <summary>Names the synchronous-style middleware entry point recognized during discovery.</summary>
         internal const string InvokeMethodName = "Invoke";
+        /// <summary>Names the asynchronous middleware entry point recognized during discovery.</summary>
         internal const string InvokeAsyncMethodName = "InvokeAsync";
 
         private static readonly MethodInfo GetServiceInfo = typeof(UseMiddlewareExtensions).GetMethod(nameof(GetService), BindingFlags.NonPublic | BindingFlags.Static);
 
-        /// <summary>
-        /// Adds a middleware type to the application's request pipeline.
-        /// </summary>
-        /// <typeparam name="TMiddleware">The middleware type.</typeparam>
-        /// <param name="app">The <see cref="IPipelineBuilder"/> instance.</param>
-        /// <param name="args">The arguments to pass to the middleware type instance's constructor.</param>
-        /// <returns>The <see cref="IPipelineBuilder"/> instance.</returns>
+        /// <summary>Registers middleware selected by generic type.</summary>
+        /// <typeparam name="TMiddleware">Middleware implementation to activate.</typeparam>
+        /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+        /// <typeparam name="TContext">Request context passed through the pipeline.</typeparam>
+        /// <param name="app">Pipeline builder to extend.</param>
+        /// <param name="args">Source generation options.</param>
+        /// <returns>The builder for subsequent registrations.</returns>
         public static IPipelineBuilder<TService, TContext> UseMiddleware<TMiddleware, TService, TContext>(this IPipelineBuilder<TService, TContext> app, params object[] args)
              where TService : BaseDomainService
              where TContext : IRequestContext
@@ -33,13 +33,13 @@ namespace Pipeline.Extensions
             return app.UseMiddleware(typeof(TMiddleware), args);
         }
 
-        /// <summary>
-        /// Adds a middleware type to the application's request pipeline.
-        /// </summary>
-        /// <param name="app">The <see cref="IPipelineBuilder"/> instance.</param>
-        /// <param name="middleware">The middleware type.</param>
-        /// <param name="args">The arguments to pass to the middleware type instance's constructor.</param>
-        /// <returns>The <see cref="IPipelineBuilder"/> instance.</returns>
+        /// <summary>Registers middleware selected by runtime type.</summary>
+        /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+        /// <typeparam name="TContext">Request context passed through the pipeline.</typeparam>
+        /// <param name="app">Pipeline builder to extend.</param>
+        /// <param name="middleware">Middleware to add to the pipeline.</param>
+        /// <param name="args">Source generation options.</param>
+        /// <returns>The builder for subsequent registrations.</returns>
         public static IPipelineBuilder<TService, TContext> UseMiddleware<TService, TContext>(this IPipelineBuilder<TService, TContext> app, Type middleware, params object[] args)
             where TService : BaseDomainService
             where TContext : IRequestContext
@@ -112,6 +112,12 @@ namespace Pipeline.Extensions
             });
         }
 
+        /// <summary>Resolves middleware using its factory and releases it after invocation.</summary>
+        /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+        /// <typeparam name="TContext">Request context passed through the pipeline.</typeparam>
+        /// <param name="app">Pipeline builder to extend.</param>
+        /// <param name="middlewareType">Runtime middleware type.</param>
+        /// <returns>The builder with the factory-backed component.</returns>
         private static IPipelineBuilder<TService, TContext> UseMiddlewareInterface<TService, TContext>(IPipelineBuilder<TService, TContext> app, Type middlewareType)
              where TService : BaseDomainService
              where TContext : IRequestContext
@@ -146,6 +152,12 @@ namespace Pipeline.Extensions
             });
         }
 
+        /// <summary>Compiles a request delegate that resolves additional method arguments.</summary>
+        /// <typeparam name="T">Requested model type.</typeparam>
+        /// <typeparam name="TContext">Request context passed through the pipeline.</typeparam>
+        /// <param name="methodInfo">Reflected method to classify.</param>
+        /// <param name="parameters">Arguments supplied to the middleware.</param>
+        /// <returns>The invocation adapter.</returns>
         private static Func<T, TContext, IServiceProvider, Task> Compile<T, TContext>(MethodInfo methodInfo, ParameterInfo[] parameters)
              where TContext : IRequestContext
         {
@@ -215,6 +227,11 @@ namespace Pipeline.Extensions
             return lambda.Compile();
         }
 
+        /// <summary>Resolves a required invocation dependency.</summary>
+        /// <param name="sp">Service provider used to resolve dependencies.</param>
+        /// <param name="type">CLR type to inspect.</param>
+        /// <param name="middleware">Middleware to add to the pipeline.</param>
+        /// <returns>The instance supplied by the request provider.</returns>
         private static object GetService(IServiceProvider sp, Type type, Type middleware)
         {
             object service = sp.GetService(type);

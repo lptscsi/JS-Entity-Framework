@@ -1,4 +1,5 @@
-﻿using System.Linq.Expressions;
+﻿#nullable enable annotations
+using System.Linq.Expressions;
 
 namespace System.Linq.Dynamic.Core.Parser
 {

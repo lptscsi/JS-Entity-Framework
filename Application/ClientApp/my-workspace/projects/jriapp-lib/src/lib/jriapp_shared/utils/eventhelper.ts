@@ -11,28 +11,40 @@ import { DEBUG } from "./debug";
 const { Indexer } = CoreUtils, { isFunc, isThenable } = Checks, { format } = StringUtils, debug = DEBUG;
 
 
+/** Handler and receiver stored for one subscription. */
 export type TEventNode = {
+  /** Object used as the handler's receiver. */
   context: any
+  /** Callback invoked when the event fires. */
   fn: TEventHandler;
 };
 
+/** Ordered subscriptions for an event. */
 export type TEventNodeArray = TEventNode[];
 
+/** Groups subscriptions for removal by namespace. */
 export interface INamespaceMap {
+  /** Handlers registered under this namespace. */
   [ns: string]: TEventNodeArray;
 }
 
+/** Lookup table for event subscriptions. */
 export interface IEventList {
+  /** Subscriptions stored under this key. */
   [priority: number]: INamespaceMap;
 }
 
+/** EventList manages event handlers grouped by namespace and priority. */
 class EventList {
+  /** Creates an empty subscription table. */
   static Create(): IEventList {
     return {};
   }
+  /** Pairs a handler with the receiver used when invoking it. */
   static Node(handler: TEventHandler, context?: any): TEventNode {
     return { fn: handler, context: !context ? null : context };
   }
+  /** Counts handlers in the subscription table. */
   static count(list: IEventList): number {
     if (!list) {
       return 0;
@@ -49,6 +61,7 @@ class EventList {
     }
     return cnt;
   }
+  /** Adds a subscription to the event list. */
   static append(list: IEventList, node: TEventNode, ns: string, priority: TPriority = TPriority.Normal): void {
     if (!ns) {
       ns = "*";
@@ -64,6 +77,7 @@ class EventList {
     }
     arr.push(node);
   }
+  /** Removes matching subscriptions from the list. */
   static remove(list: IEventList, ns: string): void {
     if (!list) {
       return;
@@ -86,6 +100,7 @@ class EventList {
       }
     }
   }
+  /** Collects handlers for dispatch. */
   static toArray(list: IEventList): TEventNode[] {
     if (!list) {
       return [];
@@ -110,7 +125,9 @@ class EventList {
 
 const evList = EventList;
 
+/** EventHelper maintains listener lists and delivers events on behalf of framework objects. */
 export class EventHelper {
+  /** Removes handlers registered under a common namespace. */
   static removeNS(ev: IIndexer<IEventList> | null | undefined, ns?: string | null): void {
     if (!ev) {
       return;
@@ -127,6 +144,7 @@ export class EventHelper {
       }
     }
   }
+  /** Inserts a listener at the requested priority. */
   static add(ev: IIndexer<IEventList>, name: string, handler: TEventHandler, nmspace?: string | null, context?: object | null, priority?: TPriority | null): void {
     if (!ev) {
       debug.checkStartDebugger();
@@ -151,6 +169,7 @@ export class EventHelper {
 
     evList.append(list, node, ns, priority ?? TPriority.Normal);
   }
+  /** Removes matching listeners from the event table. */
   static remove(ev: IIndexer<IEventList> | null | undefined, name?: string | null, nmspace?: string | null): void {
     if (!ev) {
       return;
@@ -168,12 +187,14 @@ export class EventHelper {
       }
     }
   }
+  /** Counts the listeners registered for the event. */
   static count(ev: IIndexer<IEventList>, name: string): number {
     if (!ev) {
       return 0;
     }
     return (!name) ? 0 : evList.toArray(ev[name]).length;
   }
+  /** Dispatches the supplied event arguments to the registered listeners. */
   static raise(ev: IIndexer<IEventList>, name: string, args: any): void {
     if (!ev) {
       return;
@@ -187,6 +208,7 @@ export class EventHelper {
       }
     }
   }
+  /** Invokes listeners and waits for asynchronous results. */
   static async raiseAsync(ev: IIndexer<IEventList>, name: string, args: any): Promise<any> {
     if (!ev) {
       return;
@@ -203,6 +225,7 @@ export class EventHelper {
       }
     }
   }
+  /** Sends a change notification for a named property. */
   static raiseProp(ev: IIndexer<IEventList>, prop: string, args: any): void {
     if (!ev) {
       return;
@@ -218,6 +241,7 @@ export class EventHelper {
       EventHelper.raise(ev, "0" + prop, args);
     }
   }
+  /** Waits for asynchronous property listeners to finish. */
   static async raisePropAsync(ev: IIndexer<IEventList>, prop: string, args: any): Promise<any> {
     if (!ev) {
       return;

@@ -89,17 +89,22 @@ function assignStrings<T extends U, U extends IIndexer<any>>(target: T, source: 
 const ERR_OBJ_ALREADY_REGISTERED = "an Object with the name: {0} is already registered and can not be overwritten";
 
 // basic utils
+/** CoreUtils provides object traversal, identifier generation and function composition. */
 export class CoreUtils {
+    /** Builds a local identifier using the supplied prefix, defaulting to an asterisk. */
     static getNewID(prefix: string = "*"): string {
         const id = NEWID_MAP[prefix] || 0;
         NEWID_MAP[prefix] = id + 1;
         return (prefix === "*") ? id.toString(36) : (prefix + "_" + id.toString(36));
     }
+    /** Returns the client's offset from UTC in minutes captured at initialization. */
     static readonly getTimeZoneOffset = (() => {
         const dt = new Date(), tz = dt.getTimezoneOffset();
         return () => tz;
     })();
+    /** Checks for a named property on the supplied object. */
     static readonly hasProp = isHasProp;
+    /** Writes a nested value using a path relative to the root. */
     static setValue(root: any, namePath: string, val: any, checkOverwrite: boolean = false): void {
         const parts: string[] = namePath.split("."), len = parts.length;
         let parent = root;
@@ -117,18 +122,20 @@ export class CoreUtils {
         }
         parent[n] = val;
     }
+    /** Reads a nested value by path. */
     static getValue(root: any, namePath: string): any {
         const parts = namePath.split(".");
         let res: any, parent = root;
         for (let i = 0; i < parts.length; i += 1) {
             res = parent[parts[i]];
-            if (res === _undefined) {
+            if (res == null) {
                 return null;
             }
             parent = res;
         }
         return res;
     }
+    /** Removes a property at the specified path. */
     static removeValue(root: any, namePath: string): any {
         const parts = namePath.split(".");
         let parent = root;
@@ -147,6 +154,7 @@ export class CoreUtils {
         // returns deleted value
         return val;
     }
+    /** Generates an identifier with optional length and radix. */
     static uuid(len?: number, radix?: number): string {
         let i: number;
         const chars = UUID_CHARS, uuid: string[] = [], rnd = Math.random;
@@ -175,6 +183,7 @@ export class CoreUtils {
 
         return uuid.join("");
     }
+    /** Interprets an input value as a boolean. */
     static parseBool(a: any): boolean {
         if (isBoolean(a)) {
             return a;
@@ -188,10 +197,13 @@ export class CoreUtils {
             throw new Error(formatStr("parseBool, argument: {0} is not a valid boolean string", a));
         }
     }
+    /** Rounds a number to the requested decimal precision. */
     static round(num: number, decimals: number): number {
         return parseFloat(num.toFixed(decimals));
     }
+    /** Copies object values into a separate target. */
     static readonly clone: (obj: any, target?: any) => any = clone;
+    /** Combines a source object with an optional target. */
     static merge<S, T>(source: S, target?: T): S & T {
         if (!target) {
             target = <any>{};
@@ -201,11 +213,17 @@ export class CoreUtils {
         }
         return extend(target, source);
     }
+    /** Copies properties from the sources onto the target. */
     static readonly extend: <T, U>(target: T, ...source: U[]) => T & U = extend;
+    /** Reuses the result of a function with no arguments. */
     static memoize<R>(fn: () => R): () => R;
+    /** Caches a result by the function's single argument. */
     static memoize<T1, R>(fn: (A1: T1) => R): (A1: T1) => R;
+    /** Caches results for pairs of arguments. */
     static memoize<T1, T2, R>(fn: (A1: T1, A2: T2) => R): (A1: T1, A2: T2) => R;
+    /** Caches results for triples of arguments. */
     static memoize<T1, T2, T3, R>(fn: (A1: T1, A2: T2, A3: T3) => R): (A1: T1, A2: T2, A3: T3) => R;
+    /** Wraps a function to reuse previously computed results. */
     static memoize<T>(fn: (...args: any[]) => T): (...args: any[]) => T {
         let memo = Indexer();
         return (...args: any[]) => {
@@ -222,7 +240,9 @@ export class CoreUtils {
             }
         };
     }
+    /** Creates a string-keyed dictionary for storing arbitrary application keys. */
     static readonly Indexer: <T = any>() => IIndexer<T> = Indexer;
+    /** Calls the visitor with each key and its value. */
     static forEach<T>(map: IIndexer<T>, fn: (name: string, val: T) => void): void {
         if (!map) {
             return;
@@ -231,7 +251,10 @@ export class CoreUtils {
             fn(key, map[key]);
         }
     }
-    static forEachMap<T, U>(map: IIndexer<T>, fnMap: (val: T) => U, fnSort: { (a: T, b: T): number; } | null = null): U[] {
+    /** Projects dictionary values into an array using the supplied ordering. */
+    static forEachMap<T, U>(map: IIndexer<T>, fnMap: (val: T) => U, fnSort: {
+      /** Compares two values before they are mapped. */
+      (a: T, b: T): number; } | null = null): U[] {
         if (!map) {
             return [];
         }
@@ -245,6 +268,7 @@ export class CoreUtils {
         }
         return arr.map(val => fnMap(val));
     }
+    /** Collects dictionary values into an array. */
     static toArray<T>(map: IIndexer<T>): T[] {
         const r: T[] = [];
         if (!map) {
@@ -255,7 +279,9 @@ export class CoreUtils {
         }
         return r;
     }
+    /** Copies localized strings into the target dictionary. */
     static readonly assignStrings: <T extends U, U extends IIndexer<any>>(target: T, source: U) => T = assignStrings;
+    /** Builds a function that passes each result to the next function from left to right. */
     static pipe<T, R>(fn1: (...args: T[]) => R, ...fns: Array<(a: R) => R>): (...args: T[]) => R
     {
         const piped = fns.reduce((prevFn, nextFn) => (value: R) => nextFn(prevFn(value)),
@@ -263,6 +289,7 @@ export class CoreUtils {
         );
         return (...args: T[]) => piped(fn1(...args));
     }
+    /** Builds a function that applies the rightmost function first. */
     static compose<R>(fn1: (a: R) => R, ...fns: Array<(a: R) => R>): (a: R) => R {
         return fns.reduce((prevFn, nextFn) => value => prevFn(nextFn(value)), fn1);
     }

@@ -20,8 +20,6 @@ export type { IListItem } from "./jriapp_shared/collection/list";
 export { BaseDictionary } from "./jriapp_shared/collection/dictionary";
 export { ValidationError } from "./jriapp_shared/errors";
 
-export * from "./jriapp_shared/utils/ipromise";
-export { StatefulPromise, AbortablePromise, CancellationTokenSource } from "./jriapp_shared/utils/promise";
 export { Utils } from "./jriapp_shared/utils/utils";
 export { WaitQueue } from "./jriapp_shared/utils/waitqueue";
 export type { IWaitQueueItem } from "./jriapp_shared/utils/waitqueue";

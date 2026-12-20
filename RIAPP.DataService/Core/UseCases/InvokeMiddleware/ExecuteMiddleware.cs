@@ -6,11 +6,25 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core.UseCases.InvokeMiddleware
 {
-    public class ExecuteMiddleware<TService>(RequestDelegate<InvokeContext<TService>> next, InvokeMiddlewareOptions<TService> options)
+    /// <summary>Invokes the registered method with converted client arguments.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    public class ExecuteMiddleware<TService>
          where TService : BaseDomainService
     {
-        private readonly RequestDelegate<InvokeContext<TService>> _next = next;
+        private readonly RequestDelegate<InvokeContext<TService>> _next;
 
+        // The pipeline builder passes options to all middleware constructors.
+        /// <summary>Connects method execution to the remaining stages.</summary>
+        /// <param name="next">Next stage in the request pipeline.</param>
+        /// <param name="options">Options supplied when the middleware is constructed.</param>
+        public ExecuteMiddleware(RequestDelegate<InvokeContext<TService>> next, InvokeMiddlewareOptions<TService> options)
+        {
+            _next = next;
+        }
+
+        /// <summary>Resolves the method owner and publishes the invocation result.</summary>
+        /// <param name="ctx">Context shared by the current middleware chain.</param>
+        /// <returns>A task that completes when this stage and any subsequent stages it calls have finished.</returns>
         public async Task Invoke(InvokeContext<TService> ctx)
         {
             IDataHelper<TService> dataHelper = ctx.ServiceContainer.GetDataHelper();

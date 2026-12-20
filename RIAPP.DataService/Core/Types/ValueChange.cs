@@ -2,34 +2,23 @@
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Изменение значения поля
-    /// </summary>
+    /// <summary>Describes one field in a submitted change or refresh.</summary>
     public class ValueChange
     {
-        /// <summary>
-        /// Текущее значение поля
-        /// </summary>
+        /// <summary>Contains the current serialized field value.</summary>
         public string? val { get; set; }
 
-        /// <summary>
-        /// Оригинал значения поля
-        /// </summary>
+        /// <summary>Preserves the original serialized value for comparison.</summary>
         public string? orig { get; set; }
 
-        /// <summary>
-        /// Имя поля
-        /// </summary>
+        /// <summary>Identifies the field within its containing object.</summary>
         public string fieldName { get; set; } = "";
 
-        /// <summary>
-        /// Flags has the type <see cref="ValueFlags"/> 
-        /// </summary>
+        /// <summary>Combines change, original-value and refresh indicators.</summary>
+        /// <value>A combination of <see cref="ValueFlags"/> values.</value>
         public int flags { get; set; } = 0;
 
-        /// <summary>
-        /// Nested values used for object field
-        /// </summary>
+        /// <summary>Holds changes to members of a complex field.</summary>
         public ValuesList? nested { get; set; }
     }
 }

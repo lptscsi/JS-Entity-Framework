@@ -7,6 +7,11 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core
 {
+    /// <summary>Coordinates row refresh and failure reporting.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    /// <param name="service">Domain service handling the request.</param>
+    /// <param name="onError">Callback that maps an exception to a client-facing message.</param>
+    /// <param name="pipeline">Configured middleware chain for this operation.</param>
     public class RefreshOperationsUseCase<TService>(BaseDomainService service, Func<Exception, string> onError, RequestDelegate<RefreshContext<TService>> pipeline) : IRefreshOperationsUseCase<TService>
          where TService : BaseDomainService
     {
@@ -15,6 +20,7 @@ namespace RIAPP.DataService.Core
         private readonly Func<Exception, string> _onError = onError ?? throw new ArgumentNullException(nameof(onError));
         private readonly RequestDelegate<RefreshContext<TService>> _pipeline = pipeline;
 
+        /// <inheritdoc/>
         public async Task<bool> Handle(RefreshRequest message, IOutputPort<RefreshResponse> outputPort)
         {
             RefreshResponse response = new() { rowInfo = message.rowInfo, dbSetName = message.dSetName };

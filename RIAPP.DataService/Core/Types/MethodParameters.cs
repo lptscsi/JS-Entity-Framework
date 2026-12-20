@@ -9,42 +9,29 @@ using System.Linq;
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Параметр метода
-    /// </summary>
+    /// <summary>Carries one named argument in a client request.</summary>
     public class MethodParameter
     {
-        /// <summary>
-        /// Имя параметрра
-        /// </summary>
+        /// <summary>Matches the argument to a declared parameter.</summary>
         [Description("Parameter name")]
         public string name { get; set; } = "";
 
-        /// <summary>
-        /// Значение параметра
-        /// </summary>
+        /// <summary>Contains the serialized argument.</summary>
         [Description("Parameter value as string")]
         public string? value { get; set; } = null;
     }
 
-    /// <summary>
-    /// Описание всех параметров метода
-    /// </summary>
+    /// <summary>Holds arguments supplied to a query or invocation.</summary>
     public class MethodParameters
     {
-        /// <summary>
-        /// Параметры метода
-        /// </summary>
+        /// <summary>Lists the named arguments sent by the client.</summary>
         public List<MethodParameter> parameters { get; set; } = [];
 
-        /// <summary>
-        /// Возвращает значение параметра
-        /// </summary>
-        /// <param name="name"></param>
-        /// <param name="methodDescription"></param>
-        /// <param name="dataHelper"></param>
-        /// <returns></returns>
-        /// <exception cref="DomainServiceException"></exception>
+        /// <summary>Resolves and decodes a named argument.</summary>
+        /// <param name="name">Name of the requested argument.</param>
+        /// <param name="methodDescription">Signature declaring the parameter.</param>
+        /// <param name="dataHelper">Field and argument conversion service.</param>
+        /// <returns>The converted value or null for a missing argument.</returns>
         public object? GetValue(string name, MethodDescription methodDescription, IDataHelper dataHelper)
         {
             MethodParameter? par = parameters

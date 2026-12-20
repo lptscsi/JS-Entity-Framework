@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿#nullable enable annotations
+using System.Diagnostics.CodeAnalysis;
 
 namespace System.Linq.Dynamic.Core.Parser;
 

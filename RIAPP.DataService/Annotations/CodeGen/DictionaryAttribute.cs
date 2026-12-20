@@ -2,17 +2,14 @@
 
 namespace RIAPP.DataService.Annotations.CodeGen
 {
+    /// <summary>Describes a client dictionary built from the annotated type.</summary>
     [AttributeUsage(AttributeTargets.Class, Inherited = false)]
     public class DictionaryAttribute : Attribute
     {
-        /// <summary>
-        ///     The name of the property on class that is the dictionary's key
-        /// </summary>
+        /// <summary>Names the property used to index the dictionary.</summary>
         public string KeyName { get; set; }
 
-        /// <summary>
-        ///     The name of the typed dictionary that will be generated on the client
-        /// </summary>
+        /// <summary>Names the generated dictionary type.</summary>
         public string DictionaryName { get; set; }
     }
 }

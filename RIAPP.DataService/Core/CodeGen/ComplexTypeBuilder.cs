@@ -7,10 +7,15 @@ using System.Text;
 
 namespace RIAPP.DataService.Core.CodeGen
 {
+    /// <summary>Accumulates TypeScript declarations for nested entity fields.</summary>
+    /// <param name="dotNet2TS">Type mapper shared by the generated declarations.</param>
     public class ComplexTypeBuilder(DotNet2TS dotNet2TS)
     {
         private readonly Dictionary<string, string> _complexTypes = [];
         private readonly DotNet2TS _dotNet2TS = dotNet2TS ?? throw new ArgumentNullException(nameof(dotNet2TS));
+
+        /// <summary>Emit typed wrappers for clients with the Proxy runtime.</summary>
+        public bool UseComplexPropertyProxies { get; init; }
 
         private static string TrimEnd(string s)
         {
@@ -22,6 +27,11 @@ namespace RIAPP.DataService.Core.CodeGen
             return string.Empty;
         }
 
+        /// <summary>Registers a nested field as a generated complex type.</summary>
+        /// <param name="dbSetInfo">Metadata for the entity set.</param>
+        /// <param name="fieldInfo">Metadata governing the field's representation.</param>
+        /// <param name="level">Current nesting depth.</param>
+        /// <returns>The generated client type name.</returns>
         public string CreateComplexType(DbSetInfo dbSetInfo, Field fieldInfo, int level)
         {
             string typeName;
@@ -34,7 +44,7 @@ namespace RIAPP.DataService.Core.CodeGen
                 //to prevent names collision the type name is a three part name
                 typeName = string.Format("{0}_{1}{2}", dbSetInfo.dbSetName, fieldInfo.fieldName, level);
             }
-            string interfaceName = string.Format("I{0}", typeName);
+            List<string> children = [];
             fieldInfo.SetTypeScriptDataType(typeName);
 
             StringBuilder sbProperties = new();
@@ -42,9 +52,8 @@ namespace RIAPP.DataService.Core.CodeGen
             StringBuilder sbFieldsInit = new();
             StringBuilder sbInterfaceFields = new();
 
-            void AddProperty(Field f)
+            void AddProperty(Field f, string dataType)
             {
-                string dataType = GetFieldDataType(f);
                 sbProperties.AppendFormat("\tget {0}(): {2} {{ return this.getValue('{1}'); }}", f.fieldName,
                     f.GetFullName(), dataType);
                 sbProperties.AppendLine();
@@ -54,20 +63,13 @@ namespace RIAPP.DataService.Core.CodeGen
                         f.GetFullName(), dataType);
                     sbProperties.AppendLine();
                 }
-
-                sbInterfaceFields.AppendFormat("\t{0}{1}: {2};", f.isReadOnly ? "readonly " : "", f.fieldName, dataType);
-                sbInterfaceFields.AppendLine();
             }
 
-            void AddCalculatedProperty(Field f)
+            void AddCalculatedProperty(Field f, string dataType)
             {
-                string dataType = GetFieldDataType(f);
                 sbProperties.AppendFormat("\tget {0}(): {2} {{ return this.getEntity()._getCalcFieldVal('{1}'); }}",
                     f.fieldName, f.GetFullName(), dataType);
                 sbProperties.AppendLine();
-
-                sbInterfaceFields.AppendFormat("\treadonly {0}: {1};", f.fieldName, dataType);
-                sbInterfaceFields.AppendLine();
             }
 
             void AddComplexProperty(Field f, string dataType)
@@ -80,29 +82,43 @@ namespace RIAPP.DataService.Core.CodeGen
                 sbFieldsDef.AppendLine();
                 sbFieldsInit.AppendFormat("\t\tthis._{0} = null;", f.fieldName);
                 sbFieldsInit.AppendLine();
-
-                sbInterfaceFields.AppendFormat("\treadonly {0}: {1};", f.fieldName, dataType);
-                sbInterfaceFields.AppendLine();
             }
 
             fieldInfo.nested.ForEach(f =>
             {
-                if (f.fieldType == FieldType.Calculated)
-                {
-                    AddCalculatedProperty(f);
-                }
-                else if (f.fieldType == FieldType.Navigation)
+                if (f.fieldType == FieldType.Navigation)
                 {
                     throw new InvalidOperationException("Navigation fields are not allowed on complex type properties");
                 }
-                else if (f.fieldType == FieldType.Object)
+
+                bool isGroup = f.fieldType == FieldType.Object;
+                string enumNames = isGroup ? null : TypeScriptHelper.GetEnumNames(dbSetInfo, f, _dotNet2TS);
+                string type = isGroup ? CreateComplexType(dbSetInfo, f, level + 1) : enumNames ?? GetFieldDataType(f);
+                if (!isGroup && f.isNullable && (UseComplexPropertyProxies || enumNames != null))
                 {
-                    string dataType = CreateComplexType(dbSetInfo, f, level + 1);
-                    AddComplexProperty(f, dataType);
+                    type += " | null";
+                }
+                if (UseComplexPropertyProxies)
+                {
+                    if (isGroup)
+                    {
+                        children.Add($"{f.fieldName}: {type}");
+                    }
+
+                    string modifier = isGroup || f.isReadOnly || f.fieldType == FieldType.Calculated ? "readonly " : "";
+                    sbInterfaceFields.AppendLine($"\t{modifier}{f.fieldName}: {type};");
+                }
+                else if (isGroup)
+                {
+                    AddComplexProperty(f, type);
+                }
+                else if (f.fieldType == FieldType.Calculated)
+                {
+                    AddCalculatedProperty(f, type);
                 }
                 else
                 {
-                    AddProperty(f);
+                    AddProperty(f, type);
                 }
             });
 
@@ -118,8 +134,9 @@ namespace RIAPP.DataService.Core.CodeGen
                 { "TYPE_NAME", (context) => typeName },
                 { "FIELDS_DEF", (context) => sbFieldsDef.ToString() },
                 { "FIELDS_INIT", (context) => sbFieldsInit.ToString() },
-                { "INTERFACE_NAME", (context) => interfaceName },
-                { "INTERFACE_FIELDS", (context) => TrimEnd(sbInterfaceFields.ToString()) }
+                { "DECLARATION", _ => UseComplexPropertyProxies
+                    ? $"export interface {typeName} {{\n{TrimEnd(sbInterfaceFields.ToString())}\n}}\n" : string.Empty },
+                { "CHILDREN", _ => UseComplexPropertyProxies ? ", {" + string.Join(", ", children) + "}" : string.Empty }
             };
 
             string complexType = new CodeGenTemplate(templateName).ToString(dic);
@@ -128,6 +145,8 @@ namespace RIAPP.DataService.Core.CodeGen
             return typeName;
         }
 
+        /// <summary>Renders accumulated complex type definitions.</summary>
+        /// <returns>The combined TypeScript declarations.</returns>
         public string GetComplexTypes()
         {
             StringBuilder sb = new(1024);
@@ -139,14 +158,6 @@ namespace RIAPP.DataService.Core.CodeGen
             return sb.ToString().TrimEnd('\r', '\n');
         }
 
-        private static string GetFieldDataType(Field fieldInfo)
-        {
-            string fieldName = fieldInfo.fieldName;
-            string fieldType = "any";
-            DataType dataType = fieldInfo.dataType;
-
-            fieldType = DotNet2TS.DataTypeToTypeName(dataType);
-            return fieldType;
-        }
+        private static string GetFieldDataType(Field fieldInfo) => DotNet2TS.DataTypeToTypeName(fieldInfo.dataType);
     }
 }

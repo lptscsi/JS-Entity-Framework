@@ -13,13 +13,11 @@ using System.Text;
 
 namespace RIAPP.DataService.Core.Metadata
 {
-    /// <summary>
-    /// Билдердля метаданных времени выполнения
-    /// </summary>
-    /// <param name="domainServiceType"></param>
-    /// <param name="designTimeMetadata"></param>
-    /// <param name="dataHelper"></param>
-    /// <param name="valueConverter"></param>
+    /// <summary>Validates the design-time schema and associates it with reflected operations.</summary>
+    /// <param name="domainServiceType">CLR type implementing the service.</param>
+    /// <param name="designTimeMetadata">Schema supplied by the domain service.</param>
+    /// <param name="dataHelper">Field and argument conversion service.</param>
+    /// <param name="valueConverter">Converter used to map scalar types.</param>
     public class RunTimeMetadataBuilder(Type domainServiceType,
         DesignTimeMetadata designTimeMetadata,
         IDataHelper dataHelper,
@@ -34,11 +32,8 @@ namespace RIAPP.DataService.Core.Metadata
 
         #endregion
 
-        /// <summary>
-        /// Создает <see cref="RunTimeMetadata"/>
-        /// </summary>
-        /// <returns></returns>
-        /// <exception cref="InvalidOperationException"></exception>
+        /// <summary>Builds field indexes, resolves handlers and validates associations.</summary>
+        /// <returns>The runtime model used to process requests.</returns>
         public RunTimeMetadata Build()
         {
             HashSet<string> dbSetNames = [];
@@ -128,16 +123,17 @@ namespace RIAPP.DataService.Core.Metadata
             { typeof(RefreshAttribute), MethodType.Refresh }
         };
 
+        /// <summary>Classifies a handler from its operation attributes.</summary>
+        /// <param name="methodInfo">Reflected method to classify.</param>
+        /// <returns>The operation kind used for registration.</returns>
         private static MethodType GetMethodType(MethodInfo methodInfo)
         {
             return _attributeMap.FirstOrDefault(kv => methodInfo.IsDefined(kv.Key, false)).Value;
         }
 
-        /// <summary>
-        /// Gets CRUD methods from DataManager which implements IDataManager interface
-        /// </summary>
-        /// <param name="handlerType"></param>
-        /// <returns></returns>
+        /// <summary>Discovers row handlers declared by a data manager.</summary>
+        /// <param name="handlerType">CLR type of the set's data manager.</param>
+        /// <returns>Handlers keyed by operation kind.</returns>
         private static IDictionary<MethodType, MethodInfoData> GetHandlerCRUDMethods(Type handlerType)
         {
             // removes duplicates of the method (there are could be synch and async methods)
@@ -188,11 +184,10 @@ namespace RIAPP.DataService.Core.Metadata
             return methodTypes;
         }
 
-        /// <summary>
-        /// Gets all operational methods from supplied type (DataService or DataManager)
-        /// </summary>
-        /// <param name="fromType"></param>
-        /// <returns></returns>
+        /// <summary>Discovers service methods and records where each can be invoked.</summary>
+        /// <param name="fromType">Type whose methods are inspected.</param>
+        /// <param name="isDataManager">True when the declaring type is a data manager.</param>
+        /// <returns>The reflected operation descriptors.</returns>
         private static IEnumerable<MethodInfoData> GetMethodsFromType(Type fromType, bool isDataManager)
         {
             MethodInfo[] methodInfos = fromType.GetMethods(BindingFlags.Instance | BindingFlags.DeclaredOnly | BindingFlags.Public);
@@ -263,6 +258,11 @@ namespace RIAPP.DataService.Core.Metadata
             return result;
         }
 
+        /// <summary>Registers service and operational methods declared by the handler for one entity set.</summary>
+        /// <param name="handlerType">CLR type of the set's data manager.</param>
+        /// <param name="svcMethods">Index of query and invocation methods.</param>
+        /// <param name="operMethods">Index of row operation handlers.</param>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
         private void ProcessHandlerMethodDescriptions(Type handlerType, MethodMap svcMethods, OperationalMethods operMethods, string dbSetName)
         {
             IEnumerable<MethodInfoData> allMethods = GetMethodsFromType(handlerType, true);
@@ -277,6 +277,12 @@ namespace RIAPP.DataService.Core.Metadata
             InitHandlerOperMethods(otherMethods, operMethods, dbSetName);
         }
 
+        /// <summary>Discovers service methods and associates entity operations with the corresponding sets.</summary>
+        /// <param name="serviceType">Service type to resolve.</param>
+        /// <param name="svcMethods">Index of query and invocation methods.</param>
+        /// <param name="operMethods">Index of row operation handlers.</param>
+        /// <param name="dbSetNames">Names of available entity sets.</param>
+        /// <param name="dbSetsByTypeLookUp">Entity sets grouped by CLR model type.</param>
         private void ProcessDataServiceMethodDescriptions(
             Type serviceType,
             MethodMap svcMethods,
@@ -296,6 +302,10 @@ namespace RIAPP.DataService.Core.Metadata
             InitOperMethods(otherMethods, operMethods, dbSetNames, dbSetsByTypeLookUp);
         }
 
+        /// <summary>Validates field mappings and adds the navigation fields for an association.</summary>
+        /// <param name="assoc">Relationship being processed.</param>
+        /// <param name="dbSetMap">Set definitions indexed by name.</param>
+        /// <param name="associations">Relationships between the registered sets.</param>
         private void ProcessAssociation(Association assoc, IDictionary<string, DbSetRec> dbSetMap, AssociationMap associations)
         {
             if (string.IsNullOrWhiteSpace(assoc.name))
@@ -395,6 +405,10 @@ namespace RIAPP.DataService.Core.Metadata
             }
         }
 
+        /// <summary>Adds the handler's query and invocation descriptors to the service method map.</summary>
+        /// <param name="methods">Methods whose authorization requirements apply.</param>
+        /// <param name="svcMethods">Index of query and invocation methods.</param>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
         private void InitHandlerSvcMethods(MethodsList methods, MethodMap svcMethods, string dbSetName)
         {
             methods.ForEach(methodDescription =>
@@ -410,6 +424,10 @@ namespace RIAPP.DataService.Core.Metadata
             });
         }
 
+        /// <summary>Associates handler operations with the specified entity set.</summary>
+        /// <param name="methods">Methods whose authorization requirements apply.</param>
+        /// <param name="operMethods">Index of row operation handlers.</param>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
         private void InitHandlerOperMethods(IEnumerable<MethodInfoData> methods, OperationalMethods operMethods, string dbSetName)
         {
             foreach (MethodInfoData methodData in methods)
@@ -418,6 +436,11 @@ namespace RIAPP.DataService.Core.Metadata
             }
         }
 
+        /// <summary>Registers query and invocation methods declared on the service.</summary>
+        /// <param name="methods">Methods whose authorization requirements apply.</param>
+        /// <param name="svcMethods">Index of query and invocation methods.</param>
+        /// <param name="dbSetNames">Names of available entity sets.</param>
+        /// <param name="dbSetsByTypeLookUp">Entity sets grouped by CLR model type.</param>
         private void InitSvcMethods(MethodsList methods, MethodMap svcMethods, HashSet<string> dbSetNames, ILookup<Type, string> dbSetsByTypeLookUp)
         {
             methods.ForEach(methodDescription =>
@@ -468,6 +491,11 @@ namespace RIAPP.DataService.Core.Metadata
             });
         }
 
+        /// <summary>Resolves the entity sets for service operations and records their handlers.</summary>
+        /// <param name="methods">Methods whose authorization requirements apply.</param>
+        /// <param name="operMethods">Index of row operation handlers.</param>
+        /// <param name="dbSetNames">Names of available entity sets.</param>
+        /// <param name="dbSetsByTypeLookUp">Entity sets grouped by CLR model type.</param>
         private void InitOperMethods(IEnumerable<MethodInfoData> methods, OperationalMethods operMethods, HashSet<string> dbSetNames, ILookup<Type, string> dbSetsByTypeLookUp)
         {
             MethodInfoData[] otherMethods = [.. methods];

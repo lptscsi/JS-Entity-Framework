@@ -8,11 +8,25 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core.UseCases.QueryMiddleware
 {
-    public class ExecuteMiddleware<TService>(RequestDelegate<QueryContext<TService>> next, QueryMiddlewareOptions<TService> options)
+    /// <summary>Invokes the query and projects its main and related rows.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    public class ExecuteMiddleware<TService>
          where TService : BaseDomainService
     {
-        private readonly RequestDelegate<QueryContext<TService>> _next = next;
+        private readonly RequestDelegate<QueryContext<TService>> _next;
 
+        // The pipeline builder passes options to all middleware constructors.
+        /// <summary>Connects query execution to the remaining stages.</summary>
+        /// <param name="next">Next stage in the request pipeline.</param>
+        /// <param name="options">Options supplied when the middleware is constructed.</param>
+        public ExecuteMiddleware(RequestDelegate<QueryContext<TService>> next, QueryMiddlewareOptions<TService> options)
+        {
+            _next = next;
+        }
+
+        /// <summary>Converts parameters and materializes result rows within the request scope.</summary>
+        /// <param name="ctx">Context shared by the current middleware chain.</param>
+        /// <returns>A task that completes when this stage and any subsequent stages it calls have finished.</returns>
         public async Task Invoke(QueryContext<TService> ctx)
         {
             DbSetInfo dbSetInfo = ctx.Request.GetDbSetInfo() ?? throw new InvalidOperationException($"Could not get the DbSet for {ctx.Request.dbSetName}");

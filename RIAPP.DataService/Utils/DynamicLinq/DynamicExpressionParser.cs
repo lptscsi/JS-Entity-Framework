@@ -1,4 +1,5 @@
-﻿using JetBrains.Annotations;
+﻿#nullable enable annotations
+using JetBrains.Annotations;
 using System.Linq.Dynamic.Core.Parser;
 using System.Linq.Dynamic.Core.Util;
 using System.Linq.Dynamic.Core.Validation;

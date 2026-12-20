@@ -1,28 +1,18 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Тип изменения данных
-    /// </summary>
+    /// <summary>Describes the mutation requested for a row.</summary>
     public enum ChangeType
     {
-        /// <summary>
-        /// Нет изменений
-        /// </summary>
+        /// <summary>No mutation was specified.</summary>
         None = 0,
         
-        /// <summary>
-        /// Добавление
-        /// </summary>
+        /// <summary>Create an entity from client values.</summary>
         Added = 1,
         
-        /// <summary>
-        /// Обновление
-        /// </summary>
+        /// <summary>Apply changes to an existing entity.</summary>
         Updated = 2,
         
-        /// <summary>
-        /// Удаление
-        /// </summary>
+        /// <summary>Remove an existing entity.</summary>
         Deleted = 3
     }
 }

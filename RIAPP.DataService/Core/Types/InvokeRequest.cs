@@ -1,18 +1,12 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Запрос на вызов метода (действие) на сервисе данных
-    /// </summary>
+    /// <summary>Requests a call to a registered service method.</summary>
     public class InvokeRequest : IUseCaseRequest<InvokeResponse>
     {
-        /// <summary>
-        /// Имя метода
-        /// </summary>
+        /// <summary>Identifies the method to call.</summary>
         public string methodName { get; set; }
 
-        /// <summary>
-        /// Параметры для метода
-        /// </summary>
+        /// <summary>Contains serialized arguments indexed by parameter name.</summary>
         public MethodParameters paramInfo { get; set; } = new MethodParameters();
     }
 }

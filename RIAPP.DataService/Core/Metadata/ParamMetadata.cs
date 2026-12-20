@@ -10,13 +10,10 @@ using System.Reflection;
 
 namespace RIAPP.DataService.Core.Metadata
 {
-    /// <summary>
-    /// Сохраняет информацию о параметрах методов
-    /// используется для проверки значений получаемых от клиента
-    /// перед выполнением методов
-    /// </summary>
+    /// <summary>Describes one argument of a client-callable method.</summary>
     public class ParamMetadata
     {
+        /// <summary>Initializes an unbound argument with an unset ordinal.</summary>
         public ParamMetadata()
         {
             name = "";
@@ -28,36 +25,43 @@ namespace RIAPP.DataService.Core.Metadata
         }
 
 
+        /// <summary>Identifies the argument in client payloads.</summary>
         [Description("Parameter name")]
         public string name { get; set; }
 
 
+        /// <summary>Specifies the scalar type used to decode the argument.</summary>
         [Description("Parameter type")]
         public DataType dataType { get; set; }
 
 
+        /// <summary>Indicates whether the argument contains an array of values.</summary>
         [Description("True if parameter is array")]
         public bool isArray { get; set; }
 
 
+        /// <summary>Indicates whether the argument accepts null.</summary>
         [Description("Parameter position")]
         public bool isNullable { get; set; }
 
 
+        /// <summary>Selects the time-zone policy for date arguments.</summary>
         [Description("How adjust date timezone between server and client")]
         public DateConversion dateConversion { get; set; }
 
 
+        /// <summary>Gives the zero-based argument position, or -1 before binding.</summary>
         [Description("Parameter position")]
         public int ordinal { get; set; }
 
+        /// <summary>Retains the CLR parameter type for invocation.</summary>
         internal Type _ParameterType { get; set; }
 
 
-        /// <summary>
-        ///     Extracts from ParameterInfo all information about method parameter
-        /// </summary>
-        /// <returns>ParamMetadataInfo</returns>
+        /// <summary>Maps a reflected method parameter to client metadata.</summary>
+        /// <param name="pinfo">Reflected parameter to describe.</param>
+        /// <param name="valueConverter">Converter used to map scalar types.</param>
+        /// <returns>The argument descriptor used for conversion.</returns>
         public static ParamMetadata FromParamInfo(ParameterInfo pinfo, IValueConverter valueConverter)
         {
             Type ptype = pinfo.ParameterType;

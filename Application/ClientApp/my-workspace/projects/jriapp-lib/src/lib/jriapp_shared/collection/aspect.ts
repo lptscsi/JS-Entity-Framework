@@ -2,7 +2,6 @@
 import { ValidationError } from "../errors";
 import { IErrorNotification, IIndexer, IValidationInfo, TEventHandler } from "../int";
 import { BaseObject } from "../object";
-import { IVoidPromise } from "../utils/ipromise";
 import { Utils } from "../utils/utils";
 import { BaseCollection } from "./base";
 import { ITEM_STATUS, VALS_VERSION } from "./const";
@@ -51,6 +50,7 @@ function checkDetached(aspect: IItemAspect): void {
   }
 }
 
+/** ItemAspect tracks a collection item's values, edit session and validation errors. */
 export abstract class ItemAspect extends BaseObject implements IItemAspect {
   private _key: string;
   private _item: ICollectionItem | null;
@@ -72,6 +72,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     this._valueBag = null;
     this._item = null;
   }
+  /** Releases resources held by this object and its event subscriptions. */
   override dispose(): void {
     if (this.getIsDisposed()) {
       return;
@@ -280,33 +281,42 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
         throw new Error("Invalid Operation, Unknown Version: " + fromVer);
     }
   }
+  /** Resets change tracking for this item. */
   _resetStatus(): void {
     this._status = 'None';
   }
+  /** Replaces the key used to locate this item in the collection. */
   _setKey(v: string): void {
     this._key = v;
   }
+  /** Updates whether this item belongs to the collection. */
   _setIsAttached(v: boolean): void {
     this._setFlag(v, AspectFlags.IsAttached);
   }
+  /** Marks the interval during which server values are being applied. */
   _setIsRefreshing(v: boolean): void {
     if (this.isRefreshing !== v) {
       this._setFlag(v, AspectFlags.IsRefreshing);
       this.objEvents.raiseProp("isRefreshing");
     }
   }
+  /** Passes the error to the framework and returns whether it was handled. */
   override handleError(error: any, source: any): boolean {
     return this.coll.handleError(error, source);
   }
+  /** Notifies listeners that validation messages changed. */
   raiseErrorsChanged(): void {
     this._onErrorsChanged();
   }
+  /** Finds the metadata for a named field. */
   getFieldInfo(fieldName: string): IFieldInfo {
     return this.coll.getFieldInfo(fieldName);
   }
+  /** Lists the fields exposed on each item. */
   getFieldNames(): string[] {
     return this.coll.getFieldNames();
   }
+  /** Formats the item's validation messages for display. */
   getErrorString(): string {
     const itemErrors = this.coll.errors.getErrors(this.item);
     if (!itemErrors) {
@@ -320,12 +330,15 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     });
     return res.join("|");
   }
-  submitChanges(): IVoidPromise {
+  /** Rejects by default. Service-backed aspects override this to save changes. */
+  submitChanges(): Promise<void> {
     return utils.async.reject<void>("not implemented");
   }
+  /** Hook for reverting pending changes. The base implementation does nothing. */
   rejectChanges(): void {
     // noop
   }
+  /** Starts an edit session so the current values can be restored. */
   beginEdit(): boolean {
     checkDetached(this);
     if (this.isEditing) {
@@ -346,6 +359,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     }
     return true;
   }
+  /** Attempts to finish editing and reports whether the edit succeeded. */
   endEdit(): boolean {
     if (!this.isEditing) {
       return false;
@@ -370,6 +384,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     this._setIsEdited(true);
     return true;
   }
+  /** Restores the values held when editing began. */
   cancelEdit(): boolean {
     if (!this.isEditing) {
       return false;
@@ -398,6 +413,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     }
     return true;
   }
+  /** Requests removal and returns false if deletion cannot proceed. */
   deleteItem(): boolean {
     const coll = this.coll;
     if (this.isDetached) {
@@ -411,6 +427,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     this.dispose();
     return true;
   }
+  /** Whether this item currently has validation errors. */
   getIsHasErrors(): boolean {
     let res = !!this.coll.errors.getErrors(this.item);
     if (!res && !!this._valueBag) {
@@ -425,12 +442,15 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     }
     return res;
   }
+  /** Registers a listener for validation message changes. */
   addOnErrorsChanged(fn: TEventHandler, nmspace?: string, context?: any): void {
     this.objEvents.on(ITEM_EVENTS.errors_changed, fn, nmspace, context);
   }
+  /** Removes matching listeners for validation message changes. */
   offOnErrorsChanged(nmspace?: string): void {
     this.objEvents.off(ITEM_EVENTS.errors_changed, nmspace);
   }
+  /** Lists validation messages for the requested field. */
   getFieldErrors(fieldName: string): IValidationInfo[] {
     const res: IValidationInfo[] = [], itemErrors = this.coll.errors.getErrors(this.item);
     if (!itemErrors) {
@@ -449,6 +469,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     res.push({ fieldName: name, errors: itemErrors[fieldName] });
     return res;
   }
+  /** Collects validation messages across the item's fields. */
   getAllErrors(): IValidationInfo[] {
     let res: IValidationInfo[] = [];
     if (!!this._valueBag) {
@@ -473,10 +494,12 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     });
     return res;
   }
+  /** Returns the notification interface used by validation bindings. */
   getIErrorNotification(): IErrorNotification {
     return this;
   }
   // can be used to store any user object
+  /** Associates application data with this aspect under a name. */
   setCustomVal(name: string, val: any, isOwnVal: boolean = true): void {
     checkDetached(this);
     if (!this._valueBag) {
@@ -509,6 +532,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
       }
     }
   }
+  /** Reads application data previously stored on the aspect. */
   getCustomVal(name: string): any {
     if (!this._valueBag) {
       return null;
@@ -516,6 +540,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     const obj = this._valueBag[name];
     return (!obj) ? null : obj.val;
   }
+  /** Returns a diagnostic label for this object. */
   override toString(): string {
     return "ItemAspect";
   }
@@ -523,53 +548,68 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     return !!this._tempVals;
   }
   // cloned values of this item
+  /** Values held by this item for its declared fields. */
   get vals(): object {
     return this._cloneVals();
   }
+  /** Record to which this operation applies. */
   get item(): ICollectionItem {
     if (!this._item) {
       this._item = this.coll.itemFactory(this);
     }
     return this._item;
   }
+  /** Collection key used to identify the item. */
   get key(): string {
     return this._key;
   }
+  /** Collection that manages the item. */
   get coll(): BaseCollection {
     return this._coll;
   }
+  /** Change state used to distinguish inserts, updates and deletions. */
   get status(): ITEM_STATUS {
     return this._status;
   }
+  /** Whether a batch of updates is in progress. */
   get isUpdating(): boolean {
     return this.coll.isUpdating;
   }
+  /** Whether an edit session is open. */
   get isEditing(): boolean {
     const editingItem = this.coll._getInternal().getEditingItem();
     return !!editingItem && editingItem._aspect === this;
   }
+  /** Whether this aspect supports submitting changes. */
   get isCanSubmit(): boolean {
     return false;
   }
+  /** Whether the record has pending changes. */
   get isHasChanges(): boolean {
     return this._status !== 'None';
   }
+  /** Whether the item was added locally. */
   get isNew(): boolean {
     return this._status === 'Added';
   }
+  /** Whether the item is marked for deletion. */
   get isDeleted(): boolean {
     return this._status === 'Deleted';
   }
+  /** Whether the item carries the edited flag. */
   get isEdited(): boolean {
     return this._getFlag(AspectFlags.IsEdited);
   }
+  /** Whether the item is outside its owning collection. */
   get isDetached(): boolean {
     // opposite of attached!
     return !this._getFlag(AspectFlags.IsAttached);
   }
+  /** Whether the item is being refreshed. */
   get isRefreshing(): boolean {
     return this._getFlag(AspectFlags.IsRefreshing);
   }
+  /** Whether the current edit is being rolled back. */
   get isCancelling(): boolean {
     return this._getFlag(AspectFlags.IsCancelling);
   }

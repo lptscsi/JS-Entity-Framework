@@ -8,12 +8,16 @@ using System.Globalization;
 
 namespace RIAPP.DataService.Utils
 {
+    /// <summary>Implements scalar conversion for service fields and method arguments.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
     public class ValueConverter<TService> : IValueConverter<TService>
         where TService : BaseDomainService
     {
         private readonly ISerializer serializer;
         private readonly Dictionary<Type, Func<object, Field, string>> convertMap;
 
+        /// <summary>Initializes the conversion table and payload serializer.</summary>
+        /// <param name="serializer">Serializer used for client payloads.</param>
         public ValueConverter(ISerializer serializer)
         {
             this.serializer = serializer ?? throw new ArgumentNullException(nameof(serializer), ErrorStrings.ERR_NO_SERIALIZER);
@@ -29,6 +33,7 @@ namespace RIAPP.DataService.Utils
             };
         }
 
+        /// <inheritdoc/>
         public virtual object DeserializeField(Field fieldInfo, string value)
         {
             Type propType = TypeFromDataType(fieldInfo.dataType);
@@ -36,11 +41,30 @@ namespace RIAPP.DataService.Utils
             return DeserializeValue(propType, fieldInfo.dataType, fieldInfo.dateConversion, value);
         }
 
+        /// <inheritdoc/>
         public virtual object DeserializeField(Type propType, Field fieldInfo, string value)
         {
+            Type enumType = Nullable.GetUnderlyingType(propType) ?? propType;
+            if (fieldInfo.dataType == DataType.String && enumType.IsEnum)
+            {
+                if (value == null && fieldInfo.isNullable && enumType != propType)
+                {
+                    return null;
+                }
+
+                // Only declared names are valid, including aliases and explicitly named flag combinations.
+                if (value == null || !Enum.IsDefined(enumType, value))
+                {
+                    throw new FormatException($"Invalid {enumType.Name} name for field '{fieldInfo.fieldName}'.");
+                }
+
+                return Enum.Parse(enumType, value);
+            }
+
             return DeserializeValue(propType, fieldInfo.dataType, fieldInfo.dateConversion, value);
         }
 
+        /// <inheritdoc/>
         public virtual object DeserializeValue(Type propType, DataType dataType, DateConversion dateConversion,
             string value)
         {
@@ -95,6 +119,7 @@ namespace RIAPP.DataService.Utils
 
 
 
+        /// <inheritdoc/>
         public virtual string SerializeField(Type propType, Field fieldInfo, object value)
         {
             if (value == null)
@@ -111,6 +136,12 @@ namespace RIAPP.DataService.Utils
             }
             else if (mainType.IsEnum)
             {
+                if (fieldInfo.dataType == DataType.String)
+                {
+                    return Enum.GetName(mainType, value)
+                        ?? throw new FormatException($"Undefined {mainType.Name} value for field '{fieldInfo.fieldName}'.");
+                }
+
                 var val = Convert.ChangeType(value, Enum.GetUnderlyingType(mainType), CultureInfo.InvariantCulture);
                 return (string)Convert.ChangeType(val, typeof(string), CultureInfo.InvariantCulture);
             }
@@ -124,11 +155,13 @@ namespace RIAPP.DataService.Utils
             }
         }
 
+        /// <inheritdoc/>
         public virtual DataType DataTypeFromType(Type type)
         {
             return type.GetDataType();
         }
 
+        /// <inheritdoc/>
         public virtual Type TypeFromDataType(DataType dataType)
         {
             return dataType switch
@@ -159,21 +192,40 @@ namespace RIAPP.DataService.Utils
         }
         */
 
+        /// <summary>Parses a Boolean wire value.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <param name="IsNullableType">Whether the declared type accepts null.</param>
+        /// <returns>The converted Boolean or null.</returns>
         protected virtual object ConvertToBool(string value, bool IsNullableType)
         {
             return value == null ? (bool?)null : bool.Parse(value);
         }
 
+        /// <summary>Parses a date using the selected time-zone policy.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <param name="IsNullableType">Whether the declared type accepts null.</param>
+        /// <param name="dateConversion">Policy for converting dates across time zones.</param>
+        /// <returns>The converted date or null.</returns>
         protected virtual object ConvertToDate(string value, bool IsNullableType, DateConversion dateConversion)
         {
             return value == null ? (DateTime?)null : DateTimeHelper.ParseDateTime(value, dateConversion);
         }
 
+        /// <summary>Parses a globally unique identifier.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <param name="IsNullableType">Whether the declared type accepts null.</param>
+        /// <returns>The converted identifier or null.</returns>
         protected virtual object ConvertToGuid(string value, bool IsNullableType)
         {
             return value == null ? (Guid?)null : new Guid(value);
         }
 
+        /// <summary>Converts a number or enumeration using invariant culture.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <param name="IsNullableType">Whether the declared type accepts null.</param>
+        /// <param name="propType">Declared CLR property type.</param>
+        /// <param name="propMainType">Underlying property type after unwrapping nullable types.</param>
+        /// <returns>The converted value or null.</returns>
         protected virtual object ConvertToNumber(string value, bool IsNullableType, Type propType, Type propMainType)
         {
             if (value == null)
@@ -195,6 +247,10 @@ namespace RIAPP.DataService.Utils
             // return (IsNullableType)? CreateGenericInstance(propType, propMainType, new[] { typedVal }): typedVal;
         }
 
+        /// <summary>Decodes a byte-list representation for a binary property.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <param name="propType">Declared CLR property type.</param>
+        /// <returns>The decoded bytes or null.</returns>
         protected virtual object ConvertToBinary(string value, Type propType)
         {
             if (value == null)
@@ -210,6 +266,10 @@ namespace RIAPP.DataService.Utils
             return value.ConvertToBinary();
         }
 
+        /// <summary>Checks that a text value targets a string property.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <param name="propType">Declared CLR property type.</param>
+        /// <returns>The original text or null.</returns>
         protected virtual object ConvertToString(string value, Type propType)
         {
             if (value == null)
@@ -220,6 +280,11 @@ namespace RIAPP.DataService.Utils
             return propType == typeof(string) ? value : throw new Exception(string.Format(ErrorStrings.ERR_VAL_DATATYPE_INVALID, propType.FullName));
         }
 
+        /// <summary>Converts a scalar to its underlying CLR type.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <param name="propType">Declared CLR property type.</param>
+        /// <param name="propMainType">Underlying property type after unwrapping nullable types.</param>
+        /// <returns>The converted value or null.</returns>
         protected virtual object ConvertTo(string value, Type propType, Type propMainType)
         {
             if (value == null)
@@ -251,31 +316,52 @@ namespace RIAPP.DataService.Utils
             // return IsNullableType ? CreateGenericInstance(propType, propMainType, new[] { typedVal }) : typedVal;
         }
 
+        /// <summary>Formats an identifier for the wire protocol.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <returns>The identifier text or null.</returns>
         protected virtual string GuidToString(object value)
         {
             return (value == null) ? null : value.ToString();
         }
 
+        /// <summary>Formats an offset timestamp according to the field policy.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <param name="dateConversion">Policy for converting dates across time zones.</param>
+        /// <returns>The timestamp text or null.</returns>
         protected virtual string DateOffsetToString(object value, DateConversion dateConversion)
         {
             return (value == null) ? null : DateTimeHelper.DateOffsetToString((DateTimeOffset)value, dateConversion);
         }
 
+        /// <summary>Formats a date according to the field policy.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <param name="dateConversion">Policy for converting dates across time zones.</param>
+        /// <returns>The timestamp text or null.</returns>
         protected virtual string DateToString(object value, DateConversion dateConversion)
         {
             return (value == null) ? null : DateTimeHelper.DateToString((DateTime)value, dateConversion);
         }
 
+        /// <summary>Formats a time interval using the reference date.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <param name="dateConversion">Policy for converting dates across time zones.</param>
+        /// <returns>The timestamp text or null.</returns>
         protected virtual string TimeToString(object value, DateConversion dateConversion)
         {
             return (value == null) ? null : DateTimeHelper.TimeToString((TimeSpan)value, dateConversion);
         }
 
+        /// <summary>Formats a Boolean using invariant lowercase text.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <returns>The Boolean text or null.</returns>
         protected virtual string BoolToString(object value)
         {
             return (value == null) ? null : value.ToString().ToLowerInvariant();
         }
 
+        /// <summary>Encodes binary data as a decimal byte list.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <returns>The serialized byte list or null.</returns>
         protected virtual string BinaryToString(object value)
         {
             if (value == null)

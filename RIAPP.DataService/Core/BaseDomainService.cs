@@ -14,26 +14,36 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core
 {
+    /// <summary>Coordinates metadata, authorization and request pipelines for one domain service.</summary>
+    /// <param name="serviceContainer">Dependencies for the current domain service.</param>
     public abstract class BaseDomainService(IServiceContainer serviceContainer) : IDomainService, IDataServiceComponent, IMetaDataProvider
     {
+        /// <summary>Gets the principal supplied by the configured user provider.</summary>
         public ClaimsPrincipal User => ServiceContainer.GetUserProvider().User;
 
+        /// <summary>Provides the serializer registered in the service container.</summary>
         public ISerializer Serializer => ServiceContainer.Serializer;
 
+        /// <inheritdoc/>
         public IServiceContainer ServiceContainer => serviceContainer;
 
+        /// <inheritdoc/>
         BaseDomainService IDataServiceComponent.DataService => this;
 
+        /// <inheritdoc/>
         public RunTimeMetadata GetMetadata()
         {
             return MetadataHelper.GetInitializedMetadata(this, ServiceContainer.DataHelper, ServiceContainer.ValueConverter);
         }
 
+        /// <inheritdoc/>
         DesignTimeMetadata IMetaDataProvider.GetDesignTimeMetadata(bool isDraft)
         {
             return GetDesignTimeMetadata(isDraft);
         }
 
+        /// <summary>Forwards a service failure to the error hook.</summary>
+        /// <param name="ex">Failure reported by the operation.</param>
         protected internal void _OnError(Exception ex)
         {
             if (ex is DummyException)
@@ -45,39 +55,57 @@ namespace RIAPP.DataService.Core
         }
 
         #region Overridable Methods
+        /// <summary>Builds the design-time schema for operation discovery or source generation.</summary>
+        /// <param name="isDraft">True to request a draft schema for generation.</param>
+        /// <param name="dataServiceEntityTypes">Optional subset of CLR entity types to include.</param>
+        /// <returns>The model for the requested service types.</returns>
         protected abstract DesignTimeMetadata GetDesignTimeMetadata(bool isDraft, List<Type>? dataServiceEntityTypes = null);
 
-        /// <summary>
-        ///     Can be used for tracking what is changed by CRUD methods
-        /// </summary>
-        /// <param name="dbSetName">name of the entity which is currently tracked</param>
-        /// <param name="changeType">enum meaning which CRUD method was invoked</param>
-        /// <param name="diffgram">xml representing values as was before and after CRUD operation</param>
+        /// <summary>Receives the serialized changes for a tracked entity.</summary>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <param name="changeType">Kind of mutation applied to the entity.</param>
+        /// <param name="diffgram">Serialized differences for the tracked entity.</param>
         protected virtual void OnTrackChange(string dbSetName, ChangeType changeType, string diffgram)
         {
         }
 
+        /// <summary>Provides an override point for server-side failure logging.</summary>
+        /// <param name="ex">Failure reported by the operation.</param>
         protected virtual void OnError(Exception ex)
         {
         }
 
+        /// <summary>Selects the error text returned to a caller.</summary>
+        /// <param name="ex">Failure reported by the operation.</param>
+        /// <returns>A client-facing description of the failure.</returns>
         protected virtual string GetFriendlyErrorMessage(Exception ex)
         {
             return ex.GetFriendlyMessage();
         }
 
+        /// <summary>Persists the validated change set using the service's backing store.</summary>
+        /// <returns>A task that completes when the backing store has accepted the changes.</returns>
         protected abstract Task ExecuteChangeSet();
 
+        /// <summary>Runs after persistence and before the committed rows are returned.</summary>
+        /// <param name="message">Batch processed by the service.</param>
+        /// <returns>A task that completes when the post-execution hook has finished.</returns>
         protected virtual Task AfterExecuteChangeSet(ChangeSetRequest message)
         {
             return Task.CompletedTask;
         }
 
+        /// <summary>Runs after commit and allows related result sets to be refreshed.</summary>
+        /// <param name="message">Batch processed by the service.</param>
+        /// <param name="refreshResult">Collection to receive related rows for the response.</param>
+        /// <returns>A task that completes when the post-commit hook has finished.</returns>
         protected virtual Task AfterChangeSetCommited(ChangeSetRequest message, SubResultList refreshResult)
         {
             return Task.CompletedTask;
         }
 
+        /// <summary>Builds a change record for the configured tracking hook.</summary>
+        /// <param name="rowInfo">Submitted row and its operation state.</param>
         protected virtual void TrackChangesToEntity(RowInfo rowInfo)
         {
             DbSetInfo dbSetInfo = rowInfo.GetDbSetInfo();
@@ -99,7 +127,7 @@ namespace RIAPP.DataService.Core
                         break;
                     default:
                         {
-                            changed = [.. dbSetInfo.GetColumns().Select(f => f.name)];
+                            changed = [.. dbSetInfo.GetColumns().Select(f => f.name ?? throw new InvalidOperationException("Column name is missing."))];
                         }
                         break;
                 }
@@ -121,14 +149,10 @@ namespace RIAPP.DataService.Core
 
         #region DataService Data Operations
 
-        /// <summary>
-        ///     Utility method to obtain data from the dataservice's query method
-        ///     mainly used to embed query data on a page load.
-        ///     best for small datasets which needs to be present on the client when the page loads
-        /// </summary>
-        /// <param name="dbSetName"></param>
-        /// <param name="queryName"></param>
-        /// <returns></returns>
+        /// <summary>Runs a named query with the default request settings.</summary>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <param name="queryName">Name of the registered read method.</param>
+        /// <returns>The result of the specified query.</returns>
         public async Task<QueryResponse> GetQueryData(string dbSetName, string queryName)
         {
             QueryRequest getInfo = new() { dbSetName = dbSetName, queryName = queryName };
@@ -139,6 +163,7 @@ namespace RIAPP.DataService.Core
 
         #region IDomainService Methods
 
+        /// <inheritdoc/>
         public string ServiceCodeGen(CodeGenArgs args)
         {
             ICodeGenFactory codeGenfactory = ServiceContainer.CodeGenFactory;
@@ -154,6 +179,7 @@ namespace RIAPP.DataService.Core
             }
         }
 
+        /// <inheritdoc/>
         public async Task<Permissions> ServiceGetPermissions()
         {
             try
@@ -177,6 +203,7 @@ namespace RIAPP.DataService.Core
             }
         }
 
+        /// <inheritdoc/>
         public MetadataResult ServiceGetMetadata()
         {
             try
@@ -194,6 +221,9 @@ namespace RIAPP.DataService.Core
             }
         }
 
+        /// <summary>Processes a client query through the configured pipeline.</summary>
+        /// <param name="message">Set, query, parameters and paging options.</param>
+        /// <returns>The query response including any reported failure.</returns>
         public async Task<QueryResponse> ServiceGetData(QueryRequest message)
         {
             IQueryOperationsUseCaseFactory factory = ServiceContainer.QueryOperationsUseCaseFactory;
@@ -205,6 +235,7 @@ namespace RIAPP.DataService.Core
             return output.Response;
         }
 
+        /// <inheritdoc/>
         public async Task<ChangeSetResponse> ServiceApplyChangeSet(ChangeSetRequest changeSet)
         {
             ICRUDOperationsUseCaseFactory factory = ServiceContainer.CRUDOperationsUseCaseFactory;
@@ -233,6 +264,9 @@ namespace RIAPP.DataService.Core
             return output.Response;
         }
 
+        /// <summary>Reloads a client row using the registered refresh handler.</summary>
+        /// <param name="message">Set and row key to reload.</param>
+        /// <returns>The refreshed row or reported failure.</returns>
         public async Task<RefreshResponse> ServiceRefreshRow(RefreshRequest message)
         {
             IRefreshOperationsUseCaseFactory factory = ServiceContainer.RefreshOperationsUseCaseFactory;
@@ -244,6 +278,9 @@ namespace RIAPP.DataService.Core
             return output.Response;
         }
 
+        /// <summary>Dispatches a client invocation to its registered method.</summary>
+        /// <param name="message">Name and arguments of the exposed method.</param>
+        /// <returns>The response containing the invocation result or error.</returns>
         public async Task<InvokeResponse> ServiceInvokeMethod(InvokeRequest message)
         {
             IInvokeOperationsUseCaseFactory factory = ServiceContainer.InvokeOperationsUseCaseFactory;
@@ -258,11 +295,14 @@ namespace RIAPP.DataService.Core
 
         #region IDisposable Members
 
+        /// <summary>Allows derived services to release resources they own.</summary>
+        /// <param name="isDisposing">True for explicit disposal of managed resources.</param>
         protected virtual void Dispose(bool isDisposing)
         {
 
         }
 
+        /// <summary>Releases resources owned by this service.</summary>
         void IDisposable.Dispose()
         {
             Dispose(true);

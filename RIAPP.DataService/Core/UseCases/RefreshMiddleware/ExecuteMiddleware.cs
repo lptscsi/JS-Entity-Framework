@@ -7,11 +7,25 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core.UseCases.RefreshMiddleware
 {
-    public class ExecuteMiddleware<TService>(RequestDelegate<RefreshContext<TService>> next, RefreshMiddlewareOptions<TService> options)
+    /// <summary>Reloads a single entity and refreshes the supplied row.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    public class ExecuteMiddleware<TService>
          where TService : BaseDomainService
     {
-        private readonly RequestDelegate<RefreshContext<TService>> _next = next;
+        private readonly RequestDelegate<RefreshContext<TService>> _next;
 
+        // The pipeline builder passes options to all middleware constructors.
+        /// <summary>Connects row refresh to the remaining stages.</summary>
+        /// <param name="next">Next stage in the request pipeline.</param>
+        /// <param name="options">Options supplied when the middleware is constructed.</param>
+        public ExecuteMiddleware(RequestDelegate<RefreshContext<TService>> next, RefreshMiddlewareOptions<TService> options)
+        {
+            _next = next;
+        }
+
+        /// <summary>Dispatches the refresh method and writes the returned values.</summary>
+        /// <param name="ctx">Context shared by the current middleware chain.</param>
+        /// <returns>A task that completes when this stage and any subsequent stages it calls have finished.</returns>
         public async Task Invoke(RefreshContext<TService> ctx)
         {
             DbSetInfo dbSetInfo = ctx.Request.GetDbSetInfo() ?? throw new InvalidOperationException($"Could not get the DbSet for {ctx.Request.dSetName}");

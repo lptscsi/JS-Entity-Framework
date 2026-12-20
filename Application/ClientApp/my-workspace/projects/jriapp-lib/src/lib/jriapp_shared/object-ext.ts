@@ -9,32 +9,49 @@ import { ERROR } from "./utils/error";
 const { isHasProp, isFunc } = Checks;
 
 // Enforces that getters and setters inside the descriptor map know what 'this' is
+/** Describes how named properties are exposed on a prototype. */
 export type TypedPropertyDescriptorMap<U, Context> = {
     [P in keyof U]?: {
+        /** Whether the property may be redefined or removed. */
         configurable?: boolean;
+        /** Whether the property appears during enumeration. */
         enumerable?: boolean;
+        /** Whether assignment can replace the stored value. */
         writable?: boolean;
+        /** Initial value for a data property. */
         value?: U[P];
+        /** Function invoked when reading the property. */
         get?(this: Context): U[P];
+        /** Function invoked when assigning the property. */
         set?(this: Context, v: U[P]): void;
     };
 } & {
     // Allows defining arbitrary tracking fields that are not part of the public interface
+    /** Descriptor for the named property. */
     [key: string]: PropertyDescriptor & ThisType<Context>;
 };
 
+/** Creates objects and derives factories with additional members. */
 export type IObjectFactory<T extends IBaseObject, Parent = IBaseObject> = {
+    /** Constructs an instance using this factory's initializer. */
     create(...args: any[]): T;
 
+    /** Derives a factory with additional prototype behavior. */
     extend<U extends Parent & IBaseObject>(
         properties: Partial<U> & {
+            /** Initializes a newly created instance. */
             _init?: (...args: any[]) => void;
-        } & ThisType<U & { _super: Parent }>,
+        } & ThisType<U & {
+          /** Gives the override access to the inherited implementation. */
+          _super: Parent }>,
         // Swapped PropertyDescriptorMap for our custom typed map
-        propertyDescriptors: TypedPropertyDescriptorMap<U, U & { _super: Parent }>,
+        propertyDescriptors: TypedPropertyDescriptorMap<U, U & {
+          /** Gives the override access to the inherited implementation. */
+          _super: Parent }>,
         fnAfterExtend?: ((obj: U) => void) | null
     ): IObjectFactory<U, T>;
 
+    /** Tests whether the object inherits from this factory's prototype. */
     isPrototypeOf(obj: object): boolean;
 };
 
@@ -119,6 +136,10 @@ const impl: IImplInternal = {
                         p.value = function (this: any) {
                             const self: any = this;
                             const old: any = self._super;
+                            // Allow a derived disposer to delegate once to the base implementation.
+                            if (self._objState !== ObjState.None && old !== p.value) {
+                                return;
+                            }
                             self._super = superProto[name];
                             try {
                                 self._objState = ObjState.Disposing;
@@ -218,6 +239,7 @@ const impl: IImplInternal = {
     }
 };
 
+/** Factory for defining objects with the framework's base behavior. */
 export const BaseObjectExt = impl as unknown as IObjectFactory<IBaseObject>;
 
 /*

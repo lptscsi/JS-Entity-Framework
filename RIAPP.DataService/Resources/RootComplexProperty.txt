@@ -1,8 +1,8 @@
-﻿export class {{TYPE_NAME}} extends RIAPP.RootComplexProperty 
+﻿{{DECLARATION}}export class {{TYPE_NAME}} extends RIAPP.RootComplexProperty
 {
 {{FIELDS_DEF}}
 	constructor(name: string, owner: RIAPP.EntityAspect) {
-		super(name, owner);
+		super(name, owner{{CHILDREN}});
 {{FIELDS_INIT}}
 	}
 {{PROPERTIES}}

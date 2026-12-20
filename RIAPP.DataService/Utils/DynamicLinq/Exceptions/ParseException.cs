@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿#nullable enable annotations
+using System.Globalization;
 
 #if !(SILVERLIGHT || WINDOWS_APP ||  UAP10_0 || NETSTANDARD || PORTABLE || WPSL)
 using System.Runtime.Serialization;
@@ -52,6 +53,7 @@ namespace System.Linq.Dynamic.Core.Exceptions
         }
 
 #if !(SILVERLIGHT || WINDOWS_APP ||  UAP10_0 || NETSTANDARD || PORTABLE || WPSL || NETSTANDARD2_0)
+        [System.Obsolete("Formatter-based serialization is obsolete and should not be used.", DiagnosticId = "SYSLIB0051")]
         private ParseException(SerializationInfo info, StreamingContext context) : base(info, context)
         {
             Position = (int)info.GetValue("position", typeof(int));
@@ -66,6 +68,7 @@ namespace System.Linq.Dynamic.Core.Exceptions
         ///   <IPermission class="System.Security.Permissions.FileIOPermission, mscorlib, Version=2.0.3600.0, Culture=neutral, PublicKeyToken=b77a5c561934e089" version="1" Read="*AllFiles*" PathDiscovery="*AllFiles*" />
         ///   <IPermission class="System.Security.Permissions.SecurityPermission, mscorlib, Version=2.0.3600.0, Culture=neutral, PublicKeyToken=b77a5c561934e089" version="1" Flags="SerializationFormatter" />
         /// </PermissionSet>
+        [System.Obsolete("Formatter-based serialization is obsolete and should not be used.", DiagnosticId = "SYSLIB0051")]
         public override void GetObjectData(SerializationInfo info, StreamingContext context)
         {
             base.GetObjectData(info, context);

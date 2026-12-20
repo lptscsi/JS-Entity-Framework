@@ -5,6 +5,7 @@ import { Utils } from "./utils";
 
 const error = ERROR, win = window, { check } = Utils, { _undefined } = check;
 
+/** Debounce combines calls during a quiet interval and runs only the most recent callback. */
 export class Debounce implements IDisposable {
   private _timer: any;
   private _interval: number;
@@ -18,10 +19,16 @@ export class Debounce implements IDisposable {
     this._interval = interval;
     this._fn = null;
   }
+  /** Cancels pending work and prevents new callbacks from being scheduled. */
   dispose(): void {
     this.cancel();
     this._timer = void 0;
   }
+  /**
+   * Restarts the timer. Calls made before it fires share a promise and only the last callback runs.
+   * @param fn Work to run after the quiet interval. The promise follows its outcome.
+   * @throws If the callback is missing.
+   */
   enque(fn: TFunc): Promise<void> {
     if (!fn) {
       throw new Error("Debounce enque: Invalid function argument");
@@ -50,47 +57,20 @@ export class Debounce implements IDisposable {
     }
 
     if (!this._timer) {
-      const callback = () => {
-        const resolve = this._resolve,
-          reject = this._reject;
-
+      const callback = async () => {
+        const resolve = this._resolve, reject = this._reject, fn = this._fn;
         this._promise = null;
         this._reject = null;
         this._resolve = null;
-
-        const fn = this._fn;
         this._timer = null;
         this._fn = null;
 
-        if (!!fn) {
-          try {
-            const res = fn();
-            if (!!res && check.isThenable(res)) {
-              res.then(
-                (v) => {
-                  if (!!resolve) {
-                    resolve(v);
-                  }
-                }
-                , (err) => {
-                  if (!!reject) {
-                    reject(err);
-                  }
-
-                  error.handleError(win, err, win);
-                });
-            } else {
-              if (!!resolve) {
-                resolve(res);
-              }
-            }
-          } catch (err) {
-            if (!!reject) {
-              reject(err);
-            }
-
-            error.handleError(win, err, win);
-          }
+        try {
+          const result = fn?.();
+          resolve?.(check.isThenable(result) ? await result : result);
+        } catch (err) {
+          reject?.(err);
+          error.handleError(win, err, win);
         }
       };
 
@@ -99,6 +79,7 @@ export class Debounce implements IDisposable {
 
     return promise;
   }
+  /** Clears the timer and resolves the pending batch without running its callback. */
   cancel(): void {
     const resolve = this._resolve, timer = this._timer;
 
@@ -115,9 +96,11 @@ export class Debounce implements IDisposable {
       resolve(_undefined);
     }
   }
+  /** Quiet interval in milliseconds before the last callback runs. */
   get interval(): number {
     return this._interval;
   }
+  /** Whether this instance has finished cleanup. */
   getIsDisposed(): boolean {
     return this._timer === void 0;
   }

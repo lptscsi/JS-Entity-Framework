@@ -11,8 +11,13 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core.Security
 {
+    /// <summary>Collects authorization attributes and derives operation permissions.</summary>
     public static class SecurityHelper
     {
+        /// <summary>Resolves the named method on a handler type.</summary>
+        /// <param name="type">CLR type to inspect.</param>
+        /// <param name="name">Name used to identify the declaration.</param>
+        /// <returns>The reflected method.</returns>
         public static MethodInfo GetMethodInfo(this Type type, string name)
         {
             MethodInfo meth = null;
@@ -24,6 +29,9 @@ namespace RIAPP.DataService.Core.Security
             return meth;
         }
 
+        /// <summary>Reads access attributes applied to a method.</summary>
+        /// <param name="method">Method whose access policy is evaluated.</param>
+        /// <returns>The method's authorization descriptor.</returns>
         public static MethodAuthorization GetMethodAuthorization(this MethodInfoData method)
         {
             object[] attr = method.MethodInfo.GetCustomAttributes(false);
@@ -60,6 +68,9 @@ namespace RIAPP.DataService.Core.Security
             return methodAuthorization;
         }
 
+        /// <summary>Collects access rules declared by a manager.</summary>
+        /// <param name="managerType">CLR type of the data manager.</param>
+        /// <returns>The manager's authorization descriptor.</returns>
         public static DataManagerAuthorization GetDataManagerAuthorization(this Type managerType)
         {
             object[] attr = managerType.GetCustomAttributes(false);
@@ -98,6 +109,9 @@ namespace RIAPP.DataService.Core.Security
             return managerAuthorization;
         }
 
+        /// <summary>Reads authorization requirements for a declaring type.</summary>
+        /// <param name="instanceType">Type declaring the authorization attributes.</param>
+        /// <returns>The applicable authorization attributes.</returns>
         public static IEnumerable<IAuthorizeData> GetTypeAuthorization(this Type instanceType)
         {
             IAuthorizeData[] attributes = [.. instanceType.GetCustomAttributes(false).Where(a => a is IAuthorizeData).Cast<IAuthorizeData>()];
@@ -112,6 +126,9 @@ namespace RIAPP.DataService.Core.Security
             return attributes;
         }
 
+        /// <summary>Collects authorization requirements from participating data managers.</summary>
+        /// <param name="methods">Methods whose authorization requirements apply.</param>
+        /// <returns>Manager requirements, empty when no methods belong to a manager.</returns>
         private static IEnumerable<DataManagerAuthorization> _GetDataManagersAuthorization(IEnumerable<MethodInfoData> methods)
         {
             MethodInfoData[] selectedMethods = [.. methods.Where(m => m.IsInDataManager)];
@@ -152,6 +169,9 @@ namespace RIAPP.DataService.Core.Security
             return [.. authorizationDict.Values];
         }
 
+        /// <summary>Collects authorization requirements for the selected operations.</summary>
+        /// <param name="methods">Methods whose authorization requirements apply.</param>
+        /// <returns>Method-level authorization descriptors.</returns>
         private static IEnumerable<MethodAuthorization> _GetMethodsAuthorization(IEnumerable<MethodInfoData> methods)
         {
             MethodInfoData[] selectedMethods = [.. methods.Where(m => !m.IsInDataManager)];
@@ -174,6 +194,10 @@ namespace RIAPP.DataService.Core.Security
             return [.. methodAuthorizationDict.Values];
         }
 
+        /// <summary>Combines service and operation requirements.</summary>
+        /// <param name="serviceAuthorization">Requirements inherited from the domain service.</param>
+        /// <param name="methods">Methods whose authorization requirements apply.</param>
+        /// <returns>The authorization tree for the selected methods.</returns>
         public static AuthorizationTree GetAuthorizationTree(this IEnumerable<IAuthorizeData> serviceAuthorization, IEnumerable<MethodInfoData> methods)
         {
             return new AuthorizationTree
@@ -184,6 +208,11 @@ namespace RIAPP.DataService.Core.Security
             };
         }
 
+        /// <summary>Resolves the operation that protects a submitted row change.</summary>
+        /// <param name="rowInfo">Submitted row and its operation state.</param>
+        /// <param name="metadata">Resolved schema for the operation.</param>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <returns>The handler descriptor for the row's change type.</returns>
         public static MethodInfoData GetCRUDMethodInfo(this RowInfo rowInfo, RunTimeMetadata metadata, string dbSetName)
         {
             MethodInfoData method = null;
@@ -205,12 +234,23 @@ namespace RIAPP.DataService.Core.Security
             return method;
         }
 
+        /// <summary>Checks whether a registered row operation is available to the caller.</summary>
+        /// <param name="authorizer">Evaluator for the caller's permissions.</param>
+        /// <param name="metadata">Resolved schema for the operation.</param>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <param name="methodType">Kind of operation to locate.</param>
+        /// <returns>True when access is granted.</returns>
         public static async Task<bool> CanAccessOperation(this IAuthorizer authorizer, RunTimeMetadata metadata, string dbSetName, MethodType methodType)
         {
             MethodInfoData method = metadata.GetOperationMethodInfo(dbSetName, methodType);
             return method != null && await authorizer.CanAccessMethod(method);
         }
 
+        /// <summary>Evaluates per-operation permissions for a set.</summary>
+        /// <param name="authorizer">Evaluator for the caller's permissions.</param>
+        /// <param name="metadata">Resolved schema for the operation.</param>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <returns>The caller's row permissions.</returns>
         public static async Task<DbSetPermit> GetDbSetPermissions(this IAuthorizer authorizer, RunTimeMetadata metadata, string dbSetName)
         {
             return new DbSetPermit()

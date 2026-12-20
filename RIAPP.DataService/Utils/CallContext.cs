@@ -3,6 +3,8 @@ using System.Threading;
 
 namespace RIAPP.DataService.Utils
 {
+    /// <summary>Maintains nested context scopes across asynchronous continuations.</summary>
+    /// <typeparam name="T">Requested model type.</typeparam>
     public class CallContext<T> : IDisposable
         where T : class
     {
@@ -18,6 +20,7 @@ namespace RIAPP.DataService.Utils
         private readonly T _contextData;
         private bool _isDisposed;
 
+        /// <summary>Provides the innermost active value or null outside a scope.</summary>
         public static T CurrentContext
         {
             get
@@ -27,6 +30,8 @@ namespace RIAPP.DataService.Utils
             }
         }
 
+        /// <summary>Pushes a value onto the current asynchronous execution context.</summary>
+        /// <param name="contextData">Value to make current in this execution context.</param>
         public CallContext(T contextData)
         {
             _isDisposed = true;
@@ -37,12 +42,14 @@ namespace RIAPP.DataService.Utils
             _currentScope = this;
         }
 
+        /// <summary>Runs the non-deterministic cleanup path for an abandoned scope.</summary>
         ~CallContext()
         {
             Dispose(false);
         }
 
 
+        /// <summary>Restores the enclosing scope and releases disposable context data.</summary>
         public void Dispose()
         {
             Dispose(true);
@@ -52,6 +59,7 @@ namespace RIAPP.DataService.Utils
 
         #region private methods and properties
 
+        /// <summary>Rejects access after the ambient scope has been released.</summary>
         private void CheckDisposed()
         {
             if (_isDisposed)
@@ -60,6 +68,8 @@ namespace RIAPP.DataService.Utils
             }
         }
 
+        /// <summary>Skips disposed ancestors when unwinding a live scope.</summary>
+        /// <param name="disposing">True when releasing managed resources explicitly.</param>
         private void Dispose(bool disposing)
         {
             if (_isDisposed)

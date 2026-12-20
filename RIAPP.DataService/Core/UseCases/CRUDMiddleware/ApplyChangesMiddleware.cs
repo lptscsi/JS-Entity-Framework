@@ -9,11 +9,24 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core.UseCases.CRUDMiddleware
 {
-    public class ApplyChangesMiddleware<TService>(RequestDelegate<CRUDContext<TService>> next, CRUDMiddlewareOptions<TService> options)
+    /// <summary>Dispatches prepared inserts, updates and deletions to their handlers.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    public class ApplyChangesMiddleware<TService>
          where TService : BaseDomainService
     {
-        private readonly RequestDelegate<CRUDContext<TService>> _next = next;
+        private readonly RequestDelegate<CRUDContext<TService>> _next;
 
+        // The pipeline builder passes options to all middleware constructors.
+        /// <summary>Connects row processing to the next change-set stage.</summary>
+        /// <param name="next">Next stage in the request pipeline.</param>
+        /// <param name="options">Options supplied when the middleware is constructed.</param>
+        public ApplyChangesMiddleware(RequestDelegate<CRUDContext<TService>> next, CRUDMiddlewareOptions<TService> options)
+        {
+            _next = next;
+        }
+
+        /// <summary>Rejects rows without usable entity or operation metadata.</summary>
+        /// <param name="rowInfo">Submitted row and its operation state.</param>
         private void CheckRowInfo(RowInfo rowInfo)
         {
             DbSetInfo dbSetInfo = rowInfo.GetDbSetInfo();
@@ -31,6 +44,13 @@ namespace RIAPP.DataService.Core.UseCases.CRUDMiddleware
             }
         }
 
+        /// <summary>Applies a new row with relationships resolved from the change graph.</summary>
+        /// <param name="ctx">Context shared by the current middleware chain.</param>
+        /// <param name="metadata">Resolved schema for the operation.</param>
+        /// <param name="changeSet">Batch of related changes submitted by the client.</param>
+        /// <param name="graph">Prepared parent and child dependencies.</param>
+        /// <param name="rowInfo">Submitted row and its operation state.</param>
+        /// <returns>A task that completes when the insertion has been applied.</returns>
         private async Task Insert(CRUDContext<TService> ctx, RunTimeMetadata metadata, ChangeSetRequest changeSet, IChangeSetGraph graph, RowInfo rowInfo)
         {
             TService service = ctx.Service;
@@ -45,6 +65,12 @@ namespace RIAPP.DataService.Core.UseCases.CRUDMiddleware
             }
         }
 
+        /// <summary>Applies an update within the row's request scope.</summary>
+        /// <param name="ctx">Context shared by the current middleware chain.</param>
+        /// <param name="metadata">Resolved schema for the operation.</param>
+        /// <param name="changeSet">Batch of related changes submitted by the client.</param>
+        /// <param name="rowInfo">Submitted row and its operation state.</param>
+        /// <returns>A task that completes when the update handler has returned.</returns>
         private async Task Update(CRUDContext<TService> ctx, RunTimeMetadata metadata, ChangeSetRequest changeSet, RowInfo rowInfo)
         {
             TService service = ctx.Service;
@@ -59,6 +85,12 @@ namespace RIAPP.DataService.Core.UseCases.CRUDMiddleware
             }
         }
 
+        /// <summary>Applies a deletion within the row's request scope.</summary>
+        /// <param name="ctx">Context shared by the current middleware chain.</param>
+        /// <param name="metadata">Resolved schema for the operation.</param>
+        /// <param name="changeSet">Batch of related changes submitted by the client.</param>
+        /// <param name="rowInfo">Submitted row and its operation state.</param>
+        /// <returns>A task that completes when the deletion handler has returned.</returns>
         private async Task Delete(CRUDContext<TService> ctx, RunTimeMetadata metadata, ChangeSetRequest changeSet, RowInfo rowInfo)
         {
             TService service = ctx.Service;
@@ -73,6 +105,9 @@ namespace RIAPP.DataService.Core.UseCases.CRUDMiddleware
             }
         }
 
+        /// <summary>Processes changes in graph order before continuing the pipeline.</summary>
+        /// <param name="ctx">Context shared by the current middleware chain.</param>
+        /// <returns>A task that completes when this stage and any subsequent stages it calls have finished.</returns>
         public async Task Invoke(CRUDContext<TService> ctx)
         {
             IServiceOperationsHelper<TService> serviceHelper = ctx.ServiceContainer.GetServiceHelper();

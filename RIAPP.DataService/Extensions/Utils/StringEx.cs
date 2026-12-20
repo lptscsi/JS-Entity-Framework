@@ -2,10 +2,14 @@
 
 namespace RIAPP.DataService.Utils.Extensions
 {
+    /// <summary>Provides name casing and binary decoding for wire values.</summary>
     public static class StringEx
     {
         private const string INPUT_ERROR = "Invalid serialized input byte array";
 
+        /// <summary>Uppercases the initial character of multi-character text.</summary>
+        /// <param name="str">Text to process.</param>
+        /// <returns>The transformed text or the unchanged short input.</returns>
         public static string ToPascalCase(this string str)
         {
             if (string.IsNullOrEmpty(str))
@@ -13,6 +17,9 @@ namespace RIAPP.DataService.Utils.Extensions
             return str.Length > 1 ? Char.ToUpperInvariant(str[0]) + str.Substring(1) : str;
         }
 
+        /// <summary>Lowercases the initial character of multi-character text.</summary>
+        /// <param name="str">Text to process.</param>
+        /// <returns>The transformed text or the unchanged short input.</returns>
         public static string ToCamelCase(this string str)
         {
             if (string.IsNullOrEmpty(str))
@@ -20,6 +27,9 @@ namespace RIAPP.DataService.Utils.Extensions
             return str.Length > 1 ? Char.ToLowerInvariant(str[0]) + str.Substring(1) : str;
         }
 
+        /// <summary>Validates the byte-list syntax and determines the buffer size.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <returns>The number of bytes to allocate.</returns>
         private static int GetBytesCount(string value)
         {
             int i = 0;
@@ -134,6 +144,9 @@ namespace RIAPP.DataService.Utils.Extensions
             return byteCnt;
         }
 
+        /// <summary>Decodes a bracketed list of decimal bytes.</summary>
+        /// <param name="value">Value to convert or assign.</param>
+        /// <returns>The decoded byte array.</returns>
         public static byte[] ConvertToBinary(this string value)
         {
             if (string.IsNullOrEmpty(value))

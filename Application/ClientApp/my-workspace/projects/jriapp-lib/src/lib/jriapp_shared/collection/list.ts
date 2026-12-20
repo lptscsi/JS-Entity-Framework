@@ -13,11 +13,15 @@ import { CollUtils } from "./utils";
 const utils = Utils, { Indexer } = utils.core, { format } = utils.str, { isArray } = utils.check,
   { walkField, initVals } = CollUtils, sys = utils.sys;
 
+/** Record managed by a list aspect. */
 export interface IListItem extends ICollectionItem {
+  /** Access to this record's fields and editing state. */
   readonly _aspect: ListItemAspect;
 }
 
+/** ListItemAspect reads and updates properties of a list record. */
 export class ListItemAspect extends ItemAspect {
+  /** Writes a list property through the aspect. */
   _setProp(name: string, val: any): void {
     if (this.isCancelling) {
       return;
@@ -50,24 +54,29 @@ export class ListItemAspect extends ItemAspect {
       }
     }
   }
+  /** Reads the current value of a list property. */
   _getProp(name: string): any {
     return this._getValue(name, 'Current');
   }
+  /** Returns a diagnostic label for this object. */
   override toString(): string {
     if (!this.item) {
       return "ListItemAspect";
     }
     return this.item.toString() + "Aspect";
   }
+  /** List that owns this record. */
   get list(): BaseList {
     return <BaseList>this.coll;
   }
 }
 
+/** ListItem represents a single record in a list. */
 export class ListItem extends CollectionItem<ListItemAspect> {
 
 }
 
+/** BaseList builds a collection of editable records from client values. */
 export abstract class BaseList<TItem extends IListItem = IListItem> extends BaseCollection<TItem> {
   private _fieldMap: IIndexer<IFieldInfo>;
   private _fieldInfos: IFieldInfo[];
@@ -131,13 +140,16 @@ export abstract class BaseList<TItem extends IListItem = IListItem> extends Base
     return this.createItem(null);
   }
   // override
+  /** Returns field metadata indexed by name. */
   getFieldMap(): IIndexer<IFieldInfo> {
     return this._fieldMap;
   }
   // override
+  /** Lists metadata for the collection's fields. */
   getFieldInfos(): IFieldInfo[] {
     return this._fieldInfos;
   }
+  /** Populates the list from supplied records. */
   fillItems(objArray: object[], clearAll?: boolean) {
     const self = this, newItems: TItem[] = [], items: TItem[] = [];
     if (!objArray) {
@@ -182,21 +194,25 @@ export abstract class BaseList<TItem extends IListItem = IListItem> extends Base
       this.moveFirst();
     }
   }
+  /** Returns items whose aspects mark them as new. */
   getNewItems(): TItem[] {
     return this.items.filter(function (item) {
       return item._aspect.isNew;
     });
   }
+  /** Resets change status on the list's items. */
   resetStatus(): void {
     for (const item of this.items) {
       item._aspect._resetStatus();
     }
   }
+  /** Returns the list contents as an array. */
   toArray(): object[] {
     return this.items.map((item) => {
       return item._aspect.vals;
     });
   }
+  /** Returns a diagnostic label for this object. */
   override toString(): string {
     return "BaseList";
   }

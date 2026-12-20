@@ -17,6 +17,7 @@ function fn_toArray(index: IIndexer<IValidationInfo>): IValidationInfo[] {
 }
 
 
+/** Validations checks field constraints and consolidates validation messages. */
 export class Validations {
     private static _dtRangeToDate(str: string) {
         const dtParts = str.split("-"), dt = new Date(parseInt(dtParts[0], 10), parseInt(dtParts[1], 10) - 1, parseInt(dtParts[2], 10));
@@ -50,6 +51,7 @@ export class Validations {
         }
         return errors;
     }
+    /** Checks a value against the field's declared constraints. */
     static checkField(fieldInfo: IFieldInfo, value: any, isNew: boolean): string[] {
         const res: string[] = [];
 
@@ -134,6 +136,7 @@ export class Validations {
 
         return res;
     }
+    /** Consolidates repeated validation results for the same field. */
     static distinct(vals: IValidationInfo[]): IValidationInfo[] {
         if (!vals) {
             return [];

@@ -6,10 +6,15 @@ using System.Text;
 
 namespace RIAPP.DataService.Core.CodeGen
 {
+    /// <summary>Loads embedded templates used by the source generators.</summary>
+    /// <param name="ID">Embedded template identifier.</param>
     public class CodeGenTemplate(string ID) : TemplateParser(ID, () => GetTemplate(ID))
     {
         private const string NAMESPACE = "RIAPP.DataService.Resources";
 
+        /// <summary>Reads a named resource from the generator assembly.</summary>
+        /// <param name="ID">Embedded template identifier.</param>
+        /// <returns>The template source.</returns>
         private static string GetTemplate(string ID)
         {
             System.Reflection.Assembly a = typeof(CodeGenTemplate).Assembly;
@@ -26,6 +31,10 @@ namespace RIAPP.DataService.Core.CodeGen
             }
         }
 
+        /// <summary>Resolves a template with its substitution values.</summary>
+        /// <param name="name">Template resource name.</param>
+        /// <param name="dic">Values for template substitutions.</param>
+        /// <returns>A parser configured for the requested template.</returns>
         protected override TemplateParser GetTemplate(string name, IDictionary<string, Func<Context, string>> dic)
         {
             return new CodeGenTemplate(name);

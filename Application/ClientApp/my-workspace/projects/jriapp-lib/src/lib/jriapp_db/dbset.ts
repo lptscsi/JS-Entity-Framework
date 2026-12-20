@@ -1,12 +1,11 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import {
-    BaseObjectExt,
+    BaseObject,
     Debounce, LocaleERRS as ERRS, IBaseObject,
     IIndexer,
-    IObjectFactory,
-    IPromise,
     IValidationInfo, TEventHandler, TPriority, Utils
 } from "../jriapp_shared";
+import { runAll } from "../jriapp_shared/utils/run-all";
 import { BaseCollection } from "../jriapp_shared/collection/base";
 import { COLL_CHANGE_OPER, COLL_CHANGE_REASON, ITEM_STATUS, SORT_ORDER } from "../jriapp_shared/collection/const";
 import { IFieldInfo, IInternalCollMethods } from "../jriapp_shared/collection/int";
@@ -14,6 +13,7 @@ import { CollUtils, ValueUtils, WalkFieldCB } from "../jriapp_shared/collection/
 import { REFRESH_MODE } from "./const";
 import { DataQuery, TDataQuery } from "./dataquery";
 import { DbContext } from "./dbcontext";
+import { dynamicGroupGetter, validateDynamicGroup } from "./complexprop";
 import { EntityAspect } from "./entity_aspect";
 import { IAssociationInfo, ICalcFieldImpl, IColumn, IDbSetConstuctorOptions, IDbSetLoadedArgs, IEntityItem, INavFieldImpl, IQueryResponse, IQueryResult, IRowData, IRowInfo, ITrackAssoc } from "./int";
 
@@ -40,47 +40,74 @@ function doFieldDependences(dbSet: DbSet, info: IFieldInfo) {
   }
 }
 
+/** Service result and load settings used to populate a set. */
 export interface IFillFromServiceArgs {
+  /** Page count sent with the request, even if the server returned fewer pages. */
+  requestedPages?: number;
+  /** Response containing the returned rows. */
   res: IQueryResponse;
+  /** Operation that caused the collection to change. */
   reason: COLL_CHANGE_REASON;
+  /** Query associated with the load. */
   query: TDataQuery;
+  /** Callback for completing related work after the rows have been applied. */
   onFillEnd: () => void;
 }
 
+/** Settings for restoring a previously loaded page. */
 export interface IFillFromCacheArgs {
+  /** Operation that caused the collection to change. */
   reason: COLL_CHANGE_REASON;
+  /** Query associated with the load. */
   query: TDataQuery;
 }
 
+/** Framework operations for loading records and tracking pending changes. */
 export interface IInternalDbSetMethods<TItem extends IEntityItem = IEntityItem> extends IInternalCollMethods<TItem> {
+  /** Evaluates a calculated field for an entity. */
   getCalcFieldVal(fieldName: string, item: IEntityItem): any;
+  /** Resolves the related record or records for a navigation property. */
   getNavFieldVal(fieldName: string, item: IEntityItem): any;
+  /** Updates a relationship through its navigation property. */
   setNavFieldVal(fieldName: string, item: IEntityItem, value: any): void;
+  /** Prepares paging and query state before reading rows. */
   beforeLoad(query: DataQuery<TItem>, oldQuery: DataQuery<TItem>): void;
+  /** Lists navigation names that point to parent records. */
   getChildToParentNames(childFieldName: string): string[];
+  /** Converts service rows into items and updates the collection. */
   fillFromService(info: IFillFromServiceArgs): IQueryResult<TItem>;
+  /** Restores items from the selected cached page. */
   fillFromCache(info: IFillFromCacheArgs): IQueryResult<TItem>;
+  /** Applies server keys and values after a successful save. */
   commitChanges(rows: IRowInfo[]): void;
+  /** Attaches server validation errors to the matching item. */
   setItemInvalid(row: IRowInfo): TItem;
+  /** Builds the rows to submit for pending edits. */
   getChanges(): IRowInfo[];
+  /** Describes relationships needed to reconcile keys during a save. */
   getTrackAssocInfo(): ITrackAssoc[];
+  /** Includes an item in the next change set. */
   addToChanged(item: TItem): void;
+  /** Removes the keyed item from change tracking. */
   removeFromChanged(key: string): void;
+  /** Updates tracking after a record changes status. */
   onItemStatusChanged(item: TItem, oldStatus: ITEM_STATUS): void;
+  /** Sets the query used for subsequent page changes. */
   setQuery(query: DataQuery<TItem>): void;
 }
 
-const enum DBSET_EVENTS {
+export const enum DBSET_EVENTS {
+  refreshed = "dbset_refreshed",
   loaded = "dbset_loaded"
 }
-interface IEntityFactory extends IObjectFactory<IEntityItem> {
-  create(aspect: any): any;
-}
 
+/** Constructor contract for a typed set. */
 export interface IDbSetConstructor<TItem extends IEntityItem = IEntityItem> {
+  /** Creates a set from the service metadata and context. */
   new(options: IDbSetConstuctorOptions): DbSet<TItem>;
 }
 
+/** DbSet manages records of one service type and tracks their unsaved changes. */
 export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollection<TItem> {
   private _dbContext: DbContext | null;
   private _isSubmitOnDelete: boolean;
@@ -90,6 +117,7 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
   private _trackAssocMap: { [childFieldName: string]: string[]; };
   private _childAssocMap: { [fieldName: string]: IAssociationInfo; };
   private _parentAssocMap: { [fieldName: string]: IAssociationInfo; };
+  private readonly _pendingDeletes = new WeakMap<TItem, symbol>();
   private _changeCount: number;
   private _changeCache: { [key: string]: TItem; };
   protected _navfldMap: { [fieldName: string]: INavFieldImpl<TItem>; };
@@ -139,6 +167,9 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     this._changeCache = Indexer();
     this._ignorePageChanged = false;
     for (const f of fieldInfos) {
+      if (!this._itemFactory && f.fieldType === "Object") {
+        validateDynamicGroup(f);
+      }
       self._fieldMap[f.fieldName] = f;
       walkField(f, (fld, fullName) => {
         fld.dependents = [];
@@ -217,27 +248,41 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
       this._itemFactory = this._buildEntityType(opts);
     }
   }
+  /** Releases the set's records, query and pending paging work. */
   override dispose(): void {
-    if (this.getIsDisposed()) {
+    if (this.getIsStateDirty()) {
       return;
     }
     this.setDisposing();
-    this._pageDebounce?.dispose();
+    const debounce = this._pageDebounce;
     this._pageDebounce = null;
-    this.clear();
+    runAll(
+      () => debounce?.dispose(),
+      () => this._destroyQuery(),
+      () => super.dispose(),
+      () => {
+        this._changeCache = Indexer();
+        this._changeCount = 0;
+      }
+    );
+  }
+
+  protected override releaseResources(): void {
     const dbContext = this.dbContext;
     this._dbContext = null;
     dbContext?.objEvents.offNS(this.dbSetName);
     this._navfldMap = Indexer();
     this._calcfldMap = Indexer();
-    super.dispose();
+    super.releaseResources();
   }
+  /** Creates a collection item from its aspect. */
   override itemFactory(aspect: EntityAspect): TItem {
     if (!this._itemFactory) {
       throw new Error('ItemFactory is not implemented');
     }
     return this._itemFactory(aspect);
   }
+  /** Offers the failure to registered error handlers. */
   public override handleError(error: any, source: any): boolean {
     return (!this._dbContext) ? super.handleError(error, source) : this._dbContext.handleError(error, source);
   }
@@ -257,84 +302,63 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     }
   }
   protected _doNavigationField(opts: IDbSetConstuctorOptions, fieldInfo: IFieldInfo): INavFieldImpl<TItem> {
-    const self = this, result: INavFieldImpl<TItem> = {
-      getFunc: (_item) => {
-        throw new Error(`Navigation get function for the field: ${fieldInfo.fieldName} is not implemented`);
-      },
-      setFunc: (_v: any, _item: TItem) => {
-        throw new Error(`Navigation set function for the field: ${fieldInfo.fieldName} is not implemented`);
-      }
+    const name = fieldInfo.fieldName;
+    const { association, isChild } = this._resolveNavigation(opts, name);
+    const lookup = () => this.dbContext.getAssociation(association.name);
+    const readOnly = () => {
+      throw new Error(`Navigation set function for the field: ${name} is not implemented`);
     };
-    let isChild = true, assocs = opts.childAssoc.filter((a) => {
-      return a.childToParentName === fieldInfo.fieldName;
-    });
-
-    if (assocs.length === 0) {
-      assocs = opts.parentAssoc.filter((a) => {
-        return a.parentToChildrenName === fieldInfo.fieldName;
-      });
-      isChild = false;
+    if (!isChild) {
+      this._parentAssocMap[name] = association;
+      fieldInfo.isReadOnly = true;
+      return { getFunc: item => lookup().getChildItems(item), setFunc: readOnly };
     }
 
-    if (assocs.length !== 1) {
+    this._childAssocMap[name] = association;
+    fieldInfo.isReadOnly = association.fieldRels.some(({ childField }) => {
+      const field = this.getFieldInfo(childField);
+      return field.isReadOnly && !field.allowClientDefault;
+    });
+    if (!fieldInfo.isReadOnly) {
+      this._trackAssoc[association.name] = association;
+    }
+    return {
+      getFunc: item => lookup().getParentItem(item),
+      setFunc: fieldInfo.isReadOnly ? readOnly : (parent, item) => this._assignParent(association, item, parent)
+    };
+  }
+
+  private _resolveNavigation(opts: IDbSetConstuctorOptions, name: string) {
+    const children = opts.childAssoc.filter(a => a.childToParentName === name);
+    const isChild = children.length > 0;
+    const matches = isChild ? children : opts.parentAssoc.filter(a => a.parentToChildrenName === name);
+    if (matches.length !== 1) {
       throw new Error(format(ERRS.ERR_PARAM_INVALID_TYPE!, "assocs", "Array"));
     }
-    const assocName = assocs[0].name;
-    fieldInfo.isReadOnly = true;
-    if (isChild) {
-      fieldInfo.isReadOnly = false;
-      self._childAssocMap[assocs[0].childToParentName] = assocs[0];
-      for (const frel of assocs[0].fieldRels) {
-        const childFld = self.getFieldInfo(frel.childField);
-        if (!fieldInfo.isReadOnly && (childFld.isReadOnly && !childFld.allowClientDefault)) {
-          fieldInfo.isReadOnly = true;
-        }
-      }
-      // this property should return parent
-      result.getFunc = (item: TItem) => {
-        const assoc = self.dbContext.getAssociation(assocName);
-        return assoc.getParentItem(item);
-      };
+    return { association: matches[0], isChild };
+  }
 
-      if (!fieldInfo.isReadOnly) {
-        // should track this association for new items parent - child relationship changes
-        self._trackAssoc[assocName] = assocs[0];
-        result.setFunc = (v: any, item: TItem) => {
-          const assoc = self.dbContext.getAssociation(assocName);
-          if (!!v) {
-            if (((<IEntityItem>v)._aspect.dbSetName !== assoc.parentDS.dbSetName)) {
-              throw new Error(format(ERRS.ERR_PARAM_INVALID_TYPE!, "value", assoc.parentDS.dbSetName));
-            }
-
-            if ((<IEntityItem>v)._aspect.isNew) {
-              item._aspect._setFieldVal(fieldInfo.fieldName, (<IEntityItem>v)._key);
-            } else {
-              const len = assoc.childFldInfos.length;
-              for (let i = 0; i < len; i += 1) {
-                (<any>item)[assoc.childFldInfos[i].fieldName] = v[assoc.parentFldInfos[i].fieldName];
-              }
-            }
-          } else {
-            const oldKey = item._aspect._getFieldVal(fieldInfo.fieldName);
-            if (!!oldKey) {
-              item._aspect._setFieldVal(fieldInfo.fieldName, null);
-            }
-            const len = assoc.childFldInfos.length;
-            for (let i = 0; i < len; i += 1) {
-              (<any>item)[assoc.childFldInfos[i].fieldName] = null;
-            }
-          }
-        };
-      }
-      // if (isChild)
-    } else {
-      self._parentAssocMap[assocs[0].parentToChildrenName] = assocs[0];
-      // returns items children
-      result.getFunc = (item: TItem) => {
-        return self.dbContext.getAssociation(assocName).getChildItems(item);
-      };
+  private _assignParent(info: IAssociationInfo, item: TItem, parent: IEntityItem | null): void {
+    const assoc = this.dbContext.getAssociation(info.name);
+    if (parent && parent._aspect?.dbSetName !== assoc.parentDS.dbSetName) {
+      throw new Error(format(ERRS.ERR_PARAM_INVALID_TYPE!, "value", assoc.parentDS.dbSetName));
     }
-    return result;
+    const name = info.childToParentName;
+    if (parent?._aspect.isNew) {
+      item._aspect._setFieldVal(name, parent._key);
+      return;
+    }
+
+    // Generated setters can reject a change silently or throw during validation.
+    for (const [index, field] of assoc.childFldInfos.entries()) {
+      const value: unknown = parent ? Reflect.get(parent, assoc.parentFldInfos[index].fieldName) : null;
+      if (!Reflect.set(item, field.fieldName, value) || Reflect.get(item, field.fieldName) !== value) {
+        return;
+      }
+    }
+    if (item._aspect._getFieldVal(name)) {
+      item._aspect._setFieldVal(name, null);
+    }
   }
   protected _doCalculatedField(fieldInfo: IFieldInfo): ICalcFieldImpl<TItem> {
     const self = this, result: ICalcFieldImpl<TItem> = {
@@ -364,6 +388,9 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
       }
     });
 
+    if (!path) {
+      this.objEvents.raise(DBSET_EVENTS.refreshed, { item });
+    }
     item._aspect._updateDependents(dependents);
   }
   protected _applyFieldVals(vals: any, path: string, values: any[], columns: IColumn[]) {
@@ -417,23 +444,28 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     this.rejectChanges();
 
     const query = this.query;
-    if (!!query && query.loadPageCount > 1 && this._isPageFilled) {
+    if (query && !query.getIsStateDirty() && query.loadPageCount > 1 && this._isPageFilled) {
       query._getInternal().updateCache(this.pageIndex, this.items);
     }
     return res;
   }
   protected override _onPageChanged(): void {
-    const self = this;
     this._isPageFilled = false;
     this.cancelEdit();
     super._onPageChanged();
-    if (this._ignorePageChanged) {
+    const query = this._query;
+    if (this._ignorePageChanged || !query || query.getIsStateDirty()) {
       return;
     }
-    self.query.pageIndex = self.pageIndex;
-    self._pageDebounce?.enque(() => {
-      self.dbContext._getInternal().load(self.query as unknown as DataQuery<IEntityItem>, 'PageChange');
-    });
+    const page = this.pageIndex;
+    query.pageIndex = page;
+    void utils.async.observeReported(this._pageDebounce?.enque(() => {
+      if (this.getIsStateDirty() || query !== this._query || query.getIsStateDirty() || page !== query.pageIndex) {
+        return Promise.resolve();
+      }
+      const load = this.dbContext._getInternal().load(query as unknown as DataQuery<IEntityItem>, "PageChange");
+      return utils.async.observeReported(load);
+    }));
   }
   protected override _onPageSizeChanged(): void {
     super._onPageSizeChanged();
@@ -481,116 +513,94 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     const val: INavFieldImpl<TItem> = getValue(this._navfldMap, fieldName);
     val.setFunc.call(item, value, item);
   }
-  protected _buildEntityType(options: IDbSetConstuctorOptions): (aspect: any) => TItem {
-    const self = this, propDesc: PropertyDescriptorMap = {};
-    const dbSetName = options.dbSetInfo.dbSetName, fldInfos = options.dbSetInfo.fieldInfos,
-      typename = `${dbSetName}Entity`;
-    type TThis = IEntityItem & { __aspect: EntityAspect, setDisposing(): void; _super(): void };
+  protected _buildEntityType(options: IDbSetConstuctorOptions): (aspect: EntityAspect) => TItem {
+    const { dbSetName, fieldInfos } = options.dbSetInfo;
+    const descriptors: PropertyDescriptorMap = Object.create(null);
 
-    const calcFldBuilder = function (f: IFieldInfo) {
-      const name = f.fieldName;
+    class DynamicEntity extends BaseObject implements IEntityItem {
+      /** Shared diagnostic name for all records of this set. */
+      declare readonly _typename: string;
 
-      let getFunc = function (this: TThis) {
-        return this._aspect._getCalcFieldVal(name);
-      };
-      let setFunc: { (v: any): any; } | undefined = void 0;
-
-      propDesc[name] = {
-        get: getFunc,
-        set: setFunc
-      };
-    };
-
-    const navFldBuilder = function (f: IFieldInfo) {
-      const name = f.fieldName, fInfo = self.getFieldInfo(name);
-      let getFunc = function (this: TThis) {
-        return this._aspect._getNavFieldVal(name);
-      };
-      let setFunc:  { (v: any): any; } | undefined  = void 0;
-
-      if (!fInfo.isReadOnly) {
-        setFunc = function (this: TThis, v) {
-          this._aspect._setNavFieldVal(name, v);
-        }
+      constructor(private readonly __aspect: EntityAspect) {
+        super();
+        Object.seal(this);
       }
 
-      propDesc[name] = {
-        get: getFunc,
-        set: setFunc
-      };
-    };
-
-    const simpleFldBuilder = function (f: IFieldInfo) {
-      const name = f.fieldName, fInfo = self.getFieldInfo(name);
-
-      let getFunc = function (this: TThis) {
-        return this._aspect._getFieldVal(name);
-      };
-      let setFunc: { (v: any): any; } | undefined = void 0;
-
-      if (!fInfo.isReadOnly) {
-        setFunc = function (this: TThis, v) {
-          this._aspect._setFieldVal(name, v);
-        }
-      }
-
-      propDesc[name] = {
-        get: getFunc,
-        set: setFunc
-      };
-    };
-
-    //create field accessor descriptor for each field
-    fldInfos.forEach(function (f) {
-      if (f.fieldType === 'Calculated') {
-        calcFldBuilder(f);
-      }
-      else if (f.fieldType === 'Navigation') {
-        navFldBuilder(f);
-      }
-      else {
-        simpleFldBuilder(f);
-      }
-    });
-
-    propDesc['_aspect'] = {
-      get: function (this: TThis) {
+      /** Provides access to this record's data and editing state. */
+      get _aspect(): EntityAspect {
         return this.__aspect;
-      },
-      enumerable: false
-    };
-    propDesc['_key'] = {
-      get: function (this: TThis) {
-        return this.__aspect.key;
-      },
-      enumerable: false
-    };
-
-    const Factory: IEntityFactory = BaseObjectExt.extend<IEntityItem>(
-      {
-        _init(this: TThis, aspect: EntityAspect ): void {
-          this._super();
-          this.__aspect = aspect;
-        },
-        dispose(this: TThis): void {
-          if (this.getIsDisposed()) {
-            return;
-          }
-          this.setDisposing();
-          const aspect = this.__aspect;
-          if (!aspect.getIsStateDirty()) {
-            aspect.dispose();
-          }
-          this._super();
-        }
-      },
-      propDesc,
-      (obj: any) => {
-        obj._typename = typename;
       }
-    );
 
-    return (aspect) => Factory.create(aspect);
+      /** Follows key changes when the server assigns a permanent identifier. */
+      get _key(): string {
+        return this.__aspect.key;
+      }
+
+      /** Returns the entity type name derived from the DbSet metadata. */
+      override toString(): string {
+        return this._typename;
+      }
+
+      /** Releases the aspect and listeners even if aspect cleanup fails. */
+      override dispose(): void {
+        if (this.getIsStateDirty()) {
+          return;
+        }
+        this.setDisposing();
+        try {
+          if (!this.__aspect.getIsStateDirty()) {
+            this.__aspect.dispose();
+          }
+        } finally {
+          super.dispose();
+        }
+      }
+    }
+
+    for (const field of fieldInfos) {
+      descriptors[field.fieldName] = this._fieldDescriptor(field);
+    }
+
+    // Lock the class accessors without changing their getters or enumerability.
+    descriptors["_aspect"] = { configurable: false };
+    descriptors["_key"] = { configurable: false };
+    descriptors["_typename"] = {
+      value: `${dbSetName}Entity`, enumerable: true, writable: true, configurable: true
+    };
+    Object.defineProperties(DynamicEntity.prototype, descriptors);
+
+    // Metadata supplies the additional fields required by the concrete item type.
+    return aspect => {
+      const item: IEntityItem = new DynamicEntity(aspect);
+      return item as TItem;
+    };
+  }
+
+  private _fieldDescriptor(field: IFieldInfo): PropertyDescriptor {
+    const { fieldName, fieldType } = field;
+    if (fieldType === "Object") {
+      const getGroup = dynamicGroupGetter(field);
+      return {
+        enumerable: true,
+        configurable: false,
+        get(this: IEntityItem) { return getGroup(this._aspect); }
+      };
+    }
+
+    const read = fieldType === "Calculated" ? "_getCalcFieldVal"
+      : fieldType === "Navigation" ? "_getNavFieldVal" : "_getFieldVal";
+    const descriptor: PropertyDescriptor = {
+      enumerable: true,
+      configurable: false,
+      get(this: IEntityItem) { return this._aspect[read](fieldName); }
+    };
+    if (fieldType !== "Calculated" && !this.getFieldInfo(fieldName).isReadOnly) {
+      const write = fieldType === "Navigation" ? "_setNavFieldVal" : "_setFieldVal";
+      descriptor.set = function (this: IEntityItem, value: unknown) {
+        this._aspect[write](fieldName, value);
+      };
+    }
+    return descriptor;
   }
   protected _beforeLoad(query: DataQuery<TItem>, oldQuery: DataQuery<TItem>): void {
     if (!!query.isForAppend) {
@@ -658,9 +668,58 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
       self.moveFirst();
     }
   }
+  private _readRows(rows: IRowData[], columns: IColumn[]): TItem[] {
+    return rows.map(row => {
+      if (!row.k) {
+        throw new Error(ERRS.ERR_KEY_IS_EMPTY);
+      }
+      const item = this.getItemByKey(row.k);
+      if (!item) {
+        return this.createEntityFromData(row, columns);
+      }
+      this._refreshValues("", item, row.v, columns, "RefreshCurrent");
+      return item;
+    });
+  }
+
+  private _attachItems(records: TItem[]): Pick<IQueryResult<TItem>, "items" | "newItems"> {
+    const newItems: TItem[] = [];
+    const items = records.map(item => {
+      const existing = this.getItemByKey(item._key);
+      if (existing) {
+        return existing;
+      }
+      this._appendItem(item);
+      newItems.push(item);
+      item._aspect._setIsAttached(true);
+      return item;
+    });
+    if (newItems.length) {
+      this._onCountChanged();
+    }
+    return { items, newItems };
+  }
+
+  private _fillLocal(append: boolean, read: () => TItem[]): IQueryResult<TItem> {
+    this._destroyQuery();
+    if (!append) {
+      this._clear("None", "Fill");
+    }
+    const fetchedItems = read();
+    const result: IQueryResult<TItem> = {
+      ...this._attachItems(fetchedItems),
+      fetchedItems,
+      reason: "None",
+      outOfBandData: null
+    };
+    this.totalCount = this.count;
+    this._afterFill(result, !append);
+    return result;
+  }
+
   protected _fillFromService(info: IFillFromServiceArgs): IQueryResult<TItem> {
-    const self = this, res = info.res, columns = res.columns, rows = res.rows || [],
-      isPagingEnabled = this.isPagingEnabled, query = info.query;
+    const res = info.res, columns = res.columns, rows = res.rows || [],
+      query = info.query;
     let isClearAll = true;
 
     if (!!query && !query.getIsStateDirty()) {
@@ -673,64 +732,29 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
       }
     }
 
-    const fetchedItems = rows.map((row) => {
-      // row.key already a string value generated on server (no need to convert to string)
-      const key = row.k;
-      if (!key) {
-        throw new Error(ERRS.ERR_KEY_IS_EMPTY);
-      }
-
-      let item = self.getItemByKey(key);
-      if (!item) {
-        item = self.createEntityFromData(row, columns);
-      } else {
-        self._refreshValues("", item, row.v, columns, 'RefreshCurrent');
-      }
-
-      return item;
-    });
-
-    let _fetchedItems = fetchedItems;
+    const fetchedItems = this._readRows(rows, columns);
+    let pageItems = fetchedItems;
 
     if (!!query && !query.getIsStateDirty()) {
       if (query.isIncludeTotalCount && !isNt(res.totalCount)) {
         this.totalCount = res.totalCount;
       }
 
-      if (query.loadPageCount > 1 && isPagingEnabled) {
+      if (query.loadPageCount > 1 && query.isPagingEnabled) {
         const dataCache = query._getInternal().getCache();
         if (query.isIncludeTotalCount && !isNt(res.totalCount)) {
           dataCache.totalCount = res.totalCount;
         }
-        dataCache.fill(res.pageIndex, fetchedItems);
-        _fetchedItems = <TItem[]>dataCache.getPageItems(query.pageIndex);
+        dataCache.fill(res.pageIndex, fetchedItems, info.requestedPages ?? res.pageCount);
+        pageItems = <TItem[]>dataCache.getPageItems(query.pageIndex);
       }
-    }
-
-    const newItems: TItem[] = [], items: TItem[] = [];
-
-    for (const item of _fetchedItems) {
-      const oldItem = self.getItemByKey(item._key);
-      if (!oldItem) {
-        self._appendItem(item);
-        newItems.push(item);
-        items.push(item);
-        item._aspect._setIsAttached(true);
-      } else {
-        items.push(oldItem);
-      }
-    }
-
-    if (newItems.length > 0) {
-      this._onCountChanged();
     }
 
     const result: IQueryResult<TItem> = {
-      newItems: newItems,
-      fetchedItems: fetchedItems,
-      items: items,
+      ...this._attachItems(pageItems),
+      fetchedItems,
       reason: info.reason,
-      outOfBandData: info.res.extraInfo
+      outOfBandData: res.extraInfo
     };
 
     info.onFillEnd();
@@ -749,11 +773,7 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
 
     this._replaceItems(args.reason, 'Fill', arr);
 
-    const items: TItem[] = [];
-
-    for (const item of arr) {
-      items.push(item);
-    }
+    const items = arr.slice();
 
     if (items.length > 0) {
       this._onCountChanged();
@@ -771,26 +791,37 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     return result;
   }
   protected _commitChanges(rows: IRowInfo[]): void {
-    const self = this;
-    for (const rowInfo of rows) {
-      const oldKey = rowInfo.clientKey, newKey = rowInfo.serverKey,
-        item: TItem = self.getItemByKey(oldKey);
+    // Check the entire response before accepting any insert in this set.
+    const assigned = new Set<string>();
+    const pending = rows.map(row => {
+      const item = this.getItemByKey(row.clientKey);
       if (!item) {
-        throw new Error(format(ERRS.ERR_KEY_IS_NOTFOUND!, oldKey));
+        throw new Error(format(ERRS.ERR_KEY_IS_NOTFOUND!, row.clientKey));
       }
-      const itemStatus = item._aspect.status;
-      item._aspect._acceptChanges(rowInfo);
-      if (itemStatus === 'Added') {
-        // on insert
-        item._aspect._updateKeys(rowInfo.serverKey!);
-        self._remapItem(oldKey, newKey!, item);
-        self._onCollectionChanged({
-          changeType: 'Remap',
-          reason: 'None',
-          oper: 'Commit',
+      if (item._aspect.isNew) {
+        this.checkRemap(row.clientKey, row.serverKey, item);
+        if (assigned.has(row.serverKey!)) {
+          throw new Error(ERRS.ERR_ITEM_IS_ATTACHED);
+        }
+        assigned.add(row.serverKey!);
+      }
+      return { item, row };
+    });
+
+    for (const { item, row } of pending) {
+      const added = item._aspect.isNew;
+      item._aspect._acceptChanges(row);
+      if (added) {
+        const key = row.serverKey!;
+        item._aspect._updateKeys(key);
+        this._remapItem(row.clientKey, key, item);
+        this._onCollectionChanged({
+          changeType: "Remap",
+          reason: "None",
+          oper: "Commit",
           items: [item],
-          old_key: oldKey,
-          new_key: newKey!
+          old_key: row.clientKey,
+          new_key: key
         });
       }
     }
@@ -816,47 +847,40 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     return item;
   }
   protected _getChanges(): IRowInfo[] {
-    const changes: IRowInfo[] = [], csh = this._changeCache;
-    forEach(csh, (_key, item) => {
-      changes.push(item._aspect._getRowInfo());
-    });
-    return changes;
+    // Object enumeration keeps numeric keys in the existing submission order.
+    return Object.values(this._changeCache).map(item => item._aspect._getRowInfo());
   }
   protected _getTrackAssocInfo(): ITrackAssoc[] {
-    const self = this, res: ITrackAssoc[] = [], csh = this._changeCache, trackAssoc = self._trackAssoc;
-    forEach(csh, (_key, item) => {
-      forEach(trackAssoc, (assocName, assocInfo) => {
-        const parentKey = item._aspect._getFieldVal(assocInfo.childToParentName),
-          childKey = item._key;
-        if (!!parentKey && !!childKey) {
-          res.push({ assocName: assocName, parentKey: parentKey, childKey: childKey });
+    const result: ITrackAssoc[] = [];
+    const associations = Object.values(this._trackAssoc);
+    for (const item of Object.values(this._changeCache)) {
+      for (const association of associations) {
+        const parentKey = item._aspect._getFieldVal(association.childToParentName);
+        if (parentKey && item._key) {
+          result.push({ assocName: association.name, parentKey, childKey: item._key });
         }
-      });
-    });
-    return res;
+      }
+    }
+    return result;
   }
   protected _addToChanged(item: TItem): void {
-    if (item._aspect.isDetached) {
+    if (item._aspect.isDetached || this._changeCache[item._key]) {
       return;
     }
-    if (!this._changeCache[item._key]) {
-      this._changeCache[item._key] = item;
-      this._changeCount += 1;
-      if (this._changeCount === 1) {
-        this.objEvents.raiseProp("isHasChanges");
-      }
+    this._changeCache[item._key] = item;
+    this._changeCount += 1;
+    if (this._changeCount === 1) {
+      this.objEvents.raiseProp("isHasChanges");
     }
   }
   protected _removeFromChanged(key: string): void {
-    if (!key) {
+    if (!key || !this._changeCache[key]) {
       return;
     }
-    if (!!this._changeCache[key]) {
-      delete this._changeCache[key];
-      this._changeCount -= 1;
-      if (this._changeCount === 0) {
-        this.objEvents.raiseProp("isHasChanges");
-      }
+    delete this._changeCache[key];
+    this._changeCount -= 1;
+    if (!this._changeCount) {
+      this.objEvents.raiseProp("isHasChanges");
     }
   }
   protected _setQuery(query: DataQuery<TItem>): void {
@@ -864,13 +888,26 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
   }
   // occurs when item Status Changed (not used in simple collections)
   protected override _onItemStatusChanged(item: TItem, oldStatus: ITEM_STATUS): void {
+    this._pendingDeletes.delete(item);
     super._onItemStatusChanged(item, oldStatus);
     if (item._aspect.isDeleted && this.isSubmitOnDelete) {
-      this.dbContext.submitChanges().catch((_err) => {
+      const token = Symbol();
+      this._pendingDeletes.set(item, token);
+      void this._rollbackFailedDelete(item, oldStatus, token);
+    }
+  }
+
+  private async _rollbackFailedDelete(item: TItem, previous: ITEM_STATUS, token: symbol): Promise<void> {
+    try {
+      await this.dbContext.submitChanges();
+    } catch (error) {
+      if (!utils.err.checkIsAbort(error)) {
         utils.queue.enque(() => {
-          this.dbContext.rejectChanges();
+          if (!this.getIsStateDirty() && this._pendingDeletes.get(item) === token) {
+            item._aspect._undoDelete(previous);
+          }
         });
-      });
+      }
     }
   }
   protected override _onRemoved(item: TItem): void {
@@ -915,18 +952,22 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     walkFields(fieldInfos, callback as WalkFieldCB<IColumn[]>, names);
     return names;
   }
+  /** Returns field metadata indexed by name. */
   override getFieldMap(): IIndexer<IFieldInfo> {
     return this._fieldMap;
   }
+  /** Lists metadata for the available fields. */
   override getFieldInfos(): IFieldInfo[] {
     return this._fieldInfos;
   }
+  /** Builds an entity from named property values. */
   createEntityFromObj(obj: object, key?: string): TItem {
     const isNew = !obj, vals: any = objToVals(this.getFieldInfos(), obj),
       _key = isNew ? this._getNewKey() : (!key ? this._getKeyValue(vals) : key);
     const aspect = new EntityAspect(this as unknown as DbSet<IEntityItem>, vals, _key, isNew);
     return aspect.item as TItem;
   }
+  /** Builds an entity by matching row values to column metadata. */
   createEntityFromData(row: IRowData | null, columns: IColumn[] | null): TItem {
     const vals: any = initVals(this.getFieldInfos(), {}), isNew = !row;
     if (!!row) {
@@ -935,11 +976,15 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     const aspect = new EntityAspect(this as unknown as DbSet<IEntityItem>, vals, isNew ? this._getNewKey() : row.k, isNew);
     return aspect.item as TItem;
   }
+  /** Exposes coordination methods used by other parts of the framework. */
   override _getInternal(): IInternalDbSetMethods<TItem> {
     return <IInternalDbSetMethods<TItem>>super._getInternal();
   }
+  /** Applies returned values to matching loaded records by key. */
   refreshData(data: {
+    /** Column descriptors in the same order as each row's values. */
     columns: IColumn[];
+    /** Record keys and values to apply to the set. */
     rows: IRowData[];
   }): void {
     for (const row of data.rows) {
@@ -956,115 +1001,33 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     }
   }
   // fill items from row data (in wire format)
+  /** Populates the set from service columns and rows. */
   fillData(data: {
+    /** Column descriptors in the same order as each row's values. */
     columns: IColumn[];
+    /** Record keys and values to apply to the set. */
     rows: IRowData[];
   }, isAppend?: boolean): IQueryResult<TItem> {
-    const self = this, reason: COLL_CHANGE_REASON = 'None';
-    this._destroyQuery();
-    const isClearAll = !isAppend;
-    if (isClearAll) {
-      self._clear(reason, 'Fill');
-    }
-
-    const fetchedItems = data.rows.map((row) => {
-      // row.key already a string value generated on server (no need to convert to string)
-      const key = row.k;
-      if (!key) {
-        throw new Error(ERRS.ERR_KEY_IS_EMPTY);
-      }
-
-      let item = self.getItemByKey(key);
-      if (!item) {
-        item = self.createEntityFromData(row, data.columns);
-      } else {
-        self._refreshValues("", item, row.v, data.columns, 'RefreshCurrent');
-      }
-      return item;
-    });
-
-    const newItems: TItem[] = [], items: TItem[] = [];
-    fetchedItems.forEach((item) => {
-      const oldItem = self.getItemByKey(item._key);
-      if (!oldItem) {
-        self._appendItem(item);
-        newItems.push(item);
-        items.push(item);
-        item._aspect._setIsAttached(true);
-      } else {
-        items.push(oldItem);
-      }
-    });
-
-    if (newItems.length > 0) {
-      this._onCountChanged();
-    }
-
-    this.totalCount = fetchedItems.length;
-
-    const result: IQueryResult<TItem> = {
-      newItems: newItems,
-      fetchedItems: fetchedItems,
-      items: items,
-      reason: 'None',
-      outOfBandData: null
-    };
-
-    this._afterFill(result, isClearAll);
-    return result;
+    return this._fillLocal(!!isAppend, () => this._readRows(data.rows, data.columns));
   }
   // manually fill items for an array of objects
+  /** Populates the set with existing entity instances. */
   fillItems(data: object[], isAppend?: boolean): IQueryResult<TItem> {
-    const self = this, reason: COLL_CHANGE_REASON = 'None';
-    this._destroyQuery();
-    const isClearAll = !isAppend;
-    if (isClearAll) {
-      self._clear(reason, 'Fill');
-    }
-
-    const fetchedItems = data.map((obj) => {
-      return self.createEntityFromObj(obj);
-    });
-
-    const newItems: TItem[] = [], items: TItem[] = [];
-    fetchedItems.forEach((item) => {
-      const oldItem = self.getItemByKey(item._key);
-      if (!oldItem) {
-        self._appendItem(item);
-        newItems.push(item);
-        items.push(item);
-        item._aspect._setIsAttached(true);
-      } else {
-        items.push(oldItem);
-      }
-    });
-
-    if (newItems.length > 0) {
-      this._onCountChanged();
-    }
-
-    this.totalCount = fetchedItems.length;
-
-    const result: IQueryResult<TItem> = {
-      newItems: newItems,
-      fetchedItems: fetchedItems,
-      items: items,
-      reason: 'None',
-      outOfBandData: null
-    };
-
-    this._afterFill(result, isClearAll);
-    return result;
+    return this._fillLocal(!!isAppend, () => data.map(obj => this.createEntityFromObj(obj)));
   }
+  /** Registers a listener for completed loads. */
   addOnLoaded(fn: TEventHandler<IDbSetLoadedArgs>, nmspace?: string, context?: IBaseObject, priority?: TPriority): void {
     this.objEvents.on(DBSET_EVENTS.loaded, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners for completed loads. */
   offOnLoaded(nmspace?: string): void {
     this.objEvents.off(DBSET_EVENTS.loaded, nmspace);
   }
-  waitForNotBusy(callback: () => void, groupName?: string): void {
-    this._waitForProp("isBusy", callback, groupName);
+  /** Defers work until idle. Calls onCancel instead if the waiting task is replaced or discarded. */
+  waitForNotBusy(callback: () => void, groupName?: string, onCancel?: () => void): void {
+    this._waitForProp("isBusy", callback, groupName, onCancel);
   }
+  /** Looks up metadata for a named field. */
   override getFieldInfo(fieldName: string): IFieldInfo {
     const parts = fieldName.split(".");
     let fld = this._fieldMap[parts[0]];
@@ -1090,7 +1053,8 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
 
     throw new Error(format(ERRS.ERR_DBSET_INVALID_FIELDNAME!, this.dbSetName, fieldName));
   }
-  override sort(fieldNames: string[], sortOrder: SORT_ORDER): IPromise<any> {
+  /** Updates the active query and reloads its first page, or sorts locally if there is no query. */
+  override sort(fieldNames: string[], sortOrder: SORT_ORDER): Promise<unknown> {
     const self = this, query = self.query;
     if (!isNt(query)) {
       query.clearSort();
@@ -1112,42 +1076,38 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
       return super.sort(fieldNames, sortOrder);
     }
   }
+  /** Accepts all edits in this set locally without contacting the server. */
   acceptChanges(): void {
-    if (!this.isHasChanges) {
-      return;
+    this._finishChanges("acceptChanges");
+  }
+
+  private _finishChanges(operation: "acceptChanges" | "rejectChanges"): void {
+    // A listener can remove a later record while processing the current one.
+    for (const key of Object.keys(this._changeCache)) {
+      this._changeCache[key]?._aspect[operation]();
     }
-    const csh = this._changeCache;
-    forEach(csh, (key) => {
-      const item = csh[key];
-      item._aspect.acceptChanges();
-    });
     if (this.isHasChanges) {
-      // should never happen
-      throw new Error("Invalid Operation: the changes are left after the acceptChanges operation");
+      throw new Error(`Invalid Operation: the changes are left after the ${operation} operation`);
     }
   }
   // override
+  /** Reverts unsaved changes in this set. */
   override rejectChanges(): void {
-    if (!this.isHasChanges) {
-      return;
-    }
-    const csh = this._changeCache;
-    forEach(csh, (key) => {
-      const item = csh[key];
-      item._aspect.rejectChanges();
-    });
-    if (this.isHasChanges) {
-      // should never happen
-      throw new Error("Invalid Operation: the changes are left after the rejectChanges operation");
-    }
+    this._finishChanges("rejectChanges");
   }
+  /** Marks an item for deletion on the next save. */
   deleteOnSubmit(item: TItem): void {
     item._aspect.deleteOnSubmit();
   }
+  /** Clears the loaded collection. */
   override clear(): void {
     this._destroyQuery();
     super.clear();
   }
+  /**
+   * Creates a query for a registered service method.
+   * @throws If the method name is unknown.
+   */
   createQuery(name: string): DataQuery<TItem> {
     const queryInfo = this.dbContext._getInternal().getQueryInfo(name);
     if (!queryInfo) {
@@ -1155,6 +1115,7 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     }
     return new DataQuery<TItem>(this, queryInfo);
   }
+  /** Registers the function used to compute a field value. */
   defineCalculatedField(fullName: string, getFunc: (item: TItem) => any): void {
     const calcDef: ICalcFieldImpl<TItem> = getValue(this._calcfldMap, fullName);
     if (!calcDef) {
@@ -1162,21 +1123,27 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     }
     calcDef.getFunc = getFunc;
   }
+  /** Returns a diagnostic label for this object. */
   override toString(): string {
     return this.dbSetName;
   }
+  /** Context coordinating this set with the other sets. */
   get dbContext(): DbContext {
     return this._dbContext!;
   }
+  /** Service name of the target set. */
   get dbSetName(): string {
     return this._dbSetName;
   }
+  /** Active query used when the page changes. */
   get query(): DataQuery<TItem> {
     return this._query!;
   }
+  /** Whether any local edits await acceptance or rollback. */
   get isHasChanges(): boolean {
     return this._changeCount > 0;
   }
+  /** Number of cached pages, or zero when the active query has no valid cache. */
   get cacheSize(): number {
     const query = this._query;
     if (!!query && query.isCacheValid) {
@@ -1185,6 +1152,7 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     }
     return 0;
   }
+  /** Automatically saves deletions. A failed save queues rollback across the context unless cancelled. */
   get isSubmitOnDelete(): boolean {
     return this._isSubmitOnDelete;
   }
@@ -1194,6 +1162,7 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
       this.objEvents.raiseProp("isSubmitOnDelete");
     }
   }
+  /** Whether this set is loading or its context is saving. */
   get isBusy(): boolean {
     return this.isLoading || this.dbContext.isSubmiting;
   }

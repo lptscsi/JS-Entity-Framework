@@ -81,6 +81,7 @@ const _ERRS: IErrorStrings = {
     ERR_CONCURRENCY: "Запись была изменена другим пользователем. Обновите запись перед ее редактированием.",
     ERR_VALIDATION: "Проверка на корректность не прошла успешно. Проверьте правильность введенных данных",
     ERR_SVC_VALIDATION: "Проверка на корректность: {0}",
+    ERR_SVC_USERFRIENDLY: "{0}",
     ERR_SVC_ERROR: "{0}",
     ERR_UNEXPECTED_SVC_ERROR: "{0}",
     ERR_ASSOC_NAME_INVALID: "Invalid association name: {0}",

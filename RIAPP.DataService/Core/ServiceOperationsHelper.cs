@@ -12,15 +12,16 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core
 {
+    /// <summary>Resolves operation owners and maps entity state to submitted rows.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    /// <param name="domainService">Domain service handling the request.</param>
+    /// <param name="dataHelper">Field and argument conversion service.</param>
     public class ServiceOperationsHelper<TService>(TService domainService, IDataHelper<TService> dataHelper) : IServiceOperationsHelper<TService>, IEntityVersionHelper<TService>, IDisposable
         where TService : BaseDomainService
     {
         #region Fields
 
-        /// <summary>
-        /// Already created instances of DataManagers indexed by dbSetName (their lifetime should span the whole request execution for all entities)
-        /// they are disposed after the request ended
-        /// </summary>
+        /// <summary>Caches manager instances by set for the lifetime of this helper.</summary>
         private readonly ConcurrentDictionary<string, object> _dataManagers = new ConcurrentDictionary<string, object>();
         private readonly IDataHelper<TService> _dataHelper = dataHelper ?? throw new ArgumentNullException(nameof(dataHelper));
         private TService _domainService = domainService ?? throw new ArgumentNullException(nameof(domainService));
@@ -29,6 +30,13 @@ namespace RIAPP.DataService.Core
 
         #region Private methods
 
+        /// <summary>Applies either the original or the submitted value according to the row flags.</summary>
+        /// <param name="entity">Entity whose values participate in this operation.</param>
+        /// <param name="rowInfo">Submitted row and its operation state.</param>
+        /// <param name="fullName">Dot-separated path from the entity root.</param>
+        /// <param name="fieldInfo">Metadata governing the field's representation.</param>
+        /// <param name="val">Serialized input value.</param>
+        /// <param name="isOriginal">True to apply original values instead of current values.</param>
         private void ApplyValue(object entity, RowInfo rowInfo, string fullName, Field fieldInfo, ValueChange val,
           bool isOriginal)
         {
@@ -111,6 +119,7 @@ namespace RIAPP.DataService.Core
 
         #region IDisposable
 
+        /// <summary>Releases the data managers retained for this service.</summary>
         public void Dispose()
         {
             _domainService = null;
@@ -134,6 +143,7 @@ namespace RIAPP.DataService.Core
 
         #region IServiceOperationsHelper
 
+        /// <inheritdoc/>
         public object GetMethodOwner(string dbSetName, MethodInfoData methodData)
         {
             // if method is not on datta manager (aka handler) then it is defined on the Data Service
@@ -165,6 +175,9 @@ namespace RIAPP.DataService.Core
             return handlerInstance;
         }
 
+        /// <summary>Notifies the participating managers after persistence.</summary>
+        /// <param name="changeSet">Batch of related changes submitted by the client.</param>
+        /// <returns>A task that completes when the managers have finished their callbacks.</returns>
         public async Task AfterExecuteChangeSet(ChangeSetRequest changeSet)
         {
             IEnumerable<IDataManager> dataManagers = _dataManagers.Values.Select(m => (IDataManager)m);
@@ -174,6 +187,7 @@ namespace RIAPP.DataService.Core
             }
         }
 
+        /// <inheritdoc/>
         public async Task AfterChangeSetCommited(ChangeSetRequest changeSet, SubResultList refreshResult)
         {
             IEnumerable<IDataManager> dataManagers = _dataManagers.Values.Select(m => (IDataManager)m);
@@ -183,6 +197,7 @@ namespace RIAPP.DataService.Core
             }
         }
 
+        /// <inheritdoc/>
         public void ApplyValues(object entity, RowInfo rowInfo, string path, ValueChange[] values, bool isOriginal)
         {
             DbSetInfo dbSetInfo = rowInfo.GetDbSetInfo();
@@ -211,6 +226,7 @@ namespace RIAPP.DataService.Core
             });
         }
 
+        /// <inheritdoc/>
         public void UpdateEntityFromRowInfo(object entity, RowInfo rowInfo, bool isOriginal)
         {
             DbSetInfo dbSetInfo = rowInfo.GetDbSetInfo();
@@ -230,6 +246,7 @@ namespace RIAPP.DataService.Core
             }
         }
 
+        /// <inheritdoc/>
         public void UpdateValuesFromEntity(object entity, string path, DbSetInfo dbSetInfo, ValueChange[] values)
         {
             Array.ForEach(values, val =>
@@ -253,6 +270,7 @@ namespace RIAPP.DataService.Core
             });
         }
 
+        /// <inheritdoc/>
         public void CheckValuesChanges(RowInfo rowInfo, string path, ValueChange[] values)
         {
             DbSetInfo dbSetInfo = rowInfo.GetDbSetInfo();
@@ -280,6 +298,7 @@ namespace RIAPP.DataService.Core
             });
         }
 
+        /// <inheritdoc/>
         public void UpdateRowInfoFromEntity(object entity, RowInfo rowInfo)
         {
             DbSetInfo dbSetInfo = rowInfo.GetDbSetInfo();
@@ -290,6 +309,7 @@ namespace RIAPP.DataService.Core
             }
         }
 
+        /// <inheritdoc/>
         public bool IsEntityValueChanged(RowInfo rowInfo, string fullName, Field fieldInfo, out string newVal)
         {
             EntityChangeState changeState = rowInfo.GetChangeState();
@@ -303,6 +323,7 @@ namespace RIAPP.DataService.Core
             return newVal != oldVal;
         }
 
+        /// <inheritdoc/>
         public void UpdateRowInfoAfterUpdates(RowInfo rowInfo)
         {
             CheckValuesChanges(rowInfo, "", [.. rowInfo.values]);
@@ -317,6 +338,7 @@ namespace RIAPP.DataService.Core
 
         #region IEntityVersionHelper
 
+        /// <inheritdoc/>
         public object GetOriginalEntity(RowInfo rowInfo)
         {
             if (rowInfo == null)
@@ -326,12 +348,14 @@ namespace RIAPP.DataService.Core
             return rowInfo.GetChangeState().OriginalEntity;
         }
 
+        /// <inheritdoc/>
         public T GetOriginalEntity<T>(RowInfo rowInfo)
             where T : class
         {
             return (T)GetOriginalEntity(rowInfo);
         }
 
+        /// <inheritdoc/>
         public object GetOriginalEntity(object entity, RowInfo rowInfo)
         {
             object dbEntity = Activator.CreateInstance(entity.GetType());
@@ -339,6 +363,7 @@ namespace RIAPP.DataService.Core
             return dbEntity;
         }
 
+        /// <inheritdoc/>
         public object GetParentEntity(Type entityType, RowInfo rowInfo)
         {
             if (rowInfo == null)
@@ -357,6 +382,7 @@ namespace RIAPP.DataService.Core
                     .FirstOrDefault();
         }
 
+        /// <inheritdoc/>
         public T GetParentEntity<T>(RowInfo rowInfo)
             where T : class
         {

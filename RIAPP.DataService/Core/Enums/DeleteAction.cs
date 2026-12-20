@@ -1,23 +1,15 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Действие при удалении
-    /// </summary>
+    /// <summary>Describes how deletion of a parent affects its children.</summary>
     public enum DeleteAction
     {
-        /// <summary>
-        /// Ничего
-        /// </summary>
+        /// <summary>Leave dependent rows unchanged.</summary>
         NoAction = 0,
         
-        /// <summary>
-        /// Каскад
-        /// </summary>
+        /// <summary>Delete dependent rows with their parent.</summary>
         Cascade = 1,
 
-        /// <summary>
-        /// Установка в Null
-        /// </summary>
+        /// <summary>Clear the foreign key fields on dependent rows.</summary>
         SetNulls = 2
     }
 }

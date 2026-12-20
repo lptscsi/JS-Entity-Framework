@@ -4,24 +4,16 @@
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Дополнительный набор данных
-    /// </summary>
+    /// <summary>Carries related rows projected into the client wire format.</summary>
     public class Subset
     {
-        /// <summary>
-        /// Имена колонок
-        /// </summary>
+        /// <summary>Defines the positions of the subset's field values.</summary>
         public IEnumerable<Column> columns { get; set; } = [];
 
-        /// <summary>
-        /// Список записей
-        /// </summary>
+        /// <summary>Contains the first row for each distinct serialized key.</summary>
         public IEnumerable<Row> rows { get; set; } = [];
 
-        /// <summary>
-        /// Имя набора данных
-        /// </summary>
+        /// <summary>Identifies the set described by these columns.</summary>
         public required string dbSetName { get; set; }
     }
 }

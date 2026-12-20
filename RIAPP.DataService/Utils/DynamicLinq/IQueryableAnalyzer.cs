@@ -1,4 +1,5 @@
-﻿namespace System.Linq.Dynamic.Core;
+﻿#nullable enable annotations
+namespace System.Linq.Dynamic.Core;
 
 /// <summary>
 /// Interface for QueryableAnalyzer.

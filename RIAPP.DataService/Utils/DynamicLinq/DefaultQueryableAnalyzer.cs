@@ -1,4 +1,5 @@
-﻿using System.Linq.Dynamic.Core.Validation;
+﻿#nullable enable annotations
+using System.Linq.Dynamic.Core.Validation;
 using System.Reflection;
 
 namespace System.Linq.Dynamic.Core;

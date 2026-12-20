@@ -2,50 +2,32 @@
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Тип метода у сервиса
-    /// </summary>
+    /// <summary>Classifies a registered service operation.</summary>
     [Flags]
     public enum MethodType
     {
-        /// <summary>
-        /// Не установлен
-        /// </summary>
+        /// <summary>No operation type has been assigned.</summary>
         None = 0,
 
-        /// <summary>
-        /// Запрос
-        /// </summary>
+        /// <summary>Read rows from a set.</summary>
         Query = 1,
 
-        /// <summary>
-        /// Вызов действия
-        /// </summary>
+        /// <summary>Invoke an exposed method directly.</summary>
         Invoke = 2,
 
-        /// <summary>
-        /// Вставка
-        /// </summary>
+        /// <summary>Create a row.</summary>
         Insert = 4,
 
-        /// <summary>
-        /// Обновление (update)
-        /// </summary>
+        /// <summary>Modify an existing row.</summary>
         Update = 8,
 
-        /// <summary>
-        /// Удаление
-        /// </summary>
+        /// <summary>Remove a row.</summary>
         Delete = 16,
 
-        /// <summary>
-        /// Валидация
-        /// </summary>
+        /// <summary>Check a model for validation errors.</summary>
         Validate = 32,
 
-        /// <summary>
-        /// Запрос обновления (refresh)
-        /// </summary>
+        /// <summary>Reload one row.</summary>
         Refresh = 64
     }
 }

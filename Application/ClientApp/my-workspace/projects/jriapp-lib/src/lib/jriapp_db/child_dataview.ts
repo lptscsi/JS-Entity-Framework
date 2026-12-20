@@ -7,14 +7,21 @@ import { IEntityItem } from "./int";
 
 const utils = Utils, coreUtils = utils.core;
 
+/** Selects a relationship and the parent whose children should appear in the view. */
 export interface IChildDataViewOptions<TItem extends IEntityItem> {
+  /** Relationship used to find the visible children. */
   association: Association;
+  /** Predicate that selects which source items appear in the view. */
   fn_filter?: (item: TItem) => boolean;
+  /** Comparator that orders items within the view. */
   fn_sort?: (item1: TItem, item2: TItem) => number;
+  /** Parent whose matching children the view displays. */
   parentItem?: IEntityItem;
+  /** Controls whether the caller explicitly requests a refresh. */
   explicitRefresh?: boolean;
 }
 
+/** ChildDataView shows the children of one parent through an association. */
 export class ChildDataView<TItem extends IEntityItem = IEntityItem> extends DataView<TItem> {
   private _setParent: (parent: IEntityItem | null) => void;
   private _getParent: () => IEntityItem | null;
@@ -63,7 +70,7 @@ export class ChildDataView<TItem extends IEntityItem = IEntityItem> extends Data
           self._onViewRefreshed({});
         }
 
-        self._refresh('Refresh');
+        void utils.async.observeReported(self._refresh("Refresh"));
         self.objEvents.raiseProp("parentItem");
       }
     };
@@ -75,6 +82,7 @@ export class ChildDataView<TItem extends IEntityItem = IEntityItem> extends Data
       });
     }
   }
+  /** Stops tracking changes to the parent and child collections. */
   override dispose(): void {
     if (this.getIsDisposed()) {
       return;
@@ -84,18 +92,22 @@ export class ChildDataView<TItem extends IEntityItem = IEntityItem> extends Data
     this._association = null;
     super.dispose();
   }
+  /** Returns a diagnostic label for this object. */
   override toString(): string {
     return !this._association ? "ChildDataView" : ("ChildDataView for " + this._association.toString());
   }
+  /** Assign the parent whose children should appear in this view. */
   get parentItem(): IEntityItem | null {
     return this._getParent();
   }
   set parentItem(v: IEntityItem | null) {
     this._setParent(v);
   }
+  /** Relationship used to find the visible children. */
   get association(): Association | null {
     return this._association;
   }
 }
 
+/** Child view with the framework's common entity type. */
 export type TChildDataView = ChildDataView;

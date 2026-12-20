@@ -7,17 +7,28 @@ using System.Linq;
 
 namespace RIAPP.DataService.Core.Types
 {
+    /// <summary>Exposes field metadata and its derived lookup indexes.</summary>
     public interface IFieldsList : IReadOnlyList<Field>
     {
+        /// <summary>Selects the fields serialized for each row.</summary>
+        /// <returns>The included fields in ordinal order.</returns>
         public Field[] GetInResultFields();
 
+        /// <summary>Selects the primary key fields.</summary>
+        /// <returns>The fields in key position order.</returns>
         public Field[] GetPKFields();
 
+        /// <summary>Finds the concurrency token.</summary>
+        /// <returns>The version field or null if none is declared.</returns>
         public Field GetTimeStampField();
 
+        /// <summary>Looks up fields by their full paths.</summary>
+        /// <returns>The field index built during initialization.</returns>
+        /// <exception cref="System.InvalidOperationException">The field list has not been initialized.</exception>
         public IReadOnlyDictionary<string, Field> GetFieldByNames();
     }
 
+    /// <summary>Maintains field order and derived indexes for one entity set.</summary>
     public class FieldsList : List<Field>, IFieldsList
     {
         private Dictionary<string, Field> _fieldsByNames = [];
@@ -26,6 +37,7 @@ namespace RIAPP.DataService.Core.Types
         private readonly Lazy<Field> _timestampField;
         private bool _isInitialized = false;
 
+        /// <summary>Creates an empty field collection.</summary>
         public FieldsList()
         {
             _inResultFields = new Lazy<Field[]>(
@@ -36,27 +48,33 @@ namespace RIAPP.DataService.Core.Types
                     true);
         }
 
+        /// <summary>Copies the supplied field definitions.</summary>
+        /// <param name="other">Source definition to copy.</param>
         public FieldsList(IFieldsList other)
             : this()
         {
             this.AddRange(other);
         }
 
+        /// <inheritdoc/>
         public Field[] GetInResultFields()
         {
             return _inResultFields.Value;
         }
 
+        /// <inheritdoc/>
         public Field[] GetPKFields()
         {
             return _pkFields.Value;
         }
 
+        /// <inheritdoc/>
         public Field GetTimeStampField()
         {
             return _timestampField.Value;
         }
 
+        /// <inheritdoc/>
         public IReadOnlyDictionary<string, Field> GetFieldByNames()
         {
             if (!_isInitialized)
@@ -66,6 +84,10 @@ namespace RIAPP.DataService.Core.Types
             return _fieldsByNames;
         }
 
+        /// <summary>Assigns paths and ordinals, builds indexes and verifies the primary key.</summary>
+        /// <param name="dataHelper">Field and argument conversion service.</param>
+        /// <exception cref="System.InvalidOperationException">The field list has already been initialized.</exception>
+        /// <exception cref="RIAPP.DataService.Core.Exceptions.DomainServiceException">No primary key is defined.</exception>
         public void Initialize(IDataHelper dataHelper)
         {
             if (_isInitialized)

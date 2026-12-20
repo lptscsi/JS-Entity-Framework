@@ -15,6 +15,7 @@ function pad(num: number): string {
     return "" + num;
 }
 
+/** Formats a date using local date components. */
 export function dateToString(dt: Date): string {
   return ("" + dt.getFullYear()) +
     "-" + pad(dt.getMonth() + 1) +
@@ -25,6 +26,7 @@ export function dateToString(dt: Date): string {
     "." + (dt.getMilliseconds() / 1000).toFixed(3).slice(2, 5) + "Z";
 }
 
+/** Formats a date using UTC components. */
 export function dateToUTCString(dt: Date): string {
   return ("" + dt.getUTCFullYear()) +
     "-" + pad(dt.getUTCMonth() + 1) +
@@ -35,7 +37,9 @@ export function dateToUTCString(dt: Date): string {
     "." + (dt.getUTCMilliseconds() / 1000).toFixed(3).slice(2, 5) + "Z";
 }
 
+/** Converts between typed field values and their serialized forms. */
 export const ValueUtils: IValueUtils = {
+    /** Converts a stored field value into a date. */
     valueToDate: function (val: string): Date | null {
         if (!val) {
             return null;
@@ -43,6 +47,7 @@ export const ValueUtils: IValueUtils = {
         const dt = new Date(val);
         return dt;
     },
+    /** Converts a date into the representation used by the field. */
     dateToValue: function (dt: Date): string | null {
         if (dt === null) {
             return null;
@@ -53,6 +58,7 @@ export const ValueUtils: IValueUtils = {
         }
         return dateToUTCString(dt);
     },
+    /** Compares two field values using the field's data type. */
     compareVals: function (v1: any, v2: any, dataType: DATA_TYPE): boolean {
         if ((v1 === null && v2 !== null) || (v1 !== null && v2 === null)) {
             return false;
@@ -66,6 +72,7 @@ export const ValueUtils: IValueUtils = {
                 return v1 === v2;
         }
     },
+    /** Encodes a typed value for the service. */
     stringifyValue: function (v: any, dataType: DATA_TYPE): string | null{
         let res: string | null= null;
 
@@ -134,6 +141,7 @@ export const ValueUtils: IValueUtils = {
         }
         return res;
     },
+    /** Decodes a serialized field according to its declared type. */
     parseValue: function (v: string, dataType: DATA_TYPE): any {
         let res: any = null;
 
@@ -174,8 +182,10 @@ export const ValueUtils: IValueUtils = {
     }
 };
 
+/** Visits a field and returns context for its nested fields. */
 export type WalkFieldCB<T> = (fld: IFieldInfo, name: string, parentRes?: T) => T;
 
+/** Visits a field and its descendants, passing each parent's result to its children. */
 export function fn_walkField<T>(fldName: string, fld: IFieldInfo, cb: WalkFieldCB<T>, parentRes?: T): void {
     if (fld.fieldType === 'Object') {
         const res = cb(fld, fldName, parentRes);
@@ -198,7 +208,9 @@ export function fn_walkField<T>(fldName: string, fld: IFieldInfo, cb: WalkFieldC
     }
 }
 
+/** Helpers for traversing metadata and copying record values. */
 export const CollUtils = {
+    /** Resolves a field within a nested object. */
     getObjectField: function (name: string, flds: IFieldInfo[]): IFieldInfo {
         const arrFlds = flds.filter((f) => { return f.fieldName === name; });
         if (!arrFlds || arrFlds.length !== 1) {
@@ -206,14 +218,17 @@ export const CollUtils = {
         }
         return arrFlds[0];
     },
+    /** Visits one field and its descendants. */
     walkField: function <T>(fld: IFieldInfo, fn: WalkFieldCB<T>, parentRes?: T): void {
         fn_walkField<T>(fld.fieldName, fld, fn, parentRes);
     },
+    /** Walks field definitions, including nested object fields. */
     walkFields: function <T>(flds: IFieldInfo[], fn: WalkFieldCB<T>, parentRes?: T): void {
         for (let i = 0; i < flds.length; i += 1) {
             fn_walkField<T>(flds[i].fieldName, flds[i], fn, parentRes);
         }
     },
+    /** Returns primary key fields in key order. */
     getPKFields(fieldInfos: IFieldInfo[]): IFieldInfo[] {
         const pkFlds: IFieldInfo[] = [], len = fieldInfos.length;
         for (let i = 0; i < len; i += 1) {
@@ -227,6 +242,7 @@ export const CollUtils = {
             return f1.isPrimaryKey - f2.isPrimaryKey;
         });
     },
+    /** Initializes a record's field values from metadata. */
     initVals: function (flds: IFieldInfo[], vals: any): any {
         CollUtils.walkFields(flds, (fld, fullName) => {
             if (fld.fieldType === 'Object') {
@@ -239,6 +255,7 @@ export const CollUtils = {
         });
         return vals;
     },
+    /** Copies field values into the destination record. */
     copyVals: function (flds: IFieldInfo[], from: any, to: any): any {
         CollUtils.walkFields(flds, (fld, fullName) => {
             if (fld.fieldType === 'Object') {
@@ -252,9 +269,11 @@ export const CollUtils = {
         });
         return to;
     },
+    /** Extracts declared field values from an object. */
     objToVals: function (flds: IFieldInfo[], obj: any): any {
         return (!obj) ? CollUtils.initVals(flds, {}) : CollUtils.copyVals(flds, obj, {});
     },
+    /** Creates a separate copy of a record's values. */
     cloneVals: function (flds: IFieldInfo[], vals: any): any {
         return CollUtils.copyVals(flds, vals, {});
     }

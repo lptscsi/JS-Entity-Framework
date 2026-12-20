@@ -2,24 +2,16 @@
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Ответ на <see cref="RefreshRequest"/>
-    /// </summary>
+    /// <summary>Returns the result of reloading a row.</summary>
     public class RefreshResponse
     {
-        /// <summary>
-        /// Имя набора данных
-        /// </summary>
+        /// <summary>Identifies the refreshed set.</summary>
         public required string dbSetName { get; set; }
 
-        /// <summary>
-        /// Обновленная запись
-        /// </summary>
+        /// <summary>Provides the submitted row with its refreshed values.</summary>
         public required RowInfo rowInfo { get; set; }
 
-        /// <summary>
-        /// Ошибка (если есть)
-        /// </summary>
+        /// <summary>Reports a refresh failure, or is null on success.</summary>
         public ErrorInfo? error { get; set; }
     }
 }

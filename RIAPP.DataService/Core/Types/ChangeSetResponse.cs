@@ -4,25 +4,17 @@
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Ответ на запрос изменения данных <see cref="ChangeSetRequest"/>
-    /// </summary>
-    /// <param name="request"></param>
+    /// <summary>Reports the outcome of processing a change set.</summary>
+    /// <param name="request">Original batch whose rows carry the response.</param>
     public class ChangeSetResponse(ChangeSetRequest request)
     {
-        /// <summary>
-        /// Список наборов данных
-        /// </summary>
+        /// <summary>Contains submitted rows with refreshed keys and values.</summary>
         public DbSetList dbSets { get; set; } = request.dbSets;
 
-        /// <summary>
-        /// Информация об ошибке (если была)
-        /// </summary>
+        /// <summary>Describes the batch failure, or is null on success.</summary>
         public ErrorInfo? error { get; set; }
 
-        /// <summary>
-        /// Дополнительные наборы данных (если есть)
-        /// </summary>
+        /// <summary>Carries additional rows to refresh following commit.</summary>
         public IEnumerable<Subset>? subsets { get; set; }
     }
 }

@@ -1,4 +1,5 @@
-﻿using System.Collections.Concurrent;
+﻿#nullable enable annotations
+using System.Collections.Concurrent;
 using System.Linq.Expressions;
 
 namespace System.Linq.Dynamic.Core.Parser

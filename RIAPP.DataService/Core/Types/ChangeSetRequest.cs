@@ -1,28 +1,19 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Запрос изменения данных
-    /// </summary>
+    /// <summary>Carries a batch of related mutations from the client.</summary>
     public class ChangeSetRequest : IUseCaseRequest<ChangeSetResponse>
     {
-        /// <summary>
-        /// Коструктор
-        /// </summary>
+        /// <summary>Creates a batch with empty row and association collections.</summary>
         public ChangeSetRequest()
         {
             dbSets = [];
             trackAssocs = [];
         }
 
-        /// <summary>
-        /// Список наборов данных
-        /// </summary>
+        /// <summary>Groups submitted changes by entity set.</summary>
         public DbSetList dbSets { get; set; }
 
-        /// <summary>
-        /// Связи между сущностями для правильного обновления первичных ключей
-        /// в связанных сущностях: родитель - подчиненный
-        /// </summary>
+        /// <summary>Links submitted parent and child rows by client key.</summary>
         public TrackAssocList trackAssocs { get; set; }
     }
 }

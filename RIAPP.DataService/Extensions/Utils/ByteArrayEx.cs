@@ -1,9 +1,11 @@
 ﻿namespace RIAPP.DataService.Utils.Extensions
 {
+    /// <summary>Encodes binary values using the service's decimal byte-list format.</summary>
     public static class ByteArrayEx
     {
         private static readonly string[] BYTES_MAP = new string[256];
 
+        /// <summary>Precomputes text for each possible byte value.</summary>
         static ByteArrayEx()
         {
             for (int i = 0; i < 256; ++i)
@@ -12,6 +14,9 @@
             }
         }
 
+        /// <summary>Allocates the exact character buffer needed for a bracketed decimal byte list.</summary>
+        /// <param name="bytes">Binary data to encode.</param>
+        /// <returns>Characters including delimiters and decimal digits.</returns>
         private static char[] ConvertToChars(this byte[] bytes)
         {
             int len = 2;
@@ -60,6 +65,9 @@
             return chars;
         }
 
+        /// <summary>Writes bytes as a bracketed list of decimal values.</summary>
+        /// <param name="bytes">Binary data to encode.</param>
+        /// <returns>The encoded list or null for a null input.</returns>
         public static string ConvertToString(this byte[] bytes)
         {
             return bytes == null ? null : new string(ConvertToChars(bytes));

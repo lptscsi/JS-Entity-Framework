@@ -7,14 +7,13 @@ using ValidationException = System.ComponentModel.DataAnnotations.ValidationExce
 
 namespace RIAPP.DataService.EFCore.Utils
 {
+    /// <summary>Applies DataAnnotations validation to pending EF Core changes.</summary>
     public static class EntityValidateHelper
     {
-        /// <summary>
-        /// Validates entities by its DataAnnotations attributes
-        /// this is probably redundant, because the DataService has its own metadata and the changes are validated against it
-        /// </summary>
-        /// <typeparam name="TDB"></typeparam>
-        /// <param name="domainService"></param>
+        /// <summary>Validates added and modified entities using the domain service provider and combines validation failures.</summary>
+        /// <typeparam name="TDB">EF Core context used by the domain service.</typeparam>
+        /// <param name="domainService">Domain service handling the request.</param>
+        /// <exception cref="ValidationException">One or more tracked entities fail DataAnnotations validation.</exception>
         public static void ValidateEntities<TDB>(this EFDomainService<TDB> domainService)
              where TDB : DbContext
         {
@@ -24,12 +23,12 @@ namespace RIAPP.DataService.EFCore.Utils
                                                                                             select e;
 
             Dictionary<object, object> items = [];
-            StringBuilder sb = new StringBuilder();
+            StringBuilder sb = new();
 
             foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry in entries)
             {
                 object entity = entry.Entity;
-                ValidationContext validationContext = new ValidationContext(entity, domainService.ServiceContainer.ServiceProvider, items);
+                ValidationContext validationContext = new(entity, domainService.ServiceContainer.ServiceProvider, items);
                 List<ValidationResult> results = [];
 
                 if (Validator.TryValidateObject(entity, validationContext, results, true) == false)

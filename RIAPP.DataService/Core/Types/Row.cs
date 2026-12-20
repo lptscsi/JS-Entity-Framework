@@ -1,39 +1,28 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Значение возвращаемое на клиент для записи данных
-    /// </summary>
+    /// <summary>Represents a serialized entity as positional values and a key.</summary>
     public class Row
     {
-        /// <summary>
-        /// Конструктор
-        /// </summary>
+        /// <summary>Creates an empty row for deserialization.</summary>
         public Row()
         {
             v = [];
             k = string.Empty;
         }
 
-        /// <summary>
-        /// Конструктор
-        /// </summary>
-        /// <param name="v"></param>
-        /// <param name="k"></param>
+        /// <summary>Pairs the projected values with the serialized row key.</summary>
+        /// <param name="v">Values in result column order.</param>
+        /// <param name="k">Serialized primary key.</param>
         public Row(object[] v, string k)
         {
             this.v = v;
             this.k = k;
         }
 
-        /// <summary>
-        /// Список значений полей в виде строк
-        /// для объектных полей значение поля в виде массива, поэтому используется тип object
-        /// </summary>
+        /// <summary>Contains values in the order of the response columns.</summary>
         public object[] v { get; set; }
 
-        /// <summary>
-        ///  Уникальный ключ записи (состоит из соединенных разделителем ; знчений)
-        /// </summary>
+        /// <summary>Joins key components in primary-key order with semicolons.</summary>
         public string k { get; set; }
     }
 }

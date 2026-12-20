@@ -4,10 +4,12 @@ import { CoreUtils } from "./jriapp_shared/utils/coreutils";
 
 const coreUtils = CoreUtils;
 
+/** Copies translated strings into the destination dictionary and returns it. */
 export function assign<T extends U, U extends IIndexer<any>>(target: T, source: U): T {
     return coreUtils.assignStrings(target, source);
 }
 
+/** Required message keys for framework errors. */
 export interface _IErrorString extends IIndexer<string> {
     ERR_OBJ_ALREADY_REGISTERED: string;
     ERR_OPTIONS_ALREADY_REGISTERED: string;
@@ -85,6 +87,7 @@ export interface _IErrorString extends IIndexer<string> {
     ERR_CONCURRENCY: string;
     ERR_VALIDATION: string;
     ERR_SVC_VALIDATION: string;
+    ERR_SVC_USERFRIENDLY: string;
     ERR_SVC_ERROR: string;
     ERR_UNEXPECTED_SVC_ERROR: string;
     ERR_ASSOC_NAME_INVALID: string;
@@ -92,8 +95,10 @@ export interface _IErrorString extends IIndexer<string> {
     ERR_DATAVIEW_FILTER_INVALID: string;
 }
 
+/** Localized messages used when reporting framework failures. */
 export type IErrorStrings = Partial<_IErrorString>;
 
+/** Required labels for page navigation. */
 export interface _IPagerText extends IIndexer<string> {
     firstText: string;
     lastText: string;
@@ -107,15 +112,19 @@ export interface _IPagerText extends IIndexer<string> {
     showingTip: string;
     showTip: string;
 }
+/** Localized labels for paging controls. */
 export type IPagerText = Partial<_IPagerText>;
 
+/** Required templates for validation messages. */
 export interface _IValidateText extends IIndexer<string> {
     errorInfo: string;
     errorField: string;
 }
+/** Localized text for field and record validation. */
 export type IValidateText = Partial<_IValidateText>;
 
 
+/** Required labels for common user actions. */
 export interface _IText extends IIndexer<string> {
     txtEdit: string;
     txtAddNew: string;
@@ -129,11 +138,16 @@ export interface _IText extends IIndexer<string> {
     txtClose: string;
     txtField: string;
 }
+/** Localized action labels and prompts. */
 export type IText = Partial<_IText>;
 
+/** Groups translations used by controls and validators. */
 export interface ILocaleText extends IIndexer<any> {
+    /** Labels for navigating pages. */
     PAGER: IPagerText;
+    /** Messages shown when validation fails. */
     VALIDATE: IValidateText;
+    /** Common labels and prompts. */
     TEXT: IText;
 }
 
@@ -214,6 +228,7 @@ const _ERRS: _IErrorString = {
     ERR_CONCURRENCY: "The record has been modified by another user. Please, refresh record before editing",
     ERR_VALIDATION: "Data validation error",
     ERR_SVC_VALIDATION: "Data validation error: {0}",
+    ERR_SVC_USERFRIENDLY: "{0}",
     ERR_SVC_ERROR: "Service error: {0}",
     ERR_UNEXPECTED_SVC_ERROR: "Unexpected service error: {0}",
     ERR_ASSOC_NAME_INVALID: "Invalid association name: {0}",
@@ -260,5 +275,7 @@ const _STRS: ILocaleText = {
     TEXT: TEXT
 };
 
+/** Active error message dictionary. */
 export let ERRS: IErrorStrings = _ERRS;
+/** Active translations for controls and validation. */
 export let STRS: ILocaleText = _STRS;

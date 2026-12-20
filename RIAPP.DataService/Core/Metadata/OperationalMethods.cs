@@ -4,17 +4,13 @@ using System.Linq;
 
 namespace RIAPP.DataService.Core.Metadata
 {
-    /// <summary>
-    /// Методы для выполнения операций сервиса данных
-    /// </summary>
+    /// <summary>Indexes row handlers by set and operation kind.</summary>
     public class OperationalMethods : MultiMap<string, MethodInfoData>
     {
-        /// <summary>
-        /// Возвращает <see cref="MethodInfoData"/>
-        /// </summary>
-        /// <param name="dbSetName"></param>
-        /// <param name="methodType"></param>
-        /// <returns></returns>
+        /// <summary>Finds the handler for a set operation.</summary>
+        /// <param name="dbSetName">Metadata name of the entity set.</param>
+        /// <param name="methodType">Kind of operation to locate.</param>
+        /// <returns>Its reflected descriptor or null when unregistered.</returns>
         public MethodInfoData GetMethod(string dbSetName, MethodType methodType)
         {
             System.Collections.Generic.IEnumerable<MethodInfoData> list = this[dbSetName];

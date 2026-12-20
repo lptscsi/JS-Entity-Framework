@@ -1,5 +1,5 @@
 /*
-	Generated from: /api/folders/ts on 2026-07-26 at 10:55
+	Generated from: /api/folders/ts on 2026-12-20 at 14:09
 	Don't make manual changes here, they will be lost when this interface will be regenerated!
 */
 

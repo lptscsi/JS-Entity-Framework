@@ -11,11 +11,28 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core.UseCases.CRUDMiddleware
 {
-    public class ValidateChangesMiddleware<TService>(RequestDelegate<CRUDContext<TService>> next, CRUDMiddlewareOptions<TService> options)
+    /// <summary>Validates new and modified rows before persistence.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    public class ValidateChangesMiddleware<TService>
          where TService : BaseDomainService
     {
-        private readonly RequestDelegate<CRUDContext<TService>> _next = next;
+        private readonly RequestDelegate<CRUDContext<TService>> _next;
 
+        // The pipeline builder passes options to all middleware constructors.
+        /// <summary>Connects validation to the remaining middleware.</summary>
+        /// <param name="next">Next stage in the request pipeline.</param>
+        /// <param name="options">Options supplied when the middleware is constructed.</param>
+        public ValidateChangesMiddleware(RequestDelegate<CRUDContext<TService>> next, CRUDMiddlewareOptions<TService> options)
+        {
+            _next = next;
+        }
+
+        /// <summary>Validates rows until the first failure.</summary>
+        /// <param name="ctx">Context shared by the current middleware chain.</param>
+        /// <param name="changeSet">Batch of related changes submitted by the client.</param>
+        /// <param name="metadata">Resolved schema for the operation.</param>
+        /// <param name="rows">Rows to validate.</param>
+        /// <returns>True if all rows passed validation.</returns>
         private async Task<bool> ValidateRows(CRUDContext<TService> ctx, ChangeSetRequest changeSet, RunTimeMetadata metadata, IEnumerable<RowInfo> rows)
         {
             TService service = ctx.Service;
@@ -36,6 +53,9 @@ namespace RIAPP.DataService.Core.UseCases.CRUDMiddleware
             return true;
         }
 
+        /// <summary>Checks inserts and updates before allowing the commit stage.</summary>
+        /// <param name="ctx">Context shared by the current middleware chain.</param>
+        /// <returns>A task that completes when this stage and any subsequent stages it calls have finished.</returns>
         public async Task Invoke(CRUDContext<TService> ctx)
         {
             RunTimeMetadata metadata = ctx.Service.GetMetadata();

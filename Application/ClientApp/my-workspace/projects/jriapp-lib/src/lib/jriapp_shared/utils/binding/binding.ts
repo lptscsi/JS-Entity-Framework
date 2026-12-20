@@ -16,8 +16,11 @@ sys.isBinding = (obj: any): boolean => {
   return (!!obj && obj instanceof Binding);
 };
 
+/** Identifies the endpoint that receives a binding update. */
 export const enum BindTo {
+  /** Write the target value back to the model. */
   Source = 0,
+  /** Display the source value on the target. */
   Target = 1
 }
 
@@ -76,6 +79,7 @@ function fn_reportMaxRec(bindTo: BindTo, src: any, tgt: any, spath: string, tpat
   log.error(msg);
 }
 
+/** Builds the settings needed to connect two properties. */
 export function getBindingOptions(bindInfo: TBindingInfo, defTarget: IBaseObject, dataContext: any): TBindingOptions {
   const bindingOpts: TBindingOptions = {
     targetPath: null,
@@ -156,6 +160,7 @@ export function getBindingOptions(bindInfo: TBindingInfo, defTarget: IBaseObject
   return bindingOpts;
 }
 
+/** Binding synchronizes source and target properties according to the selected direction. */
 export class Binding extends BaseObject implements IBinding {
   private _state: IBindingState | null;
   private _mode: BINDING_MODE;
@@ -231,6 +236,7 @@ export class Binding extends BaseObject implements IBinding {
       this._onSrcErrChanged(errNotif);
     }
   }
+  /** Stops observing both endpoints and releases the binding. */
   override dispose(): void {
     if (this.getIsDisposed()) {
       return;
@@ -628,6 +634,7 @@ export class Binding extends BaseObject implements IBinding {
       return false;
     }
   }
+  /** Copies the source value to the target through the configured converter. */
   updateTarget(): void {
     if (this.getIsStateDirty()) {
       return;
@@ -643,6 +650,7 @@ export class Binding extends BaseObject implements IBinding {
       //utils.err.reThrow(ex, isHandled);
     }
   }
+  /** Writes the target value back through the reverse conversion. */
   updateSource(): void {
     if (this.getIsStateDirty()) {
       return;
@@ -667,12 +675,15 @@ export class Binding extends BaseObject implements IBinding {
       */
     }
   }
+  /** Returns a diagnostic description of this binding. */
   override toString(): string {
     return "Binding";
   }
+  /** Identifier used to distinguish this binding's subscriptions. */
   get uniqueID(): string {
     return this._uniqueID;
   }
+  /** Object receiving the display value. Replacing it updates the binding. */
   get target(): IBaseObject | null {
     return this._target;
   }
@@ -681,6 +692,7 @@ export class Binding extends BaseObject implements IBinding {
       this._update();
     }
   }
+  /** Object supplying the model value. Replacing it updates the binding. */
   get source(): any {
     return this._source;
   }
@@ -689,12 +701,15 @@ export class Binding extends BaseObject implements IBinding {
       this._update();
     }
   }
+  /** Path to the bound property on the target. */
   get targetPath(): string[] {
     return this._tgtPath;
   }
+  /** Path to the bound property on the source. */
   get sourcePath(): string[] {
     return this._srcPath;
   }
+  /** Reads or writes the source property. Writes require a resolved path and ignore undefined. */
   get sourceValue(): any {
     let res: any = null;
     if (this._srcPath.length === 0) {
@@ -712,6 +727,7 @@ export class Binding extends BaseObject implements IBinding {
     const prop = this._srcPath[this._srcPath.length - 1];
     setProp(this._srcEnd, prop, v);
   }
+  /** Reads or writes the target property. Writes require a resolved path and ignore undefined. */
   get targetValue(): any {
     let res: any = null;
     if (this._tgtPath.length === 0) {
@@ -729,12 +745,15 @@ export class Binding extends BaseObject implements IBinding {
     const prop = this._tgtPath[this._tgtPath.length - 1];
     setProp(this._tgtEnd, prop, v);
   }
+  /** Whether this binding keeps a fixed source object. */
   get isSourceFixed(): boolean {
     return this._srcFixed;
   }
+  /** Direction and timing of updates between the two properties. */
   get mode(): BINDING_MODE {
     return this._mode;
   }
+  /** Translates values between endpoints. Replacing it updates the binding. */
   get converter(): IConverter | null {
     return this._converter;
   }
@@ -744,6 +763,7 @@ export class Binding extends BaseObject implements IBinding {
       this._update();
     }
   }
+  /** Argument supplied to the converter. Changes trigger a binding update. */
   get param(): any {
     return this._param;
   }
@@ -753,6 +773,7 @@ export class Binding extends BaseObject implements IBinding {
       this._update();
     }
   }
+  /** Temporarily disconnects the endpoints. Re-enabling restores the saved binding state. */
   get isDisabled(): boolean {
     return !!this._state;
   }
@@ -780,6 +801,7 @@ export class Binding extends BaseObject implements IBinding {
     }
   }
 
+  /** Application associated with this binding. */
   get app(): IBaseObject | null {
     return sys.getApp();
   }

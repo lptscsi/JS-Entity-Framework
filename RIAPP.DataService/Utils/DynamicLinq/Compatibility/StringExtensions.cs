@@ -1,4 +1,5 @@
-﻿// ReSharper disable once CheckNamespace
+﻿#nullable enable annotations
+// ReSharper disable once CheckNamespace
 namespace System;
 
 internal static class StringExtensions

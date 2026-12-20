@@ -31,26 +31,38 @@ function isPropBag(obj: any): obj is IPropertyBag {
     return !!obj && obj.isPropertyBag;
 }
 
+/** SysUtils resolves binding paths and discovers capabilities exposed by framework objects. */
 export class SysUtils {
     // DUMMY implementations
+    /** Looks up the converter requested by a binding. */
     static getConverter: (name: string) => IConverter | null = (name) => { return null; };
+    /** Returns the application used by the binding infrastructure. */
     static getApp: () => IBaseObject | null = () => { return null; };
 
+    /** Tests whether an object represents a live binding. */
     static isBinding: (obj: any) => boolean = () => { return false; };
+    /** Tests whether properties can be accessed through a dynamic property bag. */
     static readonly isPropBag: (obj: any) => obj is IPropertyBag = isPropBag;
 
     // DUMMY implementations collection
+    /** Recognizes objects exposing the collection interface. */
     static isCollection: (obj: any) => obj is ICollection<any> = dummyIsCollection;
+    /** Lookup hook for resolving a collection item by property. Defaults to returning null. */
     static getItemByProp: (obj: any, prop: string) => any = () => { return null; };
+    /** Recognizes an error carrying item validation results. */
     static isValidationError: (obj: any) => obj is IValidationError = dummyIsValidationError;
     // System  Helper functions
+    /** Tests for the JRIApp object marker. */
     static isBaseObj: (obj: any) => obj is IBaseObject = dummyIsBaseObj;
+    /** Checks whether the object supports edit sessions. */
     static isEditable(obj: any): obj is IEditable {
         return sys.isBaseObj(obj) && isHasProp(obj, "isEditing") && isFunc((<any>obj).beginEdit) && isFunc((<any>obj).endEdit) && isFunc((<any>obj).cancelEdit);
     }
+    /** Checks whether the object supports submitting pending edits. */
     static isSubmittable(obj: any): obj is ISubmittable {
         return sys.isBaseObj(obj) && isHasProp(obj, "isCanSubmit") && isFunc((<any>obj).submitChanges);
     }
+    /** Checks whether validation messages can be observed. */
     static isErrorNotification(obj: any): obj is IErrorNotification {
         if (!obj) {
             return false;
@@ -61,12 +73,14 @@ export class SysUtils {
         const tmp = obj.getIErrorNotification();
         return !!tmp && isFunc(tmp.getIErrorNotification);
     }
+    /** Tests whether validation results are exposed. */
     static isValidatable(obj: any): obj is IValidatable {
         if (!obj) {
             return false;
         }
         return "validationErrors" in obj;
     }
+    /** Resolves the validation notification provider for an object. */
     static getErrorNotification(obj: any): IErrorNotification | null {
         if (!obj) {
             return null;
@@ -79,6 +93,7 @@ export class SysUtils {
 
         return null;
     }
+    /** Resolves the interface that controls editing for an object. */
     static getEditable(obj: any): IEditable | null {
         if (!obj) {
             return null;
@@ -91,6 +106,7 @@ export class SysUtils {
 
         return null;
     }
+    /** Resolves the interface used to submit changes for an object. */
     static getSubmittable(obj: any): ISubmittable | null {
         if (!obj) {
             return null;
@@ -103,6 +119,7 @@ export class SysUtils {
 
         return null;
     }
+    /** Measures a delimited expression while accounting for nesting and quoted text. */
     static getBraceLen(val: string, start: number, brace: BRACKETS): number {
         let i: number, cnt = 0, ch: string, literal: string | null = null, test = 0;
         const len = val.length;
@@ -182,6 +199,7 @@ export class SysUtils {
         }
         return cnt;
     }
+    /** Splits a property path into steps for traversal. */
     static getPathParts(path: string | null | undefined): string[] {
         if (!path) {
             return [];
@@ -232,6 +250,7 @@ export class SysUtils {
 
         return parts;
     }
+    /** Reads a named property through the appropriate access mechanism. */
     static getProp(obj: any, prop: string): any {
         if (!prop) {
             return obj;
@@ -257,6 +276,7 @@ export class SysUtils {
 
         return obj[prop];
     }
+    /** Writes a property through the appropriate access mechanism. */
     static setProp(obj: any, prop: string, val: any): void {
         if (!prop) {
             throw new Error("Invalid operation: Empty Property name");
@@ -282,6 +302,7 @@ export class SysUtils {
         obj[prop] = val;
     }
     // the object that directly has this property (last object in chain obj1.obj2.lastObj)
+    /** Finds the object containing the last property in a path. */
     static resolveOwner(root: any, path: string): any {
         if (!path) {
             return root;
@@ -296,9 +317,11 @@ export class SysUtils {
         }
         return res;
     }
+    /** Follows a property path from the supplied root to its value. */
     static resolvePath(root: any, path: string): any {
         return sys.resolvePath2(root, sys.getPathParts(path));
     }
+    /** Follows pre-split path components, returning the root for an empty path. */
     static resolvePath2(root: any, srcParts: string[]): any {
         if (isNt(root)) {
             return root;
@@ -318,6 +341,7 @@ export class SysUtils {
 
         return obj;
     }
+    /** Sends a property change notification through the object's event dispatcher. */
     static raiseProp(obj: IBaseObject, path: string): void {
         // in case of complex name like: prop1.prop2.prop3
         const parts = sys.getPathParts(path),

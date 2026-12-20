@@ -1,43 +1,27 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Поля
-    /// </summary>
+    /// <summary>Identifies a field's role in materialization and updates.</summary>
     public enum FieldType
     {
-        /// <summary>
-        /// Обычное
-        /// </summary>
+        /// <summary>Ordinary stored field.</summary>
         None = 0,
         
-        /// <summary>
-        /// Только на клиенте
-        /// </summary>
+        /// <summary>Client-managed field omitted from server results.</summary>
         ClientOnly = 1,
 
-        /// <summary>
-        /// Вычисляемое
-        /// </summary>
+        /// <summary>Computed client field based on other values.</summary>
         Calculated = 2,
 
-        /// <summary>
-        /// Навигация
-        /// </summary>
+        /// <summary>Relationship reference populated through an association.</summary>
         Navigation = 3,
 
-        /// <summary>
-        /// Временной отпечаток
-        /// </summary>
+        /// <summary>Version field used to detect concurrent updates.</summary>
         RowTimeStamp = 4,
 
-        /// <summary>
-        /// Объект
-        /// </summary>
+        /// <summary>Complex field containing nested values.</summary>
         Object = 5,
 
-        /// <summary>
-        /// Вычисляемое на сервере
-        /// </summary>
+        /// <summary>Value supplied by the server rather than the client.</summary>
         ServerCalculated = 6
     }
 }

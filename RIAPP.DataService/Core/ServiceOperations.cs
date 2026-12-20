@@ -11,6 +11,13 @@ using System.Threading.Tasks;
 
 namespace RIAPP.DataService.Core
 {
+    /// <summary>Applies row mutations and validates the resulting models.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    /// <param name="domainService">Domain service handling the request.</param>
+    /// <param name="operations">Service responsible for mapping and invoking row handlers.</param>
+    /// <param name="entityVersion">Provider of original and parent entities.</param>
+    /// <param name="dataHelper">Field and argument conversion service.</param>
+    /// <param name="validation">Validator for submitted field values.</param>
     public class ServiceOperations<TService>(
         TService domainService,
         IServiceOperationsHelper<TService> operations,
@@ -29,6 +36,7 @@ namespace RIAPP.DataService.Core
 
         #endregion
 
+        /// <summary>Releases resources associated with row processing.</summary>
         public void Dispose()
         {
             // NOOP
@@ -36,6 +44,7 @@ namespace RIAPP.DataService.Core
 
         #region IServiceOperations
 
+        /// <inheritdoc/>
         public async Task InsertEntity(RunTimeMetadata metadata, RowInfo rowInfo)
         {
             DbSetInfo dbSetInfo = rowInfo.GetDbSetInfo();
@@ -63,6 +72,7 @@ namespace RIAPP.DataService.Core
             }
         }
 
+        /// <inheritdoc/>
         public async Task UpdateEntity(RunTimeMetadata metadata, RowInfo rowInfo)
         {
             DbSetInfo dbSetInfo = rowInfo.GetDbSetInfo();
@@ -93,6 +103,7 @@ namespace RIAPP.DataService.Core
             }
         }
 
+        /// <inheritdoc/>
         public async Task DeleteEntity(RunTimeMetadata metadata, RowInfo rowInfo)
         {
             DbSetInfo dbSetInfo = rowInfo.GetDbSetInfo();
@@ -121,6 +132,7 @@ namespace RIAPP.DataService.Core
             }
         }
 
+        /// <inheritdoc/>
         public async Task<bool> ValidateEntity(RunTimeMetadata metadata, RequestContext requestContext)
         {
             RowInfo rowInfo = requestContext.CurrentRowInfo;

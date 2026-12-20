@@ -6,66 +6,53 @@ using System.Linq;
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Результат выполнения запроса на выборку данных
-    /// </summary>
+    /// <summary>Holds handler results before conversion to wire rows.</summary>
     public class QueryResult
     {
         private readonly Lazy<SubResultList> _subResults = new(() => [], true);
 
-        /// <summary>
-        /// Общее количество записей
-        /// </summary>
+        /// <summary>Provides the optional count before page limits are applied.</summary>
         public int? totalCount { get; set; }
 
-        /// <summary>
-        /// Результат (записи)
-        /// </summary>
+        /// <summary>Supplies the entity sequence to convert.</summary>
         public IEnumerable<object> result { get; set; } = [];
 
-        /// <summary>
-        /// Дополнительные данные (любой формат)
-        /// </summary>
+        /// <summary>Carries optional handler-specific data for the caller.</summary>
         public object? extraInfo { get; set; }
 
-        /// <summary>
-        /// Добавочные наборы данных
-        /// </summary>
+        /// <summary>Supplies related entities grouped by set.</summary>
         public SubResultList subResults => _subResults.Value;
     }
 
-    /// <summary>
-    /// Результат выполнения запросса
-    /// </summary>
-    /// <typeparam name="T"></typeparam>
+    /// <summary>Wraps a typed sequence for the query middleware.</summary>
+    /// <typeparam name="T">Entity type returned by the handler.</typeparam>
     public class QueryResult<T> : QueryResult
         where T : class
     {
+        /// <summary>Creates an empty result without a total count.</summary>
         public QueryResult()
             : this(Enumerable.Empty<T>(), null)
         {
         }
 
+        /// <summary>Wraps a sequence without computing its size.</summary>
+        /// <param name="result">Entities to expose through the query.</param>
         public QueryResult(IEnumerable<T> result)
             : this(result, null)
         {
         }
 
-        /// <summary>
-        /// Конструктор
-        /// </summary>
-        /// <param name="result"></param>
-        /// <param name="totalCount"></param>
+        /// <summary>Supplies a result sequence and an optional independent count.</summary>
+        /// <param name="result">Entities to expose through the query.</param>
+        /// <param name="totalCount">Filtered count before paging, or null if omitted.</param>
         public QueryResult(IEnumerable<T> result, int? totalCount)
         {
             base.result = result;
             base.totalCount = totalCount;
         }
 
-        /// <summary>
-        /// Возвращает результат
-        /// </summary>
-        /// <returns></returns>
+        /// <summary>Exposes the handler's typed sequence.</summary>
+        /// <returns>The original sequence without additional enumeration.</returns>
         public IEnumerable<T> getResult()
         {
             return (IEnumerable<T>)result;

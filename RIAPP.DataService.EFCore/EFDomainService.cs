@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using RIAPP.DataService.Core;
 using RIAPP.DataService.Core.Exceptions;
@@ -18,11 +18,17 @@ using DataType = RIAPP.DataService.Core.Types.DataType;
 
 namespace RIAPP.DataService.EFCore
 {
+    /// <summary>Provides model discovery and transactional persistence for a domain service backed by <typeparamref name="TDB"/>.</summary>
+    /// <typeparam name="TDB">EF Core context used by the domain service.</typeparam>
+    /// <param name="serviceContainer">Dependencies for the current domain service.</param>
+    /// <param name="db">Optional context supplied and disposed by the caller.</param>
     public abstract class EFDomainService<TDB>(IServiceContainer serviceContainer, TDB db = default(TDB)) : BaseDomainService(serviceContainer)
        where TDB : DbContext
     {
         private bool _ownsDb;
 
+        /// <summary>Gets the supplied context or lazily creates and retains a service-owned context.</summary>
+        /// <value>The same context for the service lifetime. The caller retains ownership of an injected context.</value>
         public TDB DB
         {
             get
@@ -39,6 +45,8 @@ namespace RIAPP.DataService.EFCore
             }
         }
 
+        /// <summary>Releases the context created by this service and delegates remaining cleanup to the base service.</summary>
+        /// <param name="isDisposing">True for explicit disposal of managed resources.</param>
         protected override void Dispose(bool isDisposing)
         {
             if (db != null && _ownsDb)
@@ -52,12 +60,18 @@ namespace RIAPP.DataService.EFCore
         }
 
         #region Overridable Methods
+        /// <summary>Creates the context on first access when none was supplied.</summary>
+        /// <returns>A new service-owned context constructed using its public parameterless constructor.</returns>
         protected virtual TDB CreateDataContext()
         {
             return Activator.CreateInstance<TDB>();
         }
 
 
+        /// <summary>Validates tracked changes and saves them in an independent transaction.</summary>
+        /// <returns>A task that completes after the transaction scope has completed and been disposed.</returns>
+        /// <remarks>The scope uses RequiresNew, read committed isolation, a one-minute timeout and asynchronous flow. Validation precedes SaveChangesAsync. Only a successful save completes the scope.</remarks>
+        /// <exception cref="RIAPP.DataService.Core.Exceptions.ConcurrencyException">EF reports a concurrent change or deletion. The inner exception retains the provider failure.</exception>
         protected override async Task ExecuteChangeSet()
         {
             try
@@ -69,7 +83,6 @@ namespace RIAPP.DataService.EFCore
                         Timeout = TimeSpan.FromMinutes(1.0)
                     }, TransactionScopeAsyncFlowOption.Enabled))
                 {
-                    // can be commented if not needed
                     this.ValidateEntities();
 
                     await DB.SaveChangesAsync();
@@ -79,46 +92,33 @@ namespace RIAPP.DataService.EFCore
             }
             catch (DbUpdateConcurrencyException ex)
             {
-                throw new ConcurrencyException(ex.Message);
+                throw new ConcurrencyException("The record was changed or removed. Reload the data and try again.", ex);
             }
         }
 
-        /// <summary>
-        /// Возвращает метаданные для работы сервиса
-        /// </summary>
-        /// <param name="isDraft"></param>
-        /// <param name="dataServiceEntityTypes"></param>
-        /// <returns></returns>
+        /// <summary>Builds entity sets and associations from the selected EF Core model types.</summary>
+        /// <param name="isDraft">Draft flag accepted by the base contract. Both modes inspect the same model.</param>
+        /// <param name="dataServiceEntityTypes">Optional subset of CLR entity types to include.</param>
+        /// <returns>Design-time metadata with primary key components in model order.</returns>
+        /// <remarks>Only non-owned roots become sets. A foreign key with either navigation can describe a relationship between selected sets. Owned references expand into nested fields. Owned collections and back references are skipped.</remarks>
         protected override DesignTimeMetadata GetDesignTimeMetadata(bool isDraft, List<Type> dataServiceEntityTypes = null)
         {
             DesignTimeMetadata metadata = new DesignTimeMetadata();
-            IModel dbModel = DB.Model;
-            IEntityType[] allEntities = [.. dbModel.GetEntityTypes()];
-            IEntityType[] plainEntities = [.. allEntities.Where(t => !t.IsOwned())];
-
-            Dictionary<string, IEntityType> ownedTypesMap = allEntities.Where(t => t.IsOwned()).ToDictionary(t => t.Name);
             HashSet<Type> chosenTypes = dataServiceEntityTypes?.ToHashSet();
-
-            foreach (IEntityType entityInfo in plainEntities)
+            var entities = DB.Model.GetEntityTypes().Where(e => !e.IsOwned()
+                && (chosenTypes == null || chosenTypes.Contains(e.ClrType))).ToHashSet();
+            foreach (var entity in entities)
             {
-                if (chosenTypes != null && !chosenTypes.Contains(entityInfo.ClrType))
-                {
-                    continue;
-                }
-
-                IEnumerable<IProperty> edmProps = [.. entityInfo.GetProperties().Where(p => !p.IsShadowProperty())];
-                // IEnumerable<string> edmProps1 = entityInfo.GetNavigations().Select(n => n.ForeignKey.DeclaringEntityType.Name).ToArray();
-                IEnumerable<INavigation> ownedTypes = [.. entityInfo.GetNavigations().Where(n => ownedTypesMap.ContainsKey(n.ForeignKey.DeclaringEntityType.Name))];
-
-                FieldsList fields = GenerateFieldInfos(edmProps, ownedTypes, ownedTypesMap);
-
-                DbSetInfo dbSetInfo = new(entityInfo.ClrType.Name, fields);
-
-                dbSetInfo.SetEntityType(entityInfo.ClrType);
+                DbSetInfo dbSetInfo = new(entity.ClrType.Name, GenerateFieldInfos(entity));
+                dbSetInfo.SetEntityType(entity.ClrType);
                 metadata.DbSets.Add(dbSetInfo);
-                GenerateAssociations(metadata, entityInfo, dbSetInfo);
+                foreach (var key in entity.GetForeignKeys())
+                {
+                    if (!key.IsOwnership && entities.Contains(key.PrincipalEntityType)
+                        && (key.DependentToPrincipal != null || key.PrincipalToDependent != null))
+                        GenerateAssociation(metadata, key);
+                }
             }
-
             return metadata;
         }
 
@@ -126,6 +126,9 @@ namespace RIAPP.DataService.EFCore
 
         #region helper methods
         #region Complex Type Fields
+        /// <summary>Applies column, length and mapping attributes to a nested field.</summary>
+        /// <param name="fieldInfo">Metadata governing the field's representation.</param>
+        /// <param name="propInfo">Reflected property to describe.</param>
         private void UpdateNestedFieldInfo(Field fieldInfo, PropertyInfo propInfo)
         {
             fieldInfo.fieldType = FieldType.None;
@@ -163,6 +166,9 @@ namespace RIAPP.DataService.EFCore
             }
         }
 
+        /// <summary>Populates fields for supported properties of a nested CLR object.</summary>
+        /// <param name="parentField">Complex field that receives the nested definitions.</param>
+        /// <param name="nestedType">CLR type of the nested object.</param>
         private void GenerateNestedFieldInfos(Field parentField, Type nestedType)
         {
             PropertyInfo[] nestedProps = [.. nestedType.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)];
@@ -205,50 +211,43 @@ namespace RIAPP.DataService.EFCore
         }
         #endregion
 
-        private void GenerateAssociation(DesignTimeMetadata metadata, INavigation childToParentNav)
+        /// <summary>Adds a relationship between selected entity sets using the foreign key and available navigations.</summary>
+        /// <param name="metadata">Design-time schema receiving the association.</param>
+        /// <param name="key">Foreign key connecting the dependent and principal entity types.</param>
+        private static void GenerateAssociation(DesignTimeMetadata metadata, IForeignKey key)
         {
-            INavigation inverseNavigation = childToParentNav.Inverse; //.FindInverse();
-            string assoc_name = string.Format("{0}_{1}", inverseNavigation.Name, childToParentNav.Name);
-            // Console.WriteLine($"Generate association: {assoc_name}");
+            string parent = key.PrincipalEntityType.ClrType.Name;
+            string child = key.DeclaringEntityType.ClrType.Name;
+            string toParent = key.DependentToPrincipal?.Name;
+            string toChildren = key.PrincipalToDependent?.Name;
+            string name = toParent != null && toChildren != null
+                ? $"{toChildren}_{toParent}"
+                : $"{parent}_{child}_{toParent ?? toChildren}";
+            if (metadata.Associations.Any(a => a.name == name))
+                return;
 
-            Association assoc = metadata.Associations.Where(a => a.name == assoc_name).FirstOrDefault();
-            if (assoc == null)
+            Association association = new()
             {
-                IProperty[] principalProps = [.. inverseNavigation.ForeignKey.PrincipalKey.Properties];
-                IProperty[] childProps = [.. childToParentNav.ForeignKey.Properties];
-
-                assoc = new Association
+                name = name,
+                parentDbSetName = parent,
+                childDbSetName = child,
+                childToParentName = toParent,
+                parentToChildrenName = toChildren
+            };
+            for (int i = 0; i < key.Properties.Count; i++)
+            {
+                association.fieldRels.Add(new FieldRel
                 {
-                    name = assoc_name
-                };
-                IEntityType parentEntity = inverseNavigation.DeclaringEntityType;
-                IEntityType childEntity = childToParentNav.DeclaringEntityType;
-
-                assoc.parentDbSetName = parentEntity.ClrType.Name;
-                assoc.childDbSetName = childEntity.ClrType.Name;
-                assoc.childToParentName = childToParentNav.Name;
-
-                if (inverseNavigation != null)
-                {
-                    assoc.parentToChildrenName = inverseNavigation.Name;
-                }
-
-                int i = 0;
-                foreach (IProperty pkProp in principalProps)
-                {
-                    FieldRel frel = new FieldRel
-                    {
-                        childField = childProps?[i]?.Name,
-                        parentField = pkProp.Name
-                    };
-                    assoc.fieldRels.Add(frel);
-                    ++i;
-                }
-
-                metadata.Associations.Add(assoc);
+                    childField = key.Properties[i].Name,
+                    parentField = key.PrincipalKey.Properties[i].Name
+                });
             }
+            metadata.Associations.Add(association);
         }
 
+        /// <summary>Maps EF property constraints and persistence behavior to field metadata.</summary>
+        /// <param name="fieldInfo">Metadata governing the field's representation.</param>
+        /// <param name="edmProp">EF model property being inspected.</param>
         private void UpdateFieldInfo(Field fieldInfo, IProperty edmProp)
         {
             fieldInfo.isAutoGenerated = isAutoGenerated(edmProp);
@@ -275,131 +274,64 @@ namespace RIAPP.DataService.EFCore
             }
         }
 
-        private void GenerateOwnedTypeFieldInfos(Field parentField, IEntityType ownedType, IEnumerable<INavigation> nestedOwnedTypes, Dictionary<string, IEntityType> ownedMap)
+        /// <summary>Builds scalar fields and nested fields for owned references.</summary>
+        /// <param name="entity">EF entity type whose members are exposed.</param>
+        /// <returns>The entity fields with key ordinals derived from the EF primary key.</returns>
+        private FieldsList GenerateFieldInfos(IEntityType entity)
         {
-            parentField.fieldType = FieldType.Object;
-
-            foreach (INavigation ownedNavigation in nestedOwnedTypes)
+            FieldsList fields = [];
+            foreach (var navigation in entity.GetNavigations())
             {
-                Field fieldInfo = new Field { fieldName = ownedNavigation.Name };
-                string nm = ownedNavigation.ForeignKey.DeclaringEntityType.Name;
-                IEntityType nestedOwnedType2 = ownedMap[nm];
-                IEnumerable<INavigation> nestedOwnedTypes2 = [.. nestedOwnedType2.GetNavigations().Where(n => ownedMap.ContainsKey(n.ForeignKey.DeclaringEntityType.Name))];
-                GenerateOwnedTypeFieldInfos(fieldInfo, nestedOwnedType2, nestedOwnedTypes2, ownedMap);
-                parentField.nested.Add(fieldInfo);
+                if (!navigation.ForeignKey.IsOwnership || navigation.IsOnDependent || navigation.IsCollection)
+                    continue;
+
+                Field owned = new() { fieldName = navigation.Name, fieldType = FieldType.Object };
+                owned.nested.AddRange(GenerateFieldInfos(navigation.TargetEntityType));
+                fields.Add(owned);
             }
 
-            IProperty[] edmProps = [.. ownedType.GetProperties().Where(p => !p.IsShadowProperty())];
-            DataService.Utils.IValueConverter valueConverter = ServiceContainer.ValueConverter;
-
-            foreach (IProperty edmProp in edmProps)
+            var converter = ServiceContainer.ValueConverter;
+            var keys = entity.FindPrimaryKey()?.Properties.Where(p => !p.IsShadowProperty()).ToArray() ?? [];
+            foreach (var property in entity.GetProperties().Where(p => !p.IsShadowProperty()))
             {
-                bool isContinue = false;
-                Field fieldInfo = new Field { fieldName = edmProp.Name };
-
+                Field field = new() { fieldName = property.Name };
                 try
                 {
-                    fieldInfo.dataType = edmProp.ClrType.IsArrayType() ? DataType.None : valueConverter.DataTypeFromType(edmProp.ClrType);
+                    field.dataType = property.ClrType.IsArrayType() ? DataType.None : converter.DataTypeFromType(property.ClrType);
                 }
                 catch (UnsupportedTypeException)
                 {
-                    // Console.WriteLine($"{edmProp.Name} unsupported type {edmProp.ClrType.FullName}");
+                    if (!entity.IsOwned() || !property.ClrType.IsClass)
+                        continue;
+                    GenerateNestedFieldInfos(field, property.ClrType);
+                }
 
-                    // complex type
-                    if (edmProp.ClrType.IsClass)
+                if (field.fieldType != FieldType.Object)
+                {
+                    UpdateFieldInfo(field, property);
+                    int index = Array.IndexOf(keys, property);
+                    if (!entity.IsOwned() && index >= 0)
                     {
-                        GenerateNestedFieldInfos(fieldInfo, edmProp.ClrType);
-                    }
-                    else
-                    {
-                        isContinue = true;
-                    }
-                }
-
-                if (isContinue)
-                {
-                    continue;
-                }
-
-                if (fieldInfo.fieldType != FieldType.Object)
-                {
-                    UpdateFieldInfo(fieldInfo, edmProp);
-                }
-
-                parentField.nested.Add(fieldInfo);
-            }
-        }
-
-        private FieldsList GenerateFieldInfos(IEnumerable<IProperty> edmProps, IEnumerable<INavigation> ownedTypes, Dictionary<string, IEntityType> ownedMap)
-        {
-            FieldsList fieldInfos = [];
-            short pkNum = 0;
-            // Console.WriteLine($"Generate fields: {entityInfo.Name} FieldsCount: {edmProps.Count()}");
-
-            foreach (INavigation ownedNavigation in ownedTypes)
-            {
-                Field fieldInfo = new Field { fieldName = ownedNavigation.Name };
-                string nm = ownedNavigation.ForeignKey.DeclaringEntityType.Name;
-                IEntityType ownedType = ownedMap[nm];
-                IEnumerable<INavigation> nestedOwnedTypes = [.. ownedType.GetNavigations().Where(n => ownedMap.ContainsKey(n.ForeignKey.DeclaringEntityType.Name))];
-                GenerateOwnedTypeFieldInfos(fieldInfo, ownedType, nestedOwnedTypes, ownedMap);
-                fieldInfos.Add(fieldInfo);
-            }
-
-            DataService.Utils.IValueConverter valueConverter = ServiceContainer.ValueConverter;
-
-            foreach (IProperty edmProp in edmProps)
-            {
-                bool isContinue = false;
-                Field fieldInfo = new Field { fieldName = edmProp.Name };
-
-                try
-                {
-                    fieldInfo.dataType = edmProp.ClrType.IsArrayType() ? DataType.None : valueConverter.DataTypeFromType(edmProp.ClrType);
-                }
-                catch (UnsupportedTypeException)
-                {
-                    // Console.WriteLine($"{edmProp.Name} unsupported type {edmProp.ClrType.FullName}");
-                    isContinue = true;
-                }
-
-                if (isContinue)
-                {
-                    continue;
-                }
-
-                if (fieldInfo.fieldType != FieldType.Object)
-                {
-                    UpdateFieldInfo(fieldInfo, edmProp);
-
-                    if (edmProp.IsPrimaryKey())
-                    {
-                        ++pkNum;
-                        fieldInfo.isPrimaryKey = pkNum;
-                        fieldInfo.isReadOnly = true;
+                        field.isPrimaryKey = checked((short)(index + 1));
+                        field.isReadOnly = true;
                     }
                 }
-
-                fieldInfos.Add(fieldInfo);
+                fields.Add(field);
             }
-
-            return fieldInfos;
+            return fields;
         }
 
-        private void GenerateAssociations(DesignTimeMetadata metadata, IEntityType entityInfo, DbSetInfo dbSetInfo)
-        {
-            IEnumerable<INavigation> childToParentNavs = entityInfo.GetNavigations().Where(n => n.IsOnDependent /*IsDependentToPrincipal() */);
-            foreach (INavigation childToParentNav in childToParentNavs)
-            {
-                GenerateAssociation(metadata, childToParentNav);
-            }
-        }
-
+        /// <summary>Checks whether EF generates the property on insertion.</summary>
+        /// <param name="prop">EF model property being inspected.</param>
+        /// <returns>True for properties configured with generation on add.</returns>
         private bool isAutoGenerated(IProperty prop)
         {
             return prop.ValueGenerated == ValueGenerated.OnAdd;
         }
 
+        /// <summary>Checks whether EF ignores writes before and after saving.</summary>
+        /// <param name="prop">EF model property being inspected.</param>
+        /// <returns>True when both save behaviors ignore the property.</returns>
         private bool isNotMapped(IProperty prop)
         {
             return prop.GetBeforeSaveBehavior() == PropertySaveBehavior.Ignore && prop.GetAfterSaveBehavior() == PropertySaveBehavior.Ignore;

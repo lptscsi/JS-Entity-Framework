@@ -3,15 +3,16 @@ using System;
 
 namespace Pipeline.Extensions
 {
+    /// <summary>Builds conditional branches that can rejoin the main pipeline.</summary>
     public static class UseWhenExtensions
     {
-        /// <summary>
-        /// Conditionally creates a branch in the request pipeline that is rejoined to the main pipeline.
-        /// </summary>
-        /// <param name="app"></param>
-        /// <param name="predicate">Invoked with the request environment to determine if the branch should be taken</param>
-        /// <param name="configuration">Configures a branch to take</param>
-        /// <returns></returns>
+        /// <summary>Runs a branch for matching requests and reconnects it to the following stage.</summary>
+        /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+        /// <typeparam name="TContext">Request context passed through the pipeline.</typeparam>
+        /// <param name="app">Pipeline builder to extend.</param>
+        /// <param name="predicate">Condition selecting the branch for a request.</param>
+        /// <param name="configuration">Delegate configuring the branch.</param>
+        /// <returns>The original pipeline builder.</returns>
         public static IPipelineBuilder<TService, TContext> UseWhen<TService, TContext>(this IPipelineBuilder<TService, TContext> app, Predicate<TContext> predicate, Action<IPipelineBuilder<TService, TContext>> configuration)
              where TService : BaseDomainService
              where TContext : IRequestContext

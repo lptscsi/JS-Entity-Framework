@@ -10,24 +10,27 @@ using System.Xml.Linq;
 
 namespace RIAPP.DataService.Core.Metadata
 {
-    /// <summary>
-    /// Метаданные для времени разработки
-    /// </summary>
+    /// <summary>Holds editable service metadata before runtime validation.</summary>
     public class DesignTimeMetadata
     {
         // private static readonly XNamespace NS_XAML_PRESENTATION = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         private static readonly XNamespace NS_DATA = $"clr-namespace:{typeof(DbSetInfo).Namespace};assembly={typeof(DbSetInfo).Assembly.GetName().Name}";
         private static readonly XNamespace NS_XAML = "http://schemas.microsoft.com/winfx/2006/xaml";
 
+        /// <summary>Lists the entity sets in the schema.</summary>
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
         public DbSetInfoList DbSets { get; } = [];
 
+        /// <summary>Describes the relationships between sets.</summary>
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
         public AssocList Associations { get; } = [];
 
+        /// <summary>Lists additional TypeScript imports for generated clients.</summary>
         public List<string> TypeScriptImports = [];
 
 
+        /// <summary>Writes the schema as XML.</summary>
+        /// <returns>The serialized metadata document.</returns>
         public string ToXML()
         {
             Type dbSetType = DbSets.Any() ? DbSets.First().GetEntityType() : GetType();
@@ -82,6 +85,9 @@ namespace RIAPP.DataService.Core.Metadata
             return xml;
         }
 
+        /// <summary>Reads a service schema from XML.</summary>
+        /// <param name="xml">Serialized schema to parse.</param>
+        /// <returns>The populated design-time model.</returns>
         public static DesignTimeMetadata FromXML(string xml)
         {
             DesignTimeMetadata metadata = new();
@@ -207,11 +213,9 @@ namespace RIAPP.DataService.Core.Metadata
             return metadata;
         }
 
-        /// <summary>
-        ///     Helps to obtain XML for any class type in the form that are usable for the metadata
-        /// </summary>
-        /// <param name="classTypes"></param>
-        /// <returns></returns>
+        /// <summary>Generates XML field definitions from CLR types.</summary>
+        /// <param name="classTypes">CLR types to describe.</param>
+        /// <returns>The combined XML definitions.</returns>
         public static string ClassTypesToXML(IEnumerable<Type> classTypes)
         {
             classTypes = classTypes.Where(t => t.IsClass && !t.IsArray);
@@ -257,6 +261,9 @@ namespace RIAPP.DataService.Core.Metadata
             return xElement.ToString();
         }
 
+        /// <summary>Generates XML for a single CLR model.</summary>
+        /// <param name="classType">CLR type to describe.</param>
+        /// <returns>The XML representation of the model.</returns>
         public static string ClassTypeToXML(Type classType)
         {
             return ClassTypesToXML(new[] { classType });
@@ -266,6 +273,10 @@ namespace RIAPP.DataService.Core.Metadata
 
         private const int MAX_DEPTH = 2;
 
+        /// <summary>Expands property metadata recursively up to the configured depth limit.</summary>
+        /// <param name="props">Properties to include.</param>
+        /// <param name="level">Current nesting depth.</param>
+        /// <returns>Property elements, or an empty sequence beyond the depth limit.</returns>
         private static IEnumerable<XElement> _PropsToXElements(PropertyInfo[] props, int level)
         {
             if (level > MAX_DEPTH)
@@ -317,6 +328,9 @@ namespace RIAPP.DataService.Core.Metadata
                        );
         }
 
+        /// <summary>Serializes field definitions and their nested fields.</summary>
+        /// <param name="fields">Field definitions to process.</param>
+        /// <returns>XML elements representing the supplied field list.</returns>
         private static IEnumerable<XElement> _FieldsToXElements(IFieldsList fields)
         {
             return from fld in fields
@@ -362,6 +376,9 @@ namespace RIAPP.DataService.Core.Metadata
                        );
         }
 
+        /// <summary>Reconstructs field metadata from serialized elements.</summary>
+        /// <param name="xFields">XML elements representing fields.</param>
+        /// <returns>A field list including nested definitions.</returns>
         private static FieldsList _XElementsToFieldList(IEnumerable<XElement> xFields)
         {
             FieldsList fields = [];
@@ -454,6 +471,10 @@ namespace RIAPP.DataService.Core.Metadata
             return fields;
         }
 
+        /// <summary>Resolves a XAML type against the document namespace mappings.</summary>
+        /// <param name="xType">XAML type reference.</param>
+        /// <param name="xdoc">Document supplying namespace declarations.</param>
+        /// <returns>The corresponding CLR type.</returns>
         private static Type _GetTypeFromXType(string xType, XDocument xdoc)
         {
             if (string.IsNullOrEmpty(xType)) { return null; }

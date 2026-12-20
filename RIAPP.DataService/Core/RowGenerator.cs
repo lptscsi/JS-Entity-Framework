@@ -2,9 +2,11 @@
 using RIAPP.DataService.Utils;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace RIAPP.DataService.Core
 {
+    /// <summary>Converts entities into positional wire rows using the set's declared column order.</summary>
     internal class RowGenerator
     {
         private readonly IDataHelper _dataHelper;
@@ -13,6 +15,10 @@ namespace RIAPP.DataService.Core
         private readonly Field[] fieldInfos;
         private readonly Field[] pkInfos;
 
+        /// <summary>Captures the projected fields and primary-key order for the source sequence.</summary>
+        /// <param name="dbSetInfo">Metadata for the entity set.</param>
+        /// <param name="dataSource">Entities to convert in enumeration order.</param>
+        /// <param name="dataHelper">Field and argument conversion service.</param>
         public RowGenerator(DbSetInfo dbSetInfo, IEnumerable<object> dataSource, IDataHelper dataHelper)
         {
             _dbSetInfo = dbSetInfo ?? throw new ArgumentNullException(nameof(dbSetInfo));
@@ -22,29 +28,25 @@ namespace RIAPP.DataService.Core
             pkInfos = _dbSetInfo.GetPKFields();
         }
 
+        /// <summary>Converts the source once while the request scope is active.</summary>
+        /// <returns>Materialized rows in source order.</returns>
+        /// <remarks>Conversion completes before the caller leaves the active request. A missing primary-key value prevents row creation.</remarks>
         public IEnumerable<Row> CreateRows()
         {
-            foreach (object entity in _dataSource)
-            {
-                yield return CreateRow(entity);
-            }
+            // Complete field conversion before leaving the request and its error handler.
+            return _dataSource.Select(CreateRow).ToArray();
         }
 
+        /// <summary>Converts source entities and keeps the first row for each serialized key.</summary>
+        /// <returns>Materialized rows with distinct keys.</returns>
         public IEnumerable<Row> CreateDistinctRows()
         {
-            // map by PK
-            HashSet<string> keys = [];
-            foreach (object entity in _dataSource)
-            {
-                Row row = CreateRow(entity);
-                if (!keys.Contains(row.k))
-                {
-                    keys.Add(row.k);
-                    yield return row;
-                }
-            }
+            return _dataSource.Select(CreateRow).DistinctBy(row => row.k).ToArray();
         }
 
+        /// <summary>Builds a row and its composite key in metadata key order.</summary>
+        /// <param name="entity">Entity whose values participate in this operation.</param>
+        /// <returns>The serialized field values and key.</returns>
         private Row CreateRow(object entity)
         {
             int fieldCnt = fieldInfos.Length;

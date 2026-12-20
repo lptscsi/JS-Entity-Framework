@@ -10,24 +10,29 @@ using System.Text;
 
 namespace RIAPP.DataService.Core.CodeGen
 {
+    /// <summary>Maps CLR models to TypeScript and tracks declarations required by the client.</summary>
+    /// <param name="valueConverter">Converter used to map scalar types.</param>
+    /// <param name="onClientTypeAdded">Callback for newly discovered client types.</param>
     public class DotNet2TS(IValueConverter valueConverter, Action<Type> onClientTypeAdded) : IDisposable
     {
         // a container for available services (something like dependency injection container)
         // maps type name to its definition
         private readonly Dictionary<string, string> _tsTypes = [];
+        private readonly Dictionary<Type, string> _enumAliases = [];
+        private readonly HashSet<string> _enumNames = [];
+
+        /// <summary>Returns the member-name type when this enum is part of the client.</summary>
+        internal string GetEnumAlias(Type type) => _enumAliases.GetValueOrDefault(type);
         private readonly IValueConverter _valueConverter = valueConverter ?? throw new ArgumentNullException(nameof(valueConverter));
         private readonly Action<Type> _onClientTypeAdded = onClientTypeAdded ?? delegate { };
 
-        /// <summary>
-        /// Registers type
-        /// </summary>
-        /// <param name="t"></param>
-        /// <returns>registered type name</returns>
+        /// <summary>Registers a CLR type and its dependencies.</summary>
+        /// <param name="t">CLR type to expose to the client.</param>
+        /// <returns>The TypeScript representation of the type.</returns>
         public string RegisterType(Type t)
         {
             bool isArray = t.IsArray;
             bool isEnumerable = false;
-            bool isEnum = false;
             string result = "any";
 
             try
@@ -57,9 +62,16 @@ namespace RIAPP.DataService.Core.CodeGen
                     return "any";
                 }
 
+                Type underlying = Nullable.GetUnderlyingType(t);
+                if (underlying?.IsEnum == true)
+                {
+                    string nullable = RegisterType(underlying) + " | null";
+                    return isEnumerable ? $"({nullable})[]" : nullable;
+                }
+
                 if (t.IsEnum)
                 {
-                    isEnum = true;
+                    return RegisterComplexType(t, isArray, isEnumerable, true);
                 }
 
                 DataType dtype = _valueConverter.DataTypeFromType(t);
@@ -75,18 +87,16 @@ namespace RIAPP.DataService.Core.CodeGen
             catch (UnsupportedTypeException)
             {
                 //complex type
-                return RegisterComplexType(t, isArray, isEnumerable, isEnum);
+                return RegisterComplexType(t, isArray, isEnumerable, false);
             }
         }
 
-        /// <summary>
-        /// Registers complex type
-        /// </summary>
-        /// <param name="t"></param>
-        /// <param name="isArray"></param>
-        /// <param name="isEnumerable"></param>
-        /// <param name="isEnum"></param>
-        /// <returns>registered type name</returns>
+        /// <summary>Registers a model, enumeration or collection for client generation.</summary>
+        /// <param name="t">CLR type to expose to the client.</param>
+        /// <param name="isArray">True if the registered type is an array.</param>
+        /// <param name="isEnumerable">True if the CLR type is a sequence.</param>
+        /// <param name="isEnum">True for an enumeration.</param>
+        /// <returns>The TypeScript name including any collection suffix.</returns>
         protected internal string RegisterComplexType(Type t, bool isArray, bool isEnumerable, bool isEnum)
         {
             string typeName = isEnum ? t.Name : string.Format("I{0}", t.Name);
@@ -115,11 +125,16 @@ namespace RIAPP.DataService.Core.CodeGen
                         isFirst = false;
                     }
                 }
-                string registeredName = GetTypeInterface(t, typeName, extendsSb?.ToString());
+                if (_enumNames.Contains(typeName))
+                {
+                    throw new InvalidOperationException($"Client type '{typeName}' conflicts with an enum.");
+                }
+                GetTypeInterface(t, typeName, extendsSb?.ToString());
             }
             else
             {
-                string registeredName = GetTSEnum(t, typeName);
+                GetTSEnum(t, typeName);
+                typeName += "Enum";
             }
 
             if (isArray || isEnumerable)
@@ -130,6 +145,9 @@ namespace RIAPP.DataService.Core.CodeGen
             return typeName;
         }
 
+        /// <summary>Appends a documentation comment to generated source.</summary>
+        /// <param name="sb">Destination for the generated text.</param>
+        /// <param name="comment">Optional comment to include in generated source.</param>
         protected internal static void AddComment(StringBuilder sb, string comment)
         {
             sb.AppendLine("/*");
@@ -138,16 +156,19 @@ namespace RIAPP.DataService.Core.CodeGen
             sb.AppendLine("*/");
         }
 
+        /// <summary>Checks whether a client type name has already been claimed.</summary>
+        /// <param name="name">Name used to identify the declaration.</param>
+        /// <returns>True when the name is registered.</returns>
         public bool IsTypeNameRegistered(string name)
         {
-            return _tsTypes.ContainsKey(name);
+            return _tsTypes.ContainsKey(name) || _enumNames.Contains(name);
         }
 
-        /// <summary>
-        ///     converts object to TS interface declaration
-        /// </summary>
-        /// <param name="obj"></param>
-        /// <returns></returns>
+        /// <summary>Renders an interface from the model's exposed properties.</summary>
+        /// <param name="t">CLR type to expose to the client.</param>
+        /// <param name="typeName">Type name emitted to client code.</param>
+        /// <param name="extends">Base interfaces to include in the declaration.</param>
+        /// <returns>The TypeScript interface declaration.</returns>
         protected internal string GetTypeInterface(Type t, string typeName, string extends)
         {
             if (t == typeof(Type))
@@ -193,22 +214,22 @@ namespace RIAPP.DataService.Core.CodeGen
             return _tsTypes[name];
         }
 
-        /// <summary>
-        ///     converts object to TS enum
-        /// </summary>
-        /// <param name="obj"></param>
-        /// <returns></returns>
+        /// <summary>Renders a CLR enumeration for client code.</summary>
+        /// <param name="t">CLR type to expose to the client.</param>
+        /// <param name="typeName">Type name emitted to client code.</param>
+        /// <returns>The TypeScript enum declaration.</returns>
         protected internal string GetTSEnum(Type t, string typeName)
         {
-            string name = typeName;
-            if (string.IsNullOrEmpty(typeName))
+            string name = string.IsNullOrEmpty(typeName) ? t.Name : typeName;
+            string runtimeName = name + "Enum";
+            if (_enumAliases.TryGetValue(t, out string alias))
             {
-                name = RegisterType(t);
+                return _tsTypes[alias + "Enum"];
             }
 
-            if (_tsTypes.ContainsKey(name))
+            if (IsTypeNameRegistered(name) || IsTypeNameRegistered(runtimeName))
             {
-                return _tsTypes[name];
+                throw new InvalidOperationException($"Client enum '{name}' or '{runtimeName}' conflicts with an existing type.");
             }
 
             CommentAttribute commentAttr =
@@ -223,29 +244,23 @@ namespace RIAPP.DataService.Core.CodeGen
                 AddComment(sb, commentAttr.Text);
             }
 
-            sb.AppendFormat("export enum {0}", name);
-            sb.AppendLine();
+            sb.AppendLine($"export enum {runtimeName}");
             sb.AppendLine("{");
-            int[] enumVals = [.. Enum.GetValues(t).Cast<int>()];
-            bool isFirst = true;
-            Array.ForEach(enumVals, val =>
-            {
-                if (!isFirst)
-                {
-                    sb.AppendLine(",");
-                }
-
-                string valname = Enum.GetName(t, val);
-                sb.AppendFormat("\t{0}={1}", valname, val);
-                isFirst = false;
-            }
-                );
-            sb.AppendLine();
+            var members = Enum.GetNames(t).Select(member =>
+                $"\t{member}={Enum.Format(t, Enum.Parse(t, member), "D")}");
+            sb.AppendLine(string.Join("," + Environment.NewLine, members));
             sb.AppendLine("}");
-            _tsTypes.Add(name, sb.ToString());
-            return _tsTypes[name];
+            sb.AppendLine();
+            sb.AppendLine($"export type {name} = keyof typeof {runtimeName};");
+            _enumAliases.Add(t, name);
+            _enumNames.Add(name);
+            _enumNames.Add(runtimeName);
+            _tsTypes.Add(runtimeName, sb.ToString());
+            return _tsTypes[runtimeName];
         }
 
+        /// <summary>Combines the registered interface declarations.</summary>
+        /// <returns>The generated TypeScript declarations.</returns>
         public string GetInterfaceDeclarations()
         {
             Dictionary<string, string>.ValueCollection vals = _tsTypes.Values;
@@ -258,6 +273,9 @@ namespace RIAPP.DataService.Core.CodeGen
             return sb.ToString().TrimEnd('\r', '\n');
         }
 
+        /// <summary>Maps a service scalar type to a client type.</summary>
+        /// <param name="dataType">Service type used for conversion.</param>
+        /// <returns>The TypeScript type name.</returns>
         public static string DataTypeToTypeName(DataType dataType)
         {
             string fieldType = "any";
@@ -287,11 +305,15 @@ namespace RIAPP.DataService.Core.CodeGen
             return fieldType;
         }
 
+        /// <summary>Converts a CLR type to the service type system.</summary>
+        /// <param name="type">CLR type to inspect.</param>
+        /// <returns>The corresponding metadata type.</returns>
         public DataType DataTypeFromDotNetType(Type type)
         {
             return _valueConverter.DataTypeFromType(type);
         }
 
+        /// <summary>Releases the generator's type registration state.</summary>
         void IDisposable.Dispose()
         {
             // NOOP

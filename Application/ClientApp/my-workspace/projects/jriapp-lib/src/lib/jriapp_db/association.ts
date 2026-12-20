@@ -14,11 +14,12 @@ import {
 } from "../jriapp_shared/collection/int";
 import { DELETE_ACTION } from "./const";
 import { DbContext } from "./dbcontext";
-import { DbSet } from "./dbset";
+import { DBSET_EVENTS, DbSet } from "./dbset";
 import { IAssocConstructorOptions, IEntityItem } from "./int";
 
 const utils = Utils, { format } = utils.str, { getNewID, extend, Indexer } = utils.core, arrHelper = utils.arr;
 
+/** Association links records in two sets through matching key fields. */
 export class Association extends BaseObject {
   private _uniqueID: string;
   private _name: string;
@@ -30,22 +31,22 @@ export class Association extends BaseObject {
   private _childFldInfos: IFieldInfo[];
   private _parentToChildrenName: string;
   private _childToParentName: string;
-  private _parentMap: { [key: string]: IEntityItem; };
-  private _childMap: { [key: string]: IEntityItem[]; };
-  private _saveParentFKey: string | null;
-  private _saveChildFKey: string | null;
+  private _parentMap: IIndexer<IEntityItem>;
+  private _childMap: IIndexer<IEntityItem[]>;
+  // Reverse indexes isolate nested edits and also make duplicate additions constant time.
+  private _parentKeys = new WeakMap<IEntityItem, string>();
+  private _childKeys = new WeakMap<IEntityItem, string>();
   private _debounce: Debounce | null;
   private _notifyBound: () => void;
   private _changed: {
     [key: string]: {
       children: IIndexer<IEntityItem>;
-      parent: IEntityItem;
+      parent: IEntityItem | null;
     };
   };
 
   constructor(options: IAssocConstructorOptions) {
     super();
-    const self = this;
     this._uniqueID = getNewID("ass");
     const opts: IAssocConstructorOptions = extend({
       dbContext: null,
@@ -56,7 +57,7 @@ export class Association extends BaseObject {
       parentToChildrenName: null,
       childToParentName: null,
       name: this._uniqueID,
-      onDeleteAction: 'NoAction'
+      onDeleteAction: "NoAction"
     }, options);
 
     this._name = opts.name;
@@ -65,27 +66,27 @@ export class Association extends BaseObject {
     this._parentDS = opts.dbContext.getDbSet(opts.parentName);
     this._childDS = opts.dbContext.getDbSet(opts.childName);
     this._parentFldInfos = opts.parentKeyFields.map((name) => {
-      return self._parentDS.getFieldInfo(name);
+      return this._parentDS.getFieldInfo(name);
     });
     this._childFldInfos = opts.childKeyFields.map((name) => {
-      return self._childDS.getFieldInfo(name);
+      return this._childDS.getFieldInfo(name);
     });
     this._parentToChildrenName = opts.parentToChildrenName;
     this._childToParentName = opts.childToParentName;
     this._parentMap = Indexer();
     this._childMap = Indexer();
     this._bindParentDS();
-    const changed1 = this._mapParentItems(this._parentDS.items);
+    const parentKeys = this._mapParentItems(this._parentDS.items);
     this._bindChildDS();
-    const changed2 = this._mapChildren(this._childDS.items);
-    this._saveParentFKey = null;
-    this._saveChildFKey = null;
+    const childKeys = this._mapChildren(this._childDS.items);
     this._debounce = new Debounce();
     this._changed = Indexer();
-    this._notifyBound = self._notify.bind(self);
-    self._notifyParentChanged(changed1);
-    self._notifyChildrenChanged(changed2);
+    this._notifyBound = this._notify.bind(this);
+    this._notifyParentChanged(parentKeys);
+    this._notifyChildrenChanged(childKeys);
   }
+
+  /** Releases relationship indexes and subscriptions to both sets. */
   override dispose(): void {
     if (this.getIsDisposed()) {
       return;
@@ -96,244 +97,199 @@ export class Association extends BaseObject {
     this._changed = Indexer();
     this._unbindParentDS();
     this._unbindChildDS();
-    this._parentMap = {};
-    this._childMap = {};
+    this._parentMap = Indexer();
+    this._parentKeys = new WeakMap();
+    this._childMap = Indexer();
+    this._childKeys = new WeakMap();
     this._parentFldInfos = [];
     this._childFldInfos = [];
     super.dispose();
   }
-  public override handleError(error: any, source: any): boolean {
+
+  /** Passes failures to the owning error handler and reports whether they were handled. */
+  public override handleError(error: unknown, source: unknown): boolean {
     return (!this._dbContext) ? super.handleError(error, source) : this._dbContext.handleError(error, source);
   }
   protected _bindParentDS(): void {
-    const self = this, ds = this._parentDS;
-    if (!ds) {
-      return;
-    }
-    ds.addOnCollChanged((args) => {
-      self._onParentCollChanged(args);
-    }, self._uniqueID, undefined, TPriority.High);
-    ds.addOnBeginEdit((args) => {
-      self._onParentEdit(args.item, true, false);
-    }, self._uniqueID, undefined, TPriority.High);
-    ds.addOnEndEdit((args) => {
-      self._onParentEdit(args.item, false, args.isCanceled);
-    }, self._uniqueID, undefined, TPriority.High);
-    ds.addOnItemDeleting(() => {
-    }, self._uniqueID, undefined, TPriority.High);
-    ds.addOnStatusChanged((args) => {
-      self._onParentStatusChanged(args.item, args.oldStatus);
-    }, self._uniqueID, undefined, TPriority.High);
-    ds.addOnCommitChanges((args) => {
-      self._onParentCommitChanges(args.item, args.isBegin, args.isRejected, args.status);
-    }, self._uniqueID, undefined, TPriority.High);
+    this._bind(this._parentDS, true);
   }
+
   protected _bindChildDS(): void {
-    const self = this, ds = this._childDS;
+    this._bind(this._childDS, false);
+  }
+
+  private _bind(ds: DbSet, parent: boolean): void {
     if (!ds) {
       return;
     }
-    ds.addOnCollChanged((args) => {
-      self._onChildCollChanged(args);
-    }, self._uniqueID, undefined, TPriority.High);
-    ds.addOnBeginEdit((args) => {
-      self._onChildEdit(args.item, true, false);
-    }, self._uniqueID, undefined, TPriority.High);
-    ds.addOnEndEdit((args) => {
-      self._onChildEdit(args.item, false, args.isCanceled);
-    }, self._uniqueID, undefined, TPriority.High);
-    ds.addOnStatusChanged((args) => {
-      self._onChildStatusChanged(args.item, args.oldStatus);
-    }, self._uniqueID, undefined, TPriority.High);
-    ds.addOnCommitChanges((args) => {
-      self._onChildCommitChanges(args.item, args.isBegin, args.isRejected, args.status);
-    }, self._uniqueID, undefined, TPriority.High);
-  }
-  protected _onParentCollChanged(args: ICollChangedArgs<IEntityItem>): void {
-    const self = this, changedKeys = Indexer();
-    let item: IEntityItem, changed: string[] = [];
-    switch (args.changeType) {
-      case 'Reset':
-        changed = self.refreshParentMap();
-        break;
-      case 'Add':
-        changed = self._mapParentItems(args.items);
-        break;
-      case 'Remove':
-        {
-          for (const item of args.items) {
-            const key = self._unMapParentItem(item);
-            if (!!key) {
-              changedKeys[key] = null;
-            }
-          }
-          changed = Object.keys(changedKeys);
-        }
-        break;
-      case 'Remap':
-        {
-          if (!!args.old_key) {
-            item = this._parentMap[args.old_key];
-            if (!!item) {
-              delete this._parentMap[args.old_key];
-              changed = this._mapParentItems([item]);
-            }
-          }
-        }
-        break;
-      default:
-        throw new Error(format(ERRS.ERR_COLLECTION_CHANGETYPE_INVALID!, args.changeType));
-    }
-    self._notifyParentChanged(changed);
-  }
-  protected _onParentEdit(item: IEntityItem, isBegin: boolean, isCanceled: boolean): void {
-    const self = this;
-    if (isBegin) {
-      self._storeParentFKey(item);
-    } else {
-      if (!isCanceled) {
-        self._checkParentFKey(item);
+    const options: [string, undefined, TPriority] = [this._uniqueID, undefined, TPriority.High];
+    const edit = (item: IEntityItem, begin: boolean, canceled: boolean) =>
+      parent ? this._onParentEdit(item, begin, canceled) : this._onChildEdit(item, begin, canceled);
+    ds.objEvents.on(DBSET_EVENTS.refreshed, ({ item }: { item: IEntityItem }) => {
+      parent ? this._checkParentFKey(item) : this._checkChildFKey(item);
+    }, ...options);
+    ds.addOnCollChanged(args => parent ? this._onParentCollChanged(args) : this._onChildCollChanged(args), ...options);
+    ds.addOnBeginEdit(({ item }) => edit(item, true, false), ...options);
+    ds.addOnEndEdit(({ item, isCanceled }) => edit(item, false, isCanceled), ...options);
+    ds.addOnStatusChanged(({ item, oldStatus }) => {
+      if (parent) {
+        this._onParentStatusChanged(item, oldStatus);
       } else {
-        self._saveParentFKey = null;
+        this._onChildStatusChanged(item, oldStatus);
       }
-    }
+    }, ...options);
+    ds.addOnCommitChanges(({ item, isBegin, isRejected, status }) => {
+      if (parent) {
+        this._onParentCommitChanges(item, isBegin, isRejected, status);
+      } else {
+        this._onChildCommitChanges(item, isBegin, isRejected, status);
+      }
+    }, ...options);
   }
-  protected _onParentCommitChanges(item: IEntityItem, isBegin: boolean, isRejected: boolean, status: ITEM_STATUS): void {
-    const self = this;
-    let fkey: string | null;
-    if (isBegin) {
-      if (isRejected && status === 'Added') {
-        fkey = this._unMapParentItem(item);
-        if (!!fkey) {
-          self._notifyParentChanged([fkey]);
-        }
-        return;
-      } else if (!isRejected && status === 'Deleted') {
-        fkey = this._unMapParentItem(item);
-        if (!!fkey) {
-          self._notifyParentChanged([fkey]);
-        }
-        return;
-      }
 
-      self._storeParentFKey(item);
-    } else {
-      self._checkParentFKey(item);
+  private _commit(item: IEntityItem, begin: boolean, rejected: boolean, status: ITEM_STATUS, parent: boolean): void {
+    if (!begin) {
+      return parent ? this._checkParentFKey(item) : this._checkChildFKey(item);
     }
-  }
-  protected _storeParentFKey(item: IEntityItem): void {
-    const self = this, fkey = self.getParentFKey(item);
-    if (fkey !== null && !!self._parentMap[fkey]) {
-      self._saveParentFKey = fkey;
-    }
-  }
-  protected _checkParentFKey(item: IEntityItem): void {
-    const self = this, savedKey = self._saveParentFKey;
-    self._saveParentFKey = null;
-    let fkey = self.getParentFKey(item);
-    if (fkey !== savedKey) {
-      if (!!savedKey) {
-        // first notify
-        self._notifyChildrenChanged([savedKey]);
-        self._notifyParentChanged([savedKey]);
-        // then delete mapping
-        delete self._parentMap[savedKey];
+    // Disposed items have no matching commit-end event.
+    if ((rejected && status === "Added") || (!rejected && status === "Deleted")) {
+      const key = parent ? this._unMapParentItem(item) : this._unMapChildItem(item);
+      if (key) {
+        parent ? this._notifyParentChanged([key]) : this._notifyChildrenChanged([key]);
       }
+      return;
+    }
+    parent ? this._storeParentFKey(item) : this._storeChildFKey(item);
+  }
 
-      if (!!fkey) {
-        self._mapParentItems([item]);
-        self._notifyChildrenChanged([fkey]);
-        self._notifyParentChanged([fkey]);
-      }
-    }
-  }
-  protected _onParentStatusChanged(item: IEntityItem, _oldStatus: ITEM_STATUS): void {
-    const self = this, newStatus = item._aspect.status;
-    let fkey: string | null = null;
-    let children: IEntityItem[];
-    if (newStatus === 'Deleted') {
-      children = self.getChildItems(item);
-      fkey = this._unMapParentItem(item);
-      switch (self.onDeleteAction) {
-        case 'NoAction':
-          // nothing
-          break;
-        case 'Cascade':
-          {
-            for (const child of children) {
-              child._aspect.deleteItem();
-            }
-          }
-          break;
-        case 'SetNulls':
-          {
-            for (const child of children) {
-              const isEdit = child._aspect.isEditing;
-              if (!isEdit) {
-                child._aspect.beginEdit();
-              }
-              try {
-                for (const f of self._childFldInfos) {
-                  (<any>child)[f.fieldName] = null;
-                }
-                if (!isEdit) {
-                  child._aspect.endEdit();
-                }
-              } finally {
-                if (!isEdit) {
-                  child._aspect.cancelEdit();
-                }
-              }
-            }
-          }
-          break;
-      }
-      if (!!fkey) {
-        self._notifyParentChanged([fkey]);
-      }
-    }
-  }
-  protected _onChildCollChanged(args: ICollChangedArgs<IEntityItem>): void {
-    const self = this, items = args.items, changedKeys = Indexer();
-    let item: IEntityItem, changed: string[] = [];
+  protected _onParentCollChanged(args: ICollChangedArgs<IEntityItem>): void {
     switch (args.changeType) {
-      case 'Reset':
-        changed = self.refreshChildMap();
-        break;
-      case 'Add':
-        changed = self._mapChildren(items);
-        break;
-      case 'Remove':
-        {
-          for (const item of items) {
-            const key = self._unMapChildItem(item);
-            if (!!key) {
-              (<any>changedKeys)[key] = null;
-            }
-          }
-          changed = Object.keys(changedKeys);
+      case "Reset":
+        return this._notifyParentChanged(this.refreshParentMap());
+      case "Add":
+        return this._notifyParentChanged(this._mapParentItems(args.items));
+      case "Remove":
+        return this._notifyParentChanged(this._removeItems(args.items, item => this._unMapParentItem(item)));
+      case "Remap": {
+        const item = args.items[0];
+        if (args.old_key && item) {
+          this._checkParentFKey(item);
         }
-        break;
-      case 'Remap':
-        {
-          if (!!args.old_key) {
-            item = items[0];
-            if (!!item) {
-              const parentKey = item._aspect._getFieldVal(this._childToParentName);
-              if (!!parentKey) {
-                delete this._childMap[parentKey];
-                item._aspect._clearFieldVal(this._childToParentName);
-              }
-              changed = this._mapChildren([item]);
-            }
-          }
-        }
-        break;
+        return;
+      }
       default:
         throw new Error(format(ERRS.ERR_COLLECTION_CHANGETYPE_INVALID!, args.changeType));
     }
-    self._notifyChildrenChanged(changed);
   }
+
+  protected _onParentEdit(item: IEntityItem, isBegin: boolean, isCanceled: boolean): void {
+    if (isBegin) {
+      this._storeParentFKey(item);
+    } else if (!isCanceled) {
+      this._checkParentFKey(item);
+    }
+  }
+
+  protected _onParentCommitChanges(item: IEntityItem, isBegin: boolean, isRejected: boolean, status: ITEM_STATUS): void {
+    this._commit(item, isBegin, isRejected, status, true);
+  }
+
+  protected _storeParentFKey(item: IEntityItem): void {
+    if (!this._parentKeys.has(item)) {
+      const key = this._parentKey(item);
+      if (key && this._parentMap[key] === item) {
+        this._parentKeys.set(item, key);
+      }
+    }
+  }
+
+  protected _checkParentFKey(item: IEntityItem): void {
+    const previous = this._parentKeys.get(item);
+    const current = this._parentKey(item);
+    if (previous === current || item._aspect.status === "Deleted") {
+      return;
+    }
+    if (previous) {
+      this._notifyChanged([previous], [previous]);
+      this._unMapParentItem(item);
+    }
+    if (current) {
+      this._mapParentItems([item]);
+      this._notifyChanged([current], [current]);
+    }
+  }
+
+  protected _onParentStatusChanged(item: IEntityItem, _oldStatus: ITEM_STATUS): void {
+    if (item._aspect.status !== "Deleted") {
+      return;
+    }
+    const key = this._unMapParentItem(item);
+    if (key) {
+      this._notifyParentChanged([key]);
+    }
+    if (this.onDeleteAction === "NoAction") {
+      return;
+    }
+    // Both actions can synchronously remove the current child from its group.
+    for (const child of [...this.getChildItems(item)]) {
+      if (this.onDeleteAction === "Cascade") {
+        child._aspect.deleteItem();
+      } else if (this.onDeleteAction === "SetNulls") {
+        this._clearForeignKey(child);
+      }
+    }
+  }
+
+  private _clearForeignKey(child: IEntityItem): void {
+    const clear = () => {
+      const fields = child as unknown as Record<string, unknown>;
+      for (const field of this._childFldInfos) {
+        fields[field.fieldName] = null;
+      }
+    };
+    const aspect = child._aspect;
+    if (aspect.isEditing) {
+      return clear();
+    }
+    // A collection normally ends its current edit when another row starts one.
+    this._childDS._getInternal().withSuspendedEdit(() => {
+      if (!aspect.beginEdit()) {
+        return;
+      }
+      try {
+        clear();
+        aspect.endEdit();
+      } finally {
+        if (aspect.isEditing) {
+          aspect.cancelEdit();
+        }
+      }
+    });
+  }
+
+  protected _onChildCollChanged(args: ICollChangedArgs<IEntityItem>): void {
+    switch (args.changeType) {
+      case "Reset":
+        return this._notifyChildrenChanged(this.refreshChildMap());
+      case "Add":
+        return this._notifyChildrenChanged(this._mapChildren(args.items));
+      case "Remove":
+        return this._notifyChildrenChanged(this._removeItems(args.items, item => this._unMapChildItem(item)));
+      case "Remap": {
+        const item = args.items[0];
+        if (args.old_key && item) {
+          if (this._childToParentName && item._aspect._getFieldVal(this._childToParentName)) {
+            item._aspect._clearFieldVal(this._childToParentName);
+          }
+          this._checkChildFKey(item);
+        }
+        return;
+      }
+      default:
+        throw new Error(format(ERRS.ERR_COLLECTION_CHANGETYPE_INVALID!, args.changeType));
+    }
+  }
+
   protected _notifyChildrenChanged(changed: string[]): void {
     this._notifyChanged([], changed);
   }
@@ -341,257 +297,241 @@ export class Association extends BaseObject {
     this._notifyChanged(changed, []);
   }
   protected _notifyChanged(changedPkeys: string[], changedCkeys: string[]): void {
-    const self = this;
-    if (changedPkeys.length > 0 || changedCkeys.length > 0) {
-      // parentToChildren
-      for (const key of changedPkeys) {
-        const res = self._changed[key] || { children: {}, parent: null };
-        const children = self._childMap[key];
-        if (!!children) {
-          for (const child of children) {
-            res.children[child._key] = child;
-          }
-        }
-        self._changed[key] = res;
-      }
-      // childrenToParent
-      for (const key of changedCkeys) {
-        const res = self._changed[key] || { children: {}, parent: null };
-        const item = self._parentMap[key];
-        if (!!item) {
-          res.parent = item;
-        }
-        self._changed[key] = res;
-      }
-
-      this._debounce?.enque(this._notifyBound);
+    if (!changedPkeys.length && !changedCkeys.length) {
+      return;
     }
+    // Capture recipients while the old relationship is still indexed.
+    for (const key of changedPkeys) {
+      const batch = this._pending(key);
+      for (const child of this._childMap[key] || []) {
+        batch.children[child._key] = child;
+      }
+    }
+    for (const key of changedCkeys) {
+      const batch = this._pending(key);
+      const parent = this._parentMap[key];
+      if (parent) {
+        batch.parent = parent;
+      }
+    }
+    void utils.async.observeReported(this._debounce?.enque(this._notifyBound));
   }
+
+  private _pending(key: string) {
+    return this._changed[key] ??= { children: Indexer(), parent: null };
+  }
+
   private _notify(): void {
-    const self = this, changed = self._changed;
-    self._changed = Indexer();
+    const changed = this._changed;
+    // Reentrant changes belong to the next delivery.
+    this._changed = Indexer();
     try {
-      // for loop is more performant than forEach
-      const fkeys = Object.keys(changed);
-      for (let k = 0; k < fkeys.length; k += 1) {
-        const fkey = fkeys[k], map = changed[fkey];
-        self._onParentChanged(fkey, map.children);
-        if (!!map.parent) {
-          self._onChildrenChanged(fkey, map.parent);
+      for (const key of Object.keys(changed)) {
+        const { children, parent } = changed[key];
+        this._onParentChanged(key, children);
+        if (parent) {
+          this._onChildrenChanged(key, parent);
         }
       }
     } catch (err) {
-      self.handleError(err, self);
+      this.handleError(err, this);
     }
   }
+
   protected _onChildEdit(item: IEntityItem, isBegin: boolean, isCanceled: boolean): void {
-    const self = this;
     if (isBegin) {
-      self._storeChildFKey(item);
-    } else {
-      if (!isCanceled) {
-        self._checkChildFKey(item);
-      } else {
-        self._saveChildFKey = null;
-      }
+      this._storeChildFKey(item);
+    } else if (!isCanceled) {
+      this._checkChildFKey(item);
     }
   }
+
   protected _onChildCommitChanges(item: IEntityItem, isBegin: boolean, isRejected: boolean, status: ITEM_STATUS): void {
-    const self = this;
-    let fkey: string | null;
-    if (isBegin) {
-      if (isRejected && status === 'Added') {
-        fkey = this._unMapChildItem(item);
-        if (!!fkey) {
-          self._notifyChildrenChanged([fkey]);
-        }
-        return;
-      } else if (!isRejected && status === 'Deleted') {
-        fkey = self._unMapChildItem(item);
-        if (!!fkey) {
-          self._notifyChildrenChanged([fkey]);
-        }
-        return;
-      }
-
-      self._storeChildFKey(item);
-    } else {
-      self._checkChildFKey(item);
-    }
+    this._commit(item, isBegin, isRejected, status, false);
   }
+
   protected _storeChildFKey(item: IEntityItem): void {
-    const self = this, fkey = self.getChildFKey(item);
-
-    if (!!fkey) {
-      const arr: IEntityItem[] = self._childMap[fkey];
-      if (!!arr && arr.indexOf(item) > -1) {
-        self._saveChildFKey = fkey;
+    if (!this._childKeys.has(item)) {
+      const key = this._childKey(item);
+      if (key && this._childMap[key]?.includes(item)) {
+        this._childKeys.set(item, key);
       }
     }
   }
+
   protected _checkChildFKey(item: IEntityItem): void {
-    const self = this, savedKey = self._saveChildFKey, fkey = self.getChildFKey(item);
-    self._saveChildFKey = null;
-    if (fkey !== savedKey) {
-      if (!!savedKey) {
-        // first notify
-        self._notifyParentChanged([savedKey]);
-        self._notifyChildrenChanged([savedKey]);
-        // then delete mapping
-        const arr: IEntityItem[] = self._childMap[savedKey];
-        arrHelper.remove(arr, item);
-        if (arr.length === 0) {
-          delete self._childMap[savedKey];
-        }
-      }
-
-      if (!!fkey) {
-        self._mapChildren([item]);
-        self._notifyParentChanged([fkey]);
-        self._notifyChildrenChanged([fkey]);
-      }
-    }
-  }
-  protected _onChildStatusChanged(item: IEntityItem, _oldStatus: ITEM_STATUS): void {
-    const self = this, newStatus = item._aspect.status;
-    let fkey: string | null = self.getChildFKey(item);
-    if (!fkey) {
+    const previous = this._childKeys.get(item);
+    const current = this._childKey(item);
+    if (previous === current || item._aspect.status === "Deleted") {
       return;
     }
-    if (newStatus === 'Deleted') {
-      fkey = self._unMapChildItem(item);
-      if (!!fkey) {
-        self._notifyChildrenChanged([fkey]);
+    if (previous) {
+      this._notifyChanged([previous], [previous]);
+      this._unMapChildItem(item);
+    }
+    if (current) {
+      this._mapChildren([item]);
+      this._notifyChanged([current], [current]);
+    }
+  }
+
+  protected _onChildStatusChanged(item: IEntityItem, _oldStatus: ITEM_STATUS): void {
+    if (item._aspect.status === "Deleted") {
+      const key = this._unMapChildItem(item);
+      if (key) {
+        this._notifyChildrenChanged([key]);
       }
     }
   }
-  protected _getItemKey(finf: IFieldInfo[], ds: DbSet, item: IEntityItem): string | null {
-    const arr: string[] = [], internal = ds._getInternal(), len = finf.length;
-    for (let i = 0; i < len; i += 1) {
-      const val = (<any>item)[finf[i].fieldName];
-      const strval = internal.getStrValue(val, finf[i]);
-      if (strval === null) {
+
+  private _removeItems(items: readonly IEntityItem[], remove: (item: IEntityItem) => string | null): string[] {
+    const changed = Indexer();
+    for (const item of items) {
+      const key = remove(item);
+      if (key) {
+        changed[key] = true;
+      }
+    }
+    return Object.keys(changed);
+  }
+
+  protected _getItemKey(fields: IFieldInfo[], ds: DbSet, item: IEntityItem): string | null {
+    return this._keyParts(fields, ds, item)?.join(";") ?? null;
+  }
+
+  private _keyParts(fields: IFieldInfo[], ds: DbSet, item: IEntityItem): string[] | null {
+    const parts: string[] = [];
+    const internal = ds._getInternal();
+    const values = item as unknown as Readonly<Record<string, unknown>>;
+    for (const field of fields) {
+      const value = internal.getStrValue(values[field.fieldName], field);
+      if (value === null) {
         return null;
       }
-      arr.push(strval);
+      parts.push(value);
     }
-    return arr.join(";");
+    return parts;
   }
+
+  // Keep the public semicolon format, but preserve field boundaries in the index.
+  private _parentKey(item: IEntityItem): string | null {
+    if (item._aspect.isNew || this._parentFldInfos.length <= 1) {
+      return this.getParentFKey(item);
+    }
+    const parts = this._keyParts(this._parentFldInfos, this._parentDS, item);
+    return parts && JSON.stringify(parts);
+  }
+
+  private _childKey(item: IEntityItem): string | null {
+    if (this._childFldInfos.length <= 1 ||
+        (this._childToParentName && item._aspect._getFieldVal(this._childToParentName))) {
+      return this.getChildFKey(item);
+    }
+    const parts = this._keyParts(this._childFldInfos, this._childDS, item);
+    return parts && JSON.stringify(parts);
+  }
+
   protected _resetChildMap(): void {
-    const self = this, fkeys = Object.keys(this._childMap);
+    const keys = Object.keys(this._childMap);
     this._childMap = Indexer();
-    self._notifyChildrenChanged(fkeys);
+    this._childKeys = new WeakMap();
+    this._notifyChildrenChanged(keys);
   }
+
   protected _resetParentMap(): void {
-    const self = this, fkeys = Object.keys(this._parentMap);
+    const keys = Object.keys(this._parentMap);
     this._parentMap = Indexer();
-    self._notifyParentChanged(fkeys);
+    this._parentKeys = new WeakMap();
+    this._notifyParentChanged(keys);
   }
+
   protected _unMapChildItem(item: IEntityItem): string | null {
-    let arr: IEntityItem[], idx: number, changedKey: string | null = null;
-    let fkey = this.getChildFKey(item);
-    if (!!fkey) {
-      arr = this._childMap[fkey];
-      if (!!arr) {
-        idx = arrHelper.remove(arr, item);
-        if (idx > -1) {
-          if (arr.length === 0) {
-            delete this._childMap[fkey];
-          }
-          changedKey = fkey;
-        }
-      }
+    const key = this._childKeys.get(item);
+    if (!key) {
+      return null;
     }
-    return changedKey;
+    this._childKeys.delete(item);
+    const group = this._childMap[key];
+    if (!group || arrHelper.remove(group, item) < 0) {
+      return null;
+    }
+    if (!group.length) {
+      delete this._childMap[key];
+    }
+    return key;
   }
+
   protected _unMapParentItem(item: IEntityItem): string | null {
-    let changedKey: string | null = null;
-    let fkey = this.getParentFKey(item);
-    if (!!fkey && !!this._parentMap[fkey]) {
-      delete this._parentMap[fkey];
-      changedKey = fkey;
+    const key = this._parentKeys.get(item);
+    if (!key || this._parentMap[key] !== item) {
+      return null;
     }
-    return changedKey;
+    this._parentKeys.delete(item);
+    delete this._parentMap[key];
+    return key;
   }
+
   protected _mapParentItems(items: ReadonlyArray<IEntityItem>): string[] {
-    const chngedKeys = Indexer(), len = items.length;
-    for (let i = 0; i < len; i += 1) {
-      const item: IEntityItem = items[i];
-      const status: ITEM_STATUS = item._aspect.status;
-      if (status === 'Deleted') {
+    const changed = Indexer();
+    for (const item of items) {
+      if (item._aspect.status === "Deleted") {
         continue;
       }
-      const fkey: string | null = this.getParentFKey(item);
-      if (!!fkey) {
-        const old: IEntityItem = this._parentMap[fkey];
-        if (old !== item) {
-          // map items by foreign keys
-          this._parentMap[fkey] = item;
-          chngedKeys[fkey] = null;
+      const key = this._parentKey(item);
+      if (key && this._parentMap[key] !== item) {
+        const previous = this._parentMap[key];
+        if (previous) {
+          this._parentKeys.delete(previous);
         }
+        this._parentMap[key] = item;
+        this._parentKeys.set(item, key);
+        changed[key] = true;
       }
     }
-    return Object.keys(chngedKeys);
+    return Object.keys(changed);
   }
+
   protected _onChildrenChanged(fkey: string, parent: IEntityItem): void {
     if (!!fkey && !!this._parentToChildrenName && !parent.getIsStateDirty()) {
       parent.objEvents.raiseProp(this._parentToChildrenName);
     }
   }
   protected _onParentChanged(fkey: string, map: IIndexer<IEntityItem>): void {
-    const self = this;
-
-    if (!!fkey && !!this._childToParentName) {
-      const keys = Object.keys(map), len = keys.length;
-      for (let k = 0; k < len; k += 1) {
-        const item: IEntityItem = map[keys[k]];
-        if (!item.getIsStateDirty()) {
-          item.objEvents.raiseProp(self._childToParentName);
-        }
+    if (!fkey || !this._childToParentName) {
+      return;
+    }
+    for (const key of Object.keys(map)) {
+      const item = map[key];
+      if (!item.getIsStateDirty()) {
+        item.objEvents.raiseProp(this._childToParentName);
       }
     }
   }
-  protected _mapChildren(items: ReadonlyArray<IEntityItem>): string[] {
-    const chngedKeys = Indexer(), len = items.length;
 
-    for (let i = 0; i < len; i += 1) {
-      const item: IEntityItem = items[i];
-      const status: ITEM_STATUS = item._aspect.status;
-      if (status === 'Deleted') {
+  protected _mapChildren(items: ReadonlyArray<IEntityItem>): string[] {
+    const changed = Indexer();
+    for (const item of items) {
+      if (item._aspect.status === "Deleted") {
         continue;
       }
-      const fkey: string | null = this.getChildFKey(item);
-      if (!!fkey) {
-        let arr: IEntityItem[] = this._childMap[fkey];
-        if (!arr) {
-          arr = [];
-          this._childMap[fkey] = arr;
-        }
-
-        if (arr.indexOf(item) < 0) {
-          arr.push(item);
-          if (!chngedKeys[fkey]) {
-            chngedKeys[fkey] = null;
-          }
-        }
+      const key = this._childKey(item);
+      if (key && this._childKeys.get(item) !== key) {
+        (this._childMap[key] ??= []).push(item);
+        this._childKeys.set(item, key);
+        changed[key] = true;
       }
     }
-    return Object.keys(chngedKeys);
+    return Object.keys(changed);
   }
+
   protected _unbindParentDS(): void {
-    const self = this, ds = this.parentDS;
-    if (!ds) {
-      return;
-    }
-    ds.objEvents.offNS(self._uniqueID);
+    this.parentDS?.objEvents.offNS(this._uniqueID);
   }
+
   protected _unbindChildDS(): void {
-    const self = this, ds = this.childDS;
-    if (!ds) {
-      return;
-    }
-    ds.objEvents.offNS(self._uniqueID);
+    this.childDS?.objEvents.offNS(this._uniqueID);
   }
+
   protected refreshParentMap(): string[] {
     this._resetParentMap();
     return this._mapParentItems(this._parentDS.items);
@@ -600,12 +540,16 @@ export class Association extends BaseObject {
     this._resetChildMap();
     return this._mapChildren(this._childDS.items);
   }
+
+  /** Builds a lookup key from the parent side of the relationship. */
   getParentFKey(item: IEntityItem): string | null {
     if (!!item && item._aspect.isNew) {
       return item._key;
     }
     return this._getItemKey(this._parentFldInfos, this._parentDS, item);
   }
+
+  /** Builds the corresponding lookup key from the child's foreign key fields. */
   getChildFKey(item: IEntityItem): string | null {
     if (!!item && !!this._childToParentName) {
       // _getFieldVal for childToParentName can store temporary parent's key (which is generated on the client)
@@ -618,76 +562,79 @@ export class Association extends BaseObject {
     // if keys are permanent (stored to the server), then return normal foreign keys
     return this._getItemKey(this._childFldInfos, this._childDS, item);
   }
+
+  /** Tests whether the two records are related through their current keys. */
   isParentChild(parent: IEntityItem, child: IEntityItem): boolean {
     if (!parent || !child) {
       return false;
     }
-    const fkey1 = this.getParentFKey(parent);
-    if (!fkey1) {
-      return false;
-    }
-    const fkey2 = this.getChildFKey(child);
-    if (!fkey2) {
-      return false;
-    }
-    return fkey1 === fkey2;
+    const key = this._parentKey(parent);
+    return !!key && key === this._childKey(child);
   }
-  // get all childrens for parent item
+
+  /** Returns the live group of loaded children in insertion order. */
   getChildItems(parent: IEntityItem): IEntityItem[] {
-    let arr: IEntityItem[] = [];
-    if (!parent) {
-      return arr;
-    }
     try {
-      const fkey = this.getParentFKey(parent);
-      if (!!fkey) {
-        arr = this._childMap[fkey];
-      }
+      const key = parent && this._parentKey(parent);
+      return key ? this._childMap[key] ?? [] : [];
     } catch (err) {
       utils.err.reThrow(err, this.handleError(err, this));
+      return [];
     }
-    return (!arr) ? [] : arr;
   }
-  // get the parent for child item
+
+  /** Finds the loaded parent referenced by this child. */
   getParentItem(item: IEntityItem | null): IEntityItem | null {
-    let obj: IEntityItem | null = null;
-    if (!item) {
-      return obj;
-    }
     try {
-      const fkey = this.getChildFKey(item);
-      if (!!fkey) {
-        obj = this._parentMap[fkey];
-      }
+      const key = item && this._childKey(item);
+      return key ? this._parentMap[key] ?? null : null;
     } catch (err) {
       utils.err.reThrow(err, this.handleError(err, this));
+      return null;
     }
-    return (!obj) ? null : obj;
   }
+
+  /** Returns a diagnostic label for this object. */
   override toString(): string {
     return this._name;
   }
+
+  /** Relationship name declared in service metadata. */
   get name(): string {
     return this._name;
   }
+
+  /** Navigation property exposing children on a parent. */
   get parentToChildrenName(): string {
     return this._parentToChildrenName;
   }
+
+  /** Navigation property exposing the parent on a child. */
   get childToParentName(): string {
     return this._childToParentName;
   }
+
+  /** Set containing the referenced records. */
   get parentDS(): DbSet {
     return this._parentDS;
   }
+
+  /** Set containing the foreign keys. */
   get childDS(): DbSet {
     return this._childDS;
   }
+
+  /** Parent fields in relationship key order. */
   get parentFldInfos(): IFieldInfo[] {
     return this._parentFldInfos;
   }
+
+  /** Corresponding child fields in relationship key order. */
   get childFldInfos(): IFieldInfo[] {
     return this._childFldInfos;
   }
+
+  /** Policy for related children when a parent is deleted. */
   get onDeleteAction(): DELETE_ACTION {
     return this._onDeleteAction;
   }

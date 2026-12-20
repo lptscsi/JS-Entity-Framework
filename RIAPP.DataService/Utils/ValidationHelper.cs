@@ -8,11 +8,15 @@ using System.Text.RegularExpressions;
 
 namespace RIAPP.DataService.Utils
 {
+    /// <summary>Validates field values against their metadata constraints.</summary>
+    /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+    /// <param name="valueConverter">Converter used to map scalar types.</param>
     public class ValidationHelper<TService>(IValueConverter<TService> valueConverter) : IValidationHelper<TService>
          where TService : BaseDomainService
     {
         private readonly IValueConverter<TService> valueConverter = valueConverter ?? throw new ArgumentNullException(nameof(valueConverter));
 
+        /// <inheritdoc/>
         public void CheckString(Field fieldInfo, string val)
         {
             if (val == null)
@@ -42,6 +46,7 @@ namespace RIAPP.DataService.Utils
             }
         }
 
+        /// <inheritdoc/>
         public void CheckRange(Field fieldInfo, string val)
         {
             if (val == null)
@@ -110,6 +115,7 @@ namespace RIAPP.DataService.Utils
             }
         }
 
+        /// <inheritdoc/>
         public void CheckValue(Field fieldInfo, string val)
         {
             if (val == null && !fieldInfo.isNullable)

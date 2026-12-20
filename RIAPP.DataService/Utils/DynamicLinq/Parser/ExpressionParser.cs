@@ -1,4 +1,5 @@
-﻿using AnyOfTypes;
+﻿#nullable enable annotations
+using AnyOfTypes;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;

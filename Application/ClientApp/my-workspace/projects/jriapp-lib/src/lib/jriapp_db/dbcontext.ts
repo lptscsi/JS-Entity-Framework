@@ -1,35 +1,35 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
+import { Observable } from "rxjs";
 import { HttpClient } from "@angular/common/http";
 import {
-  AbortablePromise,
+  AbortError,
   BaseObject,
   LocaleERRS as ERRS,
-  IAbortablePromise, IBaseObject, IIndexer, IPromise, IStatefulPromise, Lazy,
+  IBaseObject, IIndexer, Lazy,
   TErrorHandler, TEventHandler, Utils, WaitQueue
 } from "../jriapp_shared";
 import { COLL_CHANGE_REASON } from "../jriapp_shared/collection/const";
 import { ValueUtils } from "../jriapp_shared/collection/utils";
+import { runAll } from "../jriapp_shared/utils/run-all";
 import { Association } from "./association";
 import { DATA_OPER } from "./const";
 import { TDataQuery } from "./dataquery";
-import { DbSet } from "./dbset";
+import { DBSET_EVENTS, DbSet } from "./dbset";
 import { DbSets, TDbSetCreatingArgs } from "./dbsets";
 import {
-  AccessDeniedError, ConcurrencyError, DataOperationError, SubmitError, SvcValidationError
+  AccessDeniedError, ConcurrencyError, DataOperationError, SubmitError, SvcUserFriendlyError, SvcValidationError
 } from "./error";
 import {
   IAssocConstructorOptions, IAssociationInfo, IChangeRequest, IChangeResponse,
-  IDbSetConstuctorOptions,
-  IDbSetInfo,
   IEntityItem, IInvokeRequest,
   IInvokeResponse, IMetadata, IQueryInfo, IQueryRequest, IQueryResponse, IQueryResult, IRefreshRequest, IRefreshResponse,
-  IRowInfo, ISubset, ITrackAssoc
+  ISubset
 } from "./int";
 
 
 const utils = Utils, { isArray, isNt, isFunc, isString } = utils.check,
   { format, endsWith } = utils.str, { Indexer } = utils.core, ERROR = utils.err,
-  { stringifyValue } = ValueUtils, { delay, createDeferred } = utils.async;
+  { stringifyValue } = ValueUtils, { delay } = utils.async;
 
 const enum DATA_SVC_METH {
   Invoke = "invoke",
@@ -51,6 +51,9 @@ function fn_checkError(svcError: { name: string; message?: string; }, oper: DATA
     case "ValidationException":
       throw new SvcValidationError(format(ERRS.ERR_SVC_VALIDATION!,
         svcError.message), oper);
+    case "NsmUserFriendlyException":
+      throw new SvcUserFriendlyError(format(ERRS.ERR_SVC_USERFRIENDLY!,
+        svcError.message), oper);
     case "DomainServiceException":
       throw new DataOperationError(format(ERRS.ERR_SVC_ERROR!,
         svcError.message), oper);
@@ -60,16 +63,48 @@ function fn_checkError(svcError: { name: string; message?: string; }, oper: DATA
   }
 }
 
+/** Context operations used by entity aspects and sets. */
 export interface IInternalDbxtMethods {
+  /** Applies the refresh response to the requested item. */
   onItemRefreshed(res: IRefreshResponse, item: IEntityItem): void;
-  refreshItem(item: IEntityItem): IStatefulPromise<IEntityItem>;
+  /** Queues a refresh when the item's set becomes available. */
+  refreshItem(item: IEntityItem): Promise<IEntityItem>;
+  /** Returns the service declaration used to build the request. */
   getQueryInfo(name: string): IQueryInfo;
+  /** Updates the context when a set gains or loses pending edits. */
   onDbSetHasChangesChanged(eSet: DbSet): void;
-  load(query: TDataQuery, reason: COLL_CHANGE_REASON): IStatefulPromise<IQueryResult<IEntityItem>>;
+  /** Executes the query and applies the result to its set. */
+  load(query: TDataQuery, reason: COLL_CHANGE_REASON): Promise<IQueryResult<IEntityItem>>;
 }
 
-interface IRequestPromise {
-  req: IAbortablePromise<any>;
+interface Operation {
+  fn_onStart: () => void;
+  fn_onEnd: () => void;
+  fn_onErr: (error: unknown) => void;
+}
+
+interface LoadOperation<T> extends Operation {
+  dbSet: DbSet;
+  fn_onOK: (response: T) => void;
+}
+
+interface QueryOperation extends LoadOperation<IQueryResult<IEntityItem>> {
+  query: TDataQuery;
+  reason: COLL_CHANGE_REASON;
+  pageIndex: number;
+  dbSetName: string;
+}
+
+interface RefreshOperation extends LoadOperation<IRefreshResponse> {
+  item: IEntityItem;
+}
+
+interface SubmitOperation extends Operation {
+  fn_onOk: () => void;
+}
+
+interface IRequest {
+  controller: AbortController;
   operType: DATA_OPER;
   name?: string;
 }
@@ -82,17 +117,33 @@ const enum DBCTX_EVENTS {
   REJECT_CHANGES = "rejected_changes"
 }
 
-export type TSubmitErrArgs = { error: any, isHandled: boolean, context: IIndexer<any> };
-export type TSubmittingArgs = { isCancelled: boolean, context: IIndexer<any> };
-export type TSubmittedArgs = { context: IIndexer<any> };
+/** Failure details passed to listeners for a save attempt. */
+export type TSubmitErrArgs = {
+  /** Failure reported while saving the changes. */
+  error: any,
+  /** Set to true to suppress default error handling. */
+  isHandled: boolean,
+  /** State shared by listeners during this save attempt. */
+  context: IIndexer<any> };
+/** State available before the context starts a save. */
+export type TSubmittingArgs = {
+  /** Set to true to prevent the queued save from starting. */
+  isCancelled: boolean,
+  /** State shared by listeners during this save attempt. */
+  context: IIndexer<any> };
+/** State passed to listeners after a successful save. */
+export type TSubmittedArgs = {
+  /** State shared by listeners during this save attempt. */
+  context: IIndexer<any> };
 
+/** DbContext coordinates service calls, related sets and saves across those sets. */
 export abstract class DbContext<TMethods extends {
   [P in keyof TMethods]: (...args: any[]) => ReturnType<TMethods[P]>;
 } = any, TAssoc extends {
   [P in keyof TAssoc]: () => Association;
 } = any,
   TDbSets extends DbSets = DbSets> extends BaseObject {
-  private _requests: IRequestPromise[];
+  private readonly _requests = new Set<IRequest>();
   private _dbSets: DbSets | null;
   private _svcMethods: TMethods;
   private _assoc: TAssoc;
@@ -102,15 +153,14 @@ export abstract class DbContext<TMethods extends {
   private _http: HttpClient | null;
   private _isSubmiting: boolean;
   private _isHasChanges: boolean;
-  private _pendingSubmit: { promise: IPromise; } | null;
+  private _pendingSubmit: Promise<void> | null;
   private _waitQueue: WaitQueue | null;
   private _internal: IInternalDbxtMethods;
+  private _initializing = false;
   private _metadata: IMetadata | null;
 
   constructor() {
     super();
-    const self = this;
-    this._requests = [];
     this._dbSets = null;
     this._svcMethods = <TMethods>Indexer();
     this._assoc = <TAssoc>Indexer();
@@ -125,126 +175,148 @@ export abstract class DbContext<TMethods extends {
     this._waitQueue = new WaitQueue(this);
     this._internal = {
       onItemRefreshed: (res: IRefreshResponse, item: IEntityItem) => {
-        self._onItemRefreshed(res, item);
+        this._onItemRefreshed(res, item);
       },
       refreshItem: (item: IEntityItem) => {
-        return self._refreshItem(item);
+        return this._refreshItem(item);
       },
       getQueryInfo: (name: string) => {
-        return self._getQueryInfo(name);
+        return this._getQueryInfo(name);
       },
       onDbSetHasChangesChanged: (eSet: DbSet) => {
-        self._onDbSetHasChangesChanged(eSet);
+        this._onDbSetHasChangesChanged(eSet);
       },
       load: (query: TDataQuery, reason: COLL_CHANGE_REASON) => {
-        return self._load(query, reason);
+        return this._load(query, reason);
       }
     };
     this.objEvents.onProp("isSubmiting", () => {
-      self.objEvents.raiseProp("isBusy");
+      this.objEvents.raiseProp("isBusy");
     });
   }
+  /** Cancels tracked requests and releases associations, sets and queued work. */
   override dispose(): void {
-    if (this.getIsDisposed()) {
+    if (this.getIsStateDirty()) {
       return;
     }
     this.setDisposing();
-    this.abortRequests();
-    this._waitQueue?.dispose();
+    const queue = this._waitQueue;
     this._waitQueue = null;
-    for (const assoc of this._arrAssoc) {
-      assoc.dispose();
-    }
-    this._arrAssoc = [];
-    this._assoc = <TAssoc>Indexer();
-    this._dbSets?.dispose();
-    this._dbSets = null;
-    this._svcMethods = <TMethods>Indexer();
-    this._queryInfo = Indexer();
-    this._isSubmiting = false;
-    this._isHasChanges = false;
-    super.dispose();
+    runAll(
+      () => this.abortRequests(),
+      () => this._requests.clear(),
+      () => queue?.dispose(),
+      () => this._releaseBindings(),
+      () => {
+        this._isSubmiting = false;
+        this._isHasChanges = false;
+      },
+      () => super.dispose()
+    );
   }
+  private _failSetup(error: unknown, cleanup: () => void): never {
+    try {
+      cleanup();
+    } catch (cleanupError) {
+      ERROR.handleError(this, cleanupError, this);
+    }
+    throw error;
+  }
+
+  private _releaseBindings(): void {
+    runAll(
+      ...this._arrAssoc.map(association => () => association.dispose()),
+      () => this._dbSets?.dispose(),
+      () => {
+        this._arrAssoc = [];
+        this._assoc = Indexer() as TAssoc;
+        this._dbSets = null;
+        this._svcMethods = Indexer() as TMethods;
+        this._queryInfo = Indexer();
+      }
+    );
+  }
+
   protected _provideDbSets(): DbSets {
     return new DbSets(this);
   }
   protected _createDbSets(): DbSets {
-    const self = this, dbSets = this._provideDbSets();
     const metadata = this._metadata!;
-
-    metadata.dbSets.forEach((dbInfo: IDbSetInfo) => {
-      const dbSetName = dbInfo.dbSetName;
-      const childAssoc: IAssociationInfo[] = metadata.associations.filter(function (assoc) {
-        return dbInfo.dbSetName == assoc.childDbSetName;
-      });
-      const parentAssoc: IAssociationInfo[] = metadata.associations.filter(function (assoc) {
-        return dbInfo.dbSetName == assoc.parentDbSetName;
-      });
-      const options: IDbSetConstuctorOptions = {
-        dbContext: self,
-        dbSetInfo: dbInfo,
-        childAssoc: childAssoc,
-        parentAssoc: parentAssoc
-      };
-      dbSets._addDbSetOptions(dbSetName, options);
-      if (!dbSets.isDbSetExists(dbSetName)) {
-        dbSets._createDbSet(dbSetName, (options) => new DbSet(options));
+    const parents = new Map<string, IAssociationInfo[]>();
+    const children = new Map<string, IAssociationInfo[]>();
+    const index = (map: Map<string, IAssociationInfo[]>, name: string, association: IAssociationInfo) => {
+      const group = map.get(name);
+      if (group) {
+        group.push(association);
+      } else {
+        map.set(name, [association]);
       }
-    });
-    return dbSets;
+    };
+    for (const association of metadata.associations) {
+      index(parents, association.parentDbSetName, association);
+      index(children, association.childDbSetName, association);
+    }
+
+    const sets = this._provideDbSets();
+    try {
+      for (const dbSetInfo of metadata.dbSets) {
+        const name = dbSetInfo.dbSetName;
+        sets._addDbSetOptions(name, {
+          dbContext: this,
+          dbSetInfo,
+          childAssoc: children.get(name) ?? [],
+          parentAssoc: parents.get(name) ?? []
+        });
+        if (!sets.isDbSetExists(name)) {
+          sets._createDbSet(name, options => new DbSet(options));
+        }
+      }
+      return sets;
+    } catch (error) {
+      this._failSetup(error, () => sets.dispose());
+    }
   }
   protected _checkDisposed(): void {
     if (this.getIsStateDirty()) {
       ERROR.abort("dbContext is disposed");
     }
   }
-  protected async _initDbSets(metadata: IMetadata | null = null): Promise<any> {
+  protected async _initDbSets(metadata: IMetadata | null = null): Promise<void> {
     if (this.isInitialized) {
       throw new Error(ERRS.ERR_DOMAIN_CONTEXT_INITIALIZED);
     }
     if (!metadata) {
-      const self = this, invokeUrl = self.getUrl(DATA_SVC_METH.Metadata);
-
-      const reqPromise = new AbortablePromise<IMetadata>((resolve, reject, token) => {
-        self.http.get<IMetadata>(invokeUrl).subscribe(
-          (res) => resolve(res), // success path
-          err => reject(err) // error path
-        );
-      });
-      self._addRequestPromise(reqPromise, 'Init');
-
-      metadata = await reqPromise;
+      const url = this.getUrl(DATA_SVC_METH.Metadata);
+      const client = this.http;
+      metadata = await this._request(() => client.get<IMetadata>(url), "Init");
     }
+    this._checkDisposed();
     this._metadata = metadata;
     this._dbSets = this._createDbSets();
     this._dbSets.addOnDbSetCreating((args) => {
       this.objEvents.raise(DBCTX_EVENTS.DBSET_CREATING, args);
     });
-    const associations = metadata!.associations;
-    this._initAssociations(associations);
-    const methods = metadata!.methods;
-    this._initMethods(methods);
+    this._initAssociations(metadata.associations);
+    this._initMethods(metadata.methods);
   }
   protected _initAssociations(associations: IAssociationInfo[]): void {
-    const self = this;
     for (const assoc of associations) {
-      self._initAssociation(assoc);
+      this._initAssociation(assoc);
     }
   }
   protected _initMethods(methods: IQueryInfo[]): void {
-    const self = this;
     for (const method of methods) {
       if (method.isQuery) {
-        self._queryInfo[method.methodName] = method;
+        this._queryInfo[method.methodName] = method;
       } else {
         // service method info
-        self._initMethod(method);
+        this._initMethod(method);
       }
     }
   }
   protected _initAssociation(assoc: IAssociationInfo): void {
-    const self = this, options: IAssocConstructorOptions = {
-      dbContext: self,
+    const options: IAssocConstructorOptions = {
+      dbContext: this,
       parentName: assoc.parentDbSetName,
       childName: assoc.childDbSetName,
       onDeleteAction: assoc.onDeleteAction,
@@ -257,55 +329,97 @@ export abstract class DbContext<TMethods extends {
 
     const lazy = new Lazy<Association>(() => {
       const res = new Association(options);
-      self._arrAssoc.push(res);
+      this._arrAssoc.push(res);
       return res;
     });
 
-    (<any>this._assoc)[name] = () => lazy.Value;
+    Object.assign(this._assoc, { [name]: () => lazy.Value });
   }
   protected _initMethod(methodInfo: IQueryInfo): void {
-    const self = this;
-    // function expects method parameters
-    (<any>this._svcMethods)[methodInfo.methodName] = (args: { [paramName: string]: any; }) => {
-      return self._invokeMethod(methodInfo, args).then((res) => {
-        self._checkDisposed();
+    const invoke = async (args: Record<string, unknown>) => {
+      try {
+        const res = await this._invokeMethod(methodInfo, args);
+        this._checkDisposed();
         if (!res) {
           throw new Error(format(ERRS.ERR_UNEXPECTED_SVC_ERROR!, "operation result is empty"));
         }
-        fn_checkError(res.error, 'Invoke');
-        return res.result;
-      }).catch((err) => {
-        self._onDataOperError(err, 'Invoke');
+        fn_checkError(res.error, "Invoke");
+        return await res.result;
+      } catch (err) {
+        this._onDataOperError(err, "Invoke");
         ERROR.throwDummy(err);
-      });
-    };
-  }
-  protected _addRequestPromise(req: IAbortablePromise<any>, operType: DATA_OPER, name?: string): void {
-    const self = this, item: IRequestPromise = { req: req, operType: operType, name: name },
-      cnt = self._requests.length, oldBusy = this.isBusy;
-
-    self._requests.push(item);
-    req.finally(() => {
-      if (self.getIsStateDirty()) {
-        return;
       }
-      const oldBusy = self.isBusy;
-      utils.arr.remove(self._requests, item);
-      self.objEvents.raiseProp("requestCount");
-      if (oldBusy !== self.isBusy) {
-        self.objEvents.raiseProp("isBusy");
+    };
+    Object.assign(this._svcMethods, {
+      [methodInfo.methodName]: (args: Record<string, unknown>) => invoke(args)
+    });
+  }
+  private _request<T>(start: () => Observable<T>, operType: DATA_OPER, name?: string, disposal?: AbortSignal): Promise<T> {
+    if (disposal?.aborted) {
+      return Promise.reject(new AbortError("Query disposed"));
+    }
+    const controller = new AbortController();
+    const item: IRequest = { controller, operType, name };
+    const signal = controller.signal;
+    const request = new Promise<T>((resolve, reject) => {
+      signal.onabort = () => reject(new AbortError(typeof signal.reason === "string" ? signal.reason : undefined));
+      // Logical cancellation leaves queued and in-flight HTTP operations intact.
+      utils.queue.enque(() => {
+        try {
+          let received = false;
+          start().subscribe({
+            next: value => {
+              received = true;
+              resolve(value);
+            },
+            error: reject,
+            complete: () => {
+              if (!received) {
+                reject(new Error(format(ERRS.ERR_UNEXPECTED_SVC_ERROR!, "empty HTTP response")));
+              }
+            }
+          });
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+
+    if (disposal) {
+      const cancel = () => controller.abort("Query disposed");
+      disposal.addEventListener("abort", cancel, { once: true });
+      void utils.async.onSettled(request, () => disposal.removeEventListener("abort", cancel));
+    }
+    this._trackRequest(item, request);
+    return request;
+  }
+
+  private _trackRequest(item: IRequest, request: Promise<unknown>): void {
+    const wasBusy = this.isBusy;
+    this._requests.add(item);
+    void utils.async.onSettled(request, () => {
+      item.controller.signal.onabort = null;
+      const busyBeforeRemoval = this.isBusy;
+      if (this._requests.delete(item) && !this.getIsStateDirty()) {
+        this._notifyRequestCount(busyBeforeRemoval);
       }
     });
-    if (cnt !== self._requests.length) {
-      self.objEvents.raiseProp("requestCount");
-    }
-    if (oldBusy !== self.isBusy) {
-      self.objEvents.raiseProp("isBusy");
+    this._notifyRequestCount(wasBusy);
+  }
+
+  private _notifyRequestCount(wasBusy: boolean): void {
+    this.objEvents.raiseProp("requestCount");
+    if (wasBusy !== this.isBusy) {
+      this.objEvents.raiseProp("isBusy");
     }
   }
+
   protected _tryAbortRequest(operType: DATA_OPER[], name: string): void {
-    const reqs = this._requests.filter((req) => { return req.name === name && operType.indexOf(req.operType) > -1; });
-    reqs.forEach((r) => { r.req.abort(); });
+    for (const request of this._requests) {
+      if (request.name === name && operType.includes(request.operType)) {
+        request.controller.abort();
+      }
+    }
   }
   protected _getMethodParams(methodInfo: IQueryInfo, args: { [paramName: string]: any; }): IInvokeRequest {
     const methodName: string = methodInfo.methodName,
@@ -349,43 +463,36 @@ export abstract class DbContext<TMethods extends {
 
     return data;
   }
-  protected _invokeMethod(methodInfo: IQueryInfo, args: { [paramName: string]: any; }): IStatefulPromise<IInvokeResponse> {
-    const self = this;
-    return delay<IInvokeRequest>(() => {
-      self._checkDisposed();
-      const data = self._getMethodParams(methodInfo, args);
-      return data;
-    }).then((postData) => {
-      self._checkDisposed();
-      const invokeUrl = this.getUrl(DATA_SVC_METH.Invoke);
-      const reqPromise = new AbortablePromise<IInvokeResponse>((resolve, reject, token) => {
-        self.http.post<IInvokeResponse>(invokeUrl, postData).subscribe(
-          (res) => resolve(res), // success path
-          err => reject(err) // error path
-        );
-      });
-
-      self._addRequestPromise(reqPromise, 'Invoke');
-
-      return reqPromise;
-    });
+  private _post<T>(action: DATA_SVC_METH, data: unknown, operation: DATA_OPER, name?: string, disposal?: AbortSignal): Promise<T> {
+    const url = this.getUrl(action);
+    return this._request(() => this.http.post<T>(url, data), operation, name, disposal);
   }
-  protected _loadFromCache(query: TDataQuery, reason: COLL_CHANGE_REASON): IStatefulPromise<IQueryResult<IEntityItem>> {
-    const self = this;
+
+  protected async _invokeMethod(methodInfo: IQueryInfo, args: Record<string, unknown>): Promise<IInvokeResponse> {
+    const postData = await delay<IInvokeRequest>(() => {
+      this._checkDisposed();
+      return this._getMethodParams(methodInfo, args);
+    });
+    this._checkDisposed();
+    return this._post<IInvokeResponse>(DATA_SVC_METH.Invoke, postData, "Invoke");
+  }
+  protected _loadFromCache(query: TDataQuery, reason: COLL_CHANGE_REASON): Promise<IQueryResult<IEntityItem>> {
     return delay<IQueryResult<IEntityItem>>(() => {
-      self._checkDisposed();
+      this._checkDisposed();
+      if (query.getIsStateDirty() || !query.isCacheValid) {
+        ERROR.abort("Cached query is no longer valid");
+      }
       const dbSet = query.dbSet;
       return dbSet._getInternal().fillFromCache({ reason: reason, query: query });
     });
   }
   protected _loadSubsets(subsets: ISubset[], refreshOnly: boolean = false, isClearAll: boolean = false): void {
-    const self = this, isHasSubsets = isArray(subsets) && subsets.length > 0;
-    if (!isHasSubsets) {
+    if (!isArray(subsets) || !subsets.length) {
       return;
     }
 
     for (const subset of subsets) {
-      const dbSet = self.getDbSet(subset.dbSetName);
+      const dbSet = this.getDbSet(subset.dbSetName);
       if (!refreshOnly) {
         dbSet.fillData(subset, !isClearAll);
       } else {
@@ -393,75 +500,94 @@ export abstract class DbContext<TMethods extends {
       }
     }
   }
-  protected _onLoaded(response: IQueryResponse, query: TDataQuery, reason: COLL_CHANGE_REASON): IStatefulPromise<IQueryResult<IEntityItem>> {
-    const self = this;
+  protected _onLoaded(response: IQueryResponse, query: TDataQuery, reason: COLL_CHANGE_REASON, requestedPages?: number): Promise<IQueryResult<IEntityItem>> {
     return delay<IQueryResult<IEntityItem>>(() => {
-      self._checkDisposed();
+      this._checkDisposed();
+      if (query.getIsStateDirty()) {
+        ERROR.abort("Query disposed");
+      }
       if (isNt(response)) {
         throw new Error(format(ERRS.ERR_UNEXPECTED_SVC_ERROR!, "null result"));
       }
-      const dbSetName = response.dbSetName, dbSet = self.getDbSet(dbSetName);
+      const dbSetName = response.dbSetName, dbSet = this.getDbSet(dbSetName);
       if (isNt(dbSet)) {
         throw new Error(format(ERRS.ERR_DBSET_NAME_INVALID!, dbSetName));
       }
       fn_checkError(response.error, 'Query');
+      // A multipage request reserves its cache before dispatch. Never relabel
+      // its response with criteria changed while the request was in flight.
+      if (query.isPagingEnabled && query.loadPageCount > 1 && !query.isCacheValid) {
+        ERROR.abort("Query criteria changed during load");
+      }
       const isClearAll = (!!query && query.isClearPrevData);
       return dbSet._getInternal().fillFromService(
         {
           res: response,
+          requestedPages,
           reason: reason,
           query: query,
-          onFillEnd: () => { self._loadSubsets(response.subsets!, false, isClearAll); }
+          onFillEnd: () => { this._loadSubsets(response.subsets!, false, isClearAll); }
         });
     });
   }
-  protected _dataSaved(response: IChangeResponse, context: IIndexer<any>): void {
-    const self = this;
+  protected _dataSaved(response: IChangeResponse, context: IIndexer<unknown>): void {
     try {
-      try {
-        fn_checkError(response.error, 'Submit');
-      } catch (ex) {
-        const submitted: IEntityItem[] = [], notvalid: IEntityItem[] = [];
-        response.dbSets.forEach((jsDB) => {
-          const dbSet = self._dbSets!.getDbSet(jsDB.dbSetName);
-          for (const row of jsDB.rows) {
-            const item = dbSet.getItemByKey(row.clientKey);
-            if (!item) {
-              throw new Error(format(ERRS.ERR_KEY_IS_NOTFOUND!, row.clientKey));
-            }
-            submitted.push(item);
-            if (!!row.invalid) {
-              dbSet._getInternal().setItemInvalid(row);
-              notvalid.push(item);
-            }
-          }
-        });
-        throw new SubmitError(ex, submitted, notvalid);
+      this._validateSave(response);
+      for (const { dbSetName, rows } of response.dbSets) {
+        this.getDbSet(dbSetName)._getInternal().commitChanges(rows);
       }
+    } catch (error) {
+      this._notifySubmit(() => this._onSubmitError(error, context));
+      ERROR.throwDummy(error);
+    }
+  }
 
-      response.dbSets.forEach((jsDB) => {
-        self._dbSets!.getDbSet(jsDB.dbSetName)._getInternal().commitChanges(jsDB.rows);
-      });
-    } catch (ex) {
-      self._onSubmitError(ex, context);
-      ERROR.throwDummy(ex);
+  private _validateSave(response: IChangeResponse): void {
+    try {
+      fn_checkError(response.error, "Submit");
+    } catch (error) {
+      const submitted: IEntityItem[] = [];
+      const invalid: IEntityItem[] = [];
+      for (const { dbSetName, rows } of response.dbSets) {
+        const set = this.getDbSet(dbSetName);
+        for (const row of rows) {
+          const item = set.getItemByKey(row.clientKey);
+          if (!item) {
+            throw new Error(format(ERRS.ERR_KEY_IS_NOTFOUND!, row.clientKey));
+          }
+          submitted.push(item);
+          if (row.invalid) {
+            set._getInternal().setItemInvalid(row);
+            invalid.push(item);
+          }
+        }
+      }
+      throw new SubmitError(error, submitted, invalid);
+    }
+  }
+
+  // A listener failure must not change a completed save into a second save outcome.
+  private _notifySubmit(notify: () => void): void {
+    try {
+      notify();
+    } catch (error) {
+      this._onDataOperError(error, "Submit");
     }
   }
   protected _getChanges(): IChangeRequest {
     const request: IChangeRequest = { dbSets: [], trackAssocs: [] };
-    this._dbSets!.arrDbSets.forEach((dbSet) => {
-      dbSet.endEdit();
-      const changes: IRowInfo[] = dbSet._getInternal().getChanges();
-      if (changes.length === 0) {
-        return;
+    for (const set of this.dbSets.arrDbSets) {
+      set.endEdit();
+      const internal = set._getInternal();
+      const rows = internal.getChanges();
+      if (rows.length) {
+        request.dbSets.push({ dbSetName: set.dbSetName, rows });
+        // The server needs parent-child keys to apply inserts in dependency order.
+        for (const association of internal.getTrackAssocInfo()) {
+          request.trackAssocs.push(association);
+        }
       }
-      // it is needed to apply updates in parent-child relationship order on the server
-      // and provides child to parent map of the keys for the new entities
-      const trackAssoc: ITrackAssoc[] = dbSet._getInternal().getTrackAssocInfo(),
-        jsDB = { dbSetName: dbSet.dbSetName, rows: changes };
-      request.dbSets.push(jsDB);
-      request.trackAssocs = request.trackAssocs.concat(trackAssoc);
-    });
+    }
     return request;
   }
   protected _onDataOperError(ex: any, oper: DATA_OPER): boolean {
@@ -478,8 +604,7 @@ export abstract class DbContext<TMethods extends {
     const args: TSubmitErrArgs = { error: error, isHandled: false, context: context };
     this.objEvents.raise(DBCTX_EVENTS.SUBMIT_ERROR, args);
     if (!args.isHandled) {
-      // this.rejectChanges();
-      this._onDataOperError(error, 'Submit');
+      this._onDataOperError(error, "Submit");
     }
   }
   protected _onSubmitting(context: IIndexer<any>): boolean {
@@ -490,102 +615,96 @@ export abstract class DbContext<TMethods extends {
   protected _onSubmitted(context: IIndexer<any>): void {
     this.objEvents.raise(DBCTX_EVENTS.SUBMITTED, { context: context } as TSubmittedArgs);
   }
-  protected waitForNotBusy(callback: () => void): void {
-    this._waitQueue!.enQueue({
+  protected waitForNotBusy(callback: () => void, onCancel?: () => void): void {
+    if (!this._waitQueue) {
+      onCancel?.();
+      return;
+    }
+    this._waitQueue.enQueue({
       prop: "isBusy",
-      groupName: null,
-      predicate: (val: any) => {
-        return !val;
-      },
+      predicate: value => !value,
       action: callback,
-      actionArgs: []
+      onCancel
     });
   }
   protected waitForNotSubmiting(callback: () => void): void {
     this._waitQueue!.enQueue({
       prop: "isSubmiting",
-      predicate: (val: any) => {
-        return !val;
-      },
+      predicate: value => !value,
       action: callback,
       actionArgs: [],
       groupName: "submit",
       lastWins: true
     });
   }
-  protected _loadInternal(context: {
-    query: TDataQuery;
-    reason: COLL_CHANGE_REASON;
-    loadPageCount: number;
-    pageIndex: number;
-    isPagingEnabled: boolean;
-    dbSetName: string;
-    dbSet: DbSet;
-    fn_onStart: () => void;
-    fn_onEnd: () => void;
-    fn_onOK: (res: IQueryResult<IEntityItem>) => void;
-    fn_onErr: (ex: any) => void;
-  }): void {
-    const self = this;
-    context.fn_onStart();
-
-    delay<IQueryResult<IEntityItem>>(() => {
-      self._checkDisposed();
-
-      const oldQuery = context.dbSet.query,
-        loadPageCount = context.loadPageCount,
-        isPagingEnabled = context.isPagingEnabled;
-
-      let range: { start: number; end: number; cnt: number; }, pageCount = 1,
-        pageIndex = context.pageIndex;
-      // restore pageIndex if it was changed while loading
-      context.query.pageIndex = pageIndex;
-      context.dbSet._getInternal().beforeLoad(context.query, oldQuery);
-      // sync pageIndex
-      pageIndex = context.query.pageIndex;
-
-      if (loadPageCount > 1 && isPagingEnabled) {
-        if (context.query._getInternal().isPageCached(pageIndex)) {
-          return self._loadFromCache(context.query, context.reason);
-        } else {
-          range = context.query._getInternal().getCache().getNextRange(pageIndex);
-          pageIndex = range.start;
-          pageCount = range.cnt;
-        }
+  private async _completeOperation<T>(
+    run: () => Promise<T>, succeeded: (result: T) => void, failed: (error: unknown) => void
+  ): Promise<void> {
+    try {
+      const result = await run();
+      this._checkDisposed();
+      succeeded(result);
+    } catch (error) {
+      try {
+        failed(error);
+      } catch (handlerError) {
+        ERROR.handleError(this, handlerError, this);
       }
+    }
+  }
 
-      const requestInfo: IQueryRequest = {
-        dbSetName: context.dbSetName,
-        pageIndex: context.query.isPagingEnabled ? pageIndex : -1,
-        pageSize: context.query.pageSize,
-        pageCount: pageCount,
-        isIncludeTotalCount: context.query.isIncludeTotalCount,
-        filterInfo: context.query.filterInfo,
-        sortInfo: context.query.sortInfo,
-        paramInfo: self._getMethodParams(context.query._getInternal().getQueryInfo(), context.query.params).paramInfo,
-        queryName: context.query.queryName
-      };
+  protected _loadInternal(context: QueryOperation): void {
+    context.fn_onStart();
+    void this._completeOperation(() => this._executeQuery(context), context.fn_onOK, context.fn_onErr);
+  }
 
-      const invokeUrl = self.getUrl(DATA_SVC_METH.Query);
-      const reqPromise = new AbortablePromise<IQueryResponse>((resolve, reject, token) => {
-        self.http.post<IQueryResponse>(invokeUrl, requestInfo).subscribe(
-          (res) => resolve(res), // success path
-          err => reject(err) // error path
-        );
-      });
+  private async _executeQuery(context: QueryOperation): Promise<IQueryResult<IEntityItem>> {
+    await delay();
+    this._checkDisposed();
+    const { query, reason, dbSet } = context;
+    if (query.getIsStateDirty()) {
+      ERROR.abort("Query disposed");
+    }
+    const previous = dbSet.query;
+    // Restore the queued page before the set applies its own paging rules.
+    query.pageIndex = context.pageIndex;
+    dbSet._getInternal().beforeLoad(query, previous);
+    const page = this._queryPage(context);
+    if (!page) {
+      return this._loadFromCache(query, reason);
+    }
 
-      self._addRequestPromise(reqPromise, 'Query', requestInfo.dbSetName);
+    const request = this._queryRequest(context, page.start, page.cnt);
+    const response = await this._post<IQueryResponse>(
+      DATA_SVC_METH.Query, request, "Query", request.dbSetName, query._getInternal().disposal);
+    this._checkDisposed();
+    return this._onLoaded(response, query, reason, page.cnt);
+  }
 
-      return reqPromise.then((response: IQueryResponse) => {
-        self._checkDisposed();
-        return self._onLoaded(response, context.query, context.reason);
-      });
-    }).then((loadRes) => {
-      self._checkDisposed();
-      context.fn_onOK(loadRes);
-    }).catch((err) => {
-      context.fn_onErr(err);
-    });
+  private _queryPage(context: QueryOperation): { start: number; cnt: number } | null {
+    const { query } = context;
+    const page = query.pageIndex;
+    if (query.loadPageCount <= 1 || !query.isPagingEnabled) {
+      return { start: page, cnt: 1 };
+    }
+    const internal = query._getInternal();
+    return internal.isPageCached(page) ? null : internal.getCache().getNextRange(page);
+  }
+
+  private _queryRequest({ dbSetName, query }: QueryOperation, start: number, pageCount: number): IQueryRequest {
+    return {
+      dbSetName,
+      pageIndex: query.isPagingEnabled ? start : -1,
+      pageSize: query.pageSize,
+      pageCount,
+      isIncludeTotalCount: query.isIncludeTotalCount,
+      filterInfo: {
+        filterItems: query.filterInfo.filterItems.map(item => ({ ...item, values: item.values.slice() }))
+      },
+      sortInfo: { sortItems: query.sortInfo.sortItems.map(item => ({ ...item })) },
+      paramInfo: this._getMethodParams(query._getInternal().getQueryInfo(), query.params).paramInfo,
+      queryName: query.queryName
+    };
   }
   protected _onItemRefreshed(res: IRefreshResponse, item: IEntityItem): void {
     try {
@@ -596,89 +715,49 @@ export abstract class DbContext<TMethods extends {
         throw new Error(ERRS.ERR_ITEM_DELETED_BY_ANOTHER_USER);
       } else {
         item._aspect._refreshValues(res.rowInfo, 'MergeIntoCurrent');
+        item._aspect.dbSet.objEvents.raise(DBSET_EVENTS.refreshed, { item });
       }
     } catch (ex) {
       this._onDataOperError(ex, 'Refresh');
       ERROR.throwDummy(ex);
     }
   }
-  protected _loadRefresh(args: {
-    item: IEntityItem;
-    dbSet: DbSet;
-    fn_onStart: () => void;
-    fn_onEnd: () => void;
-    fn_onErr: (ex: any) => void;
-    fn_onOK: (res: IRefreshResponse) => void;
-  }): IStatefulPromise {
-    const self = this;
+  protected _loadRefresh(args: RefreshOperation): Promise<void> {
     args.fn_onStart();
 
-    return delay().then(() => {
-      self._checkDisposed();
-
+    const refresh = async () => {
+      await delay();
+      this._checkDisposed();
       const request: IRefreshRequest = {
         dbSetName: args.item._aspect.dbSetName,
         rowInfo: args.item._aspect._getRowInfo()
       };
-
       args.item._aspect._checkCanRefresh();
-      const invokeUrl = self.getUrl(DATA_SVC_METH.Refresh);
-      const reqPromise = new AbortablePromise<IRefreshResponse>((resolve, reject, token) => {
-        self.http.post<IRefreshResponse>(invokeUrl, request).subscribe(
-          (res) => resolve(res), // success path
-          err => reject(err) // error path
-        );
-      });
-
-      self._addRequestPromise(reqPromise, 'Refresh');
-      return reqPromise;
-    }).then((res: IRefreshResponse) => {
-      self._checkDisposed();
-      args.fn_onOK(res);
-    }).catch((err) => {
-      args.fn_onErr(err);
-    });
-  }
-  protected _refreshItem(item: IEntityItem): IStatefulPromise<IEntityItem> {
-    const self = this, deferred = createDeferred<IEntityItem>();
-    const context = {
-      item: item,
-      dbSet: item._aspect.dbSet,
-      fn_onStart: () => {
-        context.item._aspect._setIsRefreshing(true);
-        context.dbSet._getInternal().setIsLoading(true);
-      },
-      fn_onEnd: () => {
-        context.dbSet._getInternal().setIsLoading(false);
-        context.item._aspect._setIsRefreshing(false);
-      },
-      fn_onErr: (ex: any) => {
-        try {
-          context.fn_onEnd();
-          self._onDataOperError(ex, 'Refresh');
-        } finally {
-          deferred.reject();
-        }
-      },
-      fn_onOK: (res: IRefreshResponse) => {
-        try {
-          self._onItemRefreshed(res, item);
-          context.fn_onEnd();
-        } finally {
-          deferred.resolve(item);
-        }
-      }
+      return this._post<IRefreshResponse>(DATA_SVC_METH.Refresh, request, "Refresh", request.dbSetName);
     };
-
-    context.dbSet.waitForNotBusy(() => {
-      try {
-        self._checkDisposed();
-        self._loadRefresh(context);
-      } catch (err) {
-        context.fn_onErr(err);
-      }
-    }, item._key);
-    return deferred.promise();
+    return this._completeOperation(refresh, args.fn_onOK, args.fn_onErr);
+  }
+  protected _refreshItem(item: IEntityItem): Promise<IEntityItem> {
+    return new Promise<IEntityItem>((resolve, reject) => {
+      const set = item._aspect.dbSet;
+      const context: RefreshOperation = {
+        item,
+        dbSet: set,
+        ...this._loadLifecycle("Refresh", reject, () => {
+          item._aspect._setIsRefreshing(true);
+          set._getInternal().setIsLoading(true);
+        }, () => runAll(
+          () => set._getInternal().setIsLoading(false),
+          () => item._aspect._setIsRefreshing(false)
+        )),
+        fn_onOK: response => {
+          this._onItemRefreshed(response, item);
+          context.fn_onEnd();
+          resolve(item);
+        }
+      };
+      this._queueLoad(context, item._key, "Refresh", () => this._loadRefresh(context), reject);
+    });
   }
   protected _getQueryInfo(name: string): IQueryInfo {
     return this._queryInfo[name];
@@ -702,171 +781,273 @@ export abstract class DbContext<TMethods extends {
       this.objEvents.raiseProp("isHasChanges");
     }
   }
-  protected _load(query: TDataQuery, reason: COLL_CHANGE_REASON): IStatefulPromise<IQueryResult<IEntityItem>> {
+  protected _load(query: TDataQuery, reason: COLL_CHANGE_REASON): Promise<IQueryResult<IEntityItem>> {
     if (!query) {
       throw new Error(ERRS.ERR_DB_LOAD_NO_QUERY);
     }
 
-    const self = this, deferred = createDeferred<IQueryResult<IEntityItem>>();
-    let prevQuery: any = null;
+    return new Promise<IQueryResult<IEntityItem>>((resolve, reject) => {
+      const { disposal } = query._getInternal();
+      const cancel = () => reject(new AbortError("Query disposed"));
+      if (disposal.aborted) {
+        cancel();
+        return;
+      }
+      const set = this.getDbSet(query.dbSetName);
+      let previous: DbSet["query"];
+      const context: QueryOperation = {
+        query,
+        reason,
+        pageIndex: query.pageIndex,
+        dbSetName: query.dbSetName,
+        dbSet: set,
+        ...this._loadLifecycle("Query", reject, () => {
+          previous = set.query;
+          set._getInternal().setIsLoading(true);
+        }, () => runAll(
+          () => { if (query.isForAppend) { set._getInternal().setQuery(previous); } },
+          () => { if (query.isForAppend) { query.dispose(); } },
+          () => set._getInternal().setIsLoading(false)
+        )),
+        fn_onOK: result => {
+          try {
+            context.fn_onEnd();
+          } finally {
+            resolve(result);
+          }
+        }
+      };
 
-    const context = {
-      query: query,
-      reason: reason,
-      loadPageCount: query.loadPageCount,
-      pageIndex: query.pageIndex,
-      isPagingEnabled: query.isPagingEnabled,
-      dbSetName: query.dbSetName,
-      dbSet: self.getDbSet(query.dbSetName),
+      if (query.isClearPrevData) {
+        this._tryAbortRequest(["Query", "Refresh"], context.dbSetName);
+      }
+      const key = query.isClearPrevData ? context.dbSetName : undefined;
+      disposal.addEventListener("abort", cancel, { once: true });
+      this._queueLoad(context, key, "Load", () => {
+        disposal.removeEventListener("abort", cancel);
+        if (!disposal.aborted) {
+          this._loadInternal(context);
+        }
+      }, error => {
+        disposal.removeEventListener("abort", cancel);
+        reject(error);
+      });
+    });
+  }
+
+  private _queueLoad(
+    context: Operation & { dbSet: DbSet }, key: string | undefined, name: "Load" | "Refresh",
+    start: () => void, reject: (error: AbortError) => void
+  ): void {
+    context.dbSet.waitForNotBusy(() => {
+      try {
+        this._checkDisposed();
+        start();
+      } catch (error) {
+        context.fn_onErr(error);
+      }
+    }, key, () => reject(new AbortError(name + " cancelled")));
+  }
+
+  private _loadLifecycle(
+    operation: "Query" | "Refresh", reject: () => void, start: () => void, finish: () => void
+  ): Operation {
+    let ended = false;
+    const end = () => {
+      if (!ended) {
+        ended = true;
+        finish();
+      }
+    };
+    return {
+      fn_onStart: start,
+      fn_onEnd: end,
+      fn_onErr: error => {
+        try {
+          runAll(end, () => {
+            if (operation === "Query" || !ERROR.checkIsDummy(error)) {
+              this._onDataOperError(error, operation);
+            }
+          });
+        } finally {
+          reject();
+        }
+      }
+    };
+  }
+  protected _submitChanges(args: SubmitOperation, context: IIndexer<unknown>): void {
+    args.fn_onStart();
+    void this._completeOperation(() => this._saveChanges(context), args.fn_onOk, args.fn_onErr);
+  }
+
+  private async _saveChanges(context: IIndexer<unknown>): Promise<void> {
+    const changes = await delay<IChangeRequest>(() => {
+      this._checkDisposed();
+      return this._getChanges();
+    });
+    this._checkDisposed();
+    if (!changes.dbSets.length) {
+      return;
+    }
+    const response = await this._post<IChangeResponse>(DATA_SVC_METH.Submit, changes, "Submit");
+    this._checkDisposed();
+    this._dataSaved(response, context);
+    if (response.subsets) {
+      this._loadSubsets(response.subsets, true);
+    }
+  }
+
+  private _setSubmitting(value: boolean): void {
+    if (this._isSubmiting !== value) {
+      this._isSubmiting = value;
+      this.objEvents.raiseProp("isSubmiting");
+    }
+  }
+
+  private _queueSubmit(
+    release: () => void, resolve: () => void, reject: (error?: unknown) => void
+  ): void {
+    const context: IIndexer<unknown> = Indexer();
+    const cancel = () => {
+      release();
+      reject(new AbortError("Submit cancelled"));
+    };
+    const args: SubmitOperation = {
       fn_onStart: () => {
-        context.dbSet._getInternal().setIsLoading(true);
-        if (context.query.isForAppend) {
-          prevQuery = context.dbSet.query;
-        }
+        this._setSubmitting(true);
+        release();
       },
-      fn_onEnd: () => {
-        if (context.query.isForAppend) {
-          context.dbSet._getInternal().setQuery(prevQuery);
-          context.query.dispose();
-        }
-        context.dbSet._getInternal().setIsLoading(false);
-      },
-      fn_onOK: (res: IQueryResult<IEntityItem>) => {
+      fn_onEnd: () => this._setSubmitting(false),
+      fn_onErr: error => {
+        release();
         try {
-          context.fn_onEnd();
+          this._notifySubmit(args.fn_onEnd);
+          this._notifySubmit(() => this._onSubmitError(error, context));
         } finally {
-          deferred.resolve(res);
+          reject(ERROR.checkIsAbort(error) ? error : undefined);
         }
       },
-      fn_onErr: (ex: any) => {
+      fn_onOk: () => {
         try {
-          context.fn_onEnd();
-          self._onDataOperError(ex, 'Query');
+          this._notifySubmit(args.fn_onEnd);
         } finally {
-          deferred.reject();
+          resolve();
+          this._notifySubmit(() => this._onSubmitted(context));
         }
       }
     };
 
-    if (query.isClearPrevData) {
-      self._tryAbortRequest(['Query', 'Refresh'], context.dbSetName);
-    }
-
-    context.dbSet.waitForNotBusy(() => {
+    this.waitForNotBusy(() => {
       try {
-        self._checkDisposed();
-        self._loadInternal(context);
-      } catch (err) {
-        context.fn_onErr(err);
+        this._checkDisposed();
+        if (this._onSubmitting(context) && !this.getIsStateDirty()) {
+          this._submitChanges(args, context);
+        } else {
+          cancel();
+        }
+      } catch (error) {
+        args.fn_onErr(error);
       }
-    }, query.isClearPrevData ? context.dbSetName : undefined);
-
-    return deferred.promise();
+    }, cancel);
   }
-  protected _submitChanges(args: {
-    fn_onStart: () => void;
-    fn_onEnd: () => void;
-    fn_onErr: (ex: any) => void;
-    fn_onOk: () => void;
-  }, context: IIndexer<any>): void {
-    const self = this, noChanges = "NO_CHANGES";
-
-    args.fn_onStart();
-
-    delay<IChangeRequest>(() => {
-      self._checkDisposed();
-      const res = self._getChanges();
-      if (res.dbSets.length === 0) {
-        ERROR.abort(noChanges);
-      }
-      return res;
-    }).then((changes) => {
-      const invokeUrl = self.getUrl(DATA_SVC_METH.Submit);
-      const reqPromise = new AbortablePromise<IChangeResponse>((resolve, reject, token) => {
-        self.http.post<IChangeResponse>(invokeUrl, changes).subscribe(
-          (res) => resolve(res), // success path
-          err => reject(err) // error path
-        );
-      });
-      self._addRequestPromise(reqPromise, 'Submit');
-      return reqPromise;
-    }).then((res: IChangeResponse) => {
-      self._checkDisposed();
-      self._dataSaved(res, context);
-      if (!!res.subsets) {
-        self._loadSubsets(res.subsets, true);
-      }
-    }).then(() => {
-      self._checkDisposed();
-      args.fn_onOk();
-    }).catch((er) => {
-      if (!self.getIsStateDirty() && ERROR.checkIsAbort(er) && er.reason === noChanges) {
-        args.fn_onOk();
-      } else {
-        args.fn_onErr(er);
-      }
-    });
-  }
+  /** Exposes coordination methods used by other parts of the framework. */
   _getInternal(): IInternalDbxtMethods {
     return this._internal;
   }
 
+  /**
+   * Connects the context to a service and builds the sets and associations.
+   * @param options Service URL and Angular HTTP client.
+   * @param metadata Optional service description. Omit it to fetch metadata from the service.
+   */
   public async initialize(options: {
+    /** Base URL used to construct service endpoints. */
     serviceUrl: string;
+    /** Angular client used to send service requests. */
     http: HttpClient;
-  }, metadata?: IMetadata): Promise<any> {
+  }, metadata?: IMetadata): Promise<void> {
     if (!isString(options.serviceUrl)) {
       throw new Error(format(ERRS.ERR_PARAM_INVALID!, "serviceUrl", options.serviceUrl));
     }
     if (!options.http) {
       throw new Error(format(ERRS.ERR_PARAM_INVALID!, "http", "is null"));
     }
-    this._serviceUrl = options.serviceUrl;
-    this._http = options.http;
-    await this._initDbSets(metadata);
+    this._checkDisposed();
+    if (this._initializing || this.isInitialized) {
+      throw new Error(ERRS.ERR_DOMAIN_CONTEXT_INITIALIZED);
+    }
+    this._initializing = true;
+    try {
+      this._serviceUrl = options.serviceUrl;
+      this._http = options.http;
+      await this._initDbSets(metadata);
+      this._checkDisposed();
+    } catch (error) {
+      this._http = null;
+      this._serviceUrl = null;
+      this._metadata = null;
+      this._failSetup(error, () => this._releaseBindings());
+    } finally {
+      this._initializing = false;
+    }
   }
+  /** Registers a listener for disposal. */
   addOnDisposed(handler: TEventHandler, nmspace?: string, context?: object): void {
     this.objEvents.addOnDisposed(handler, nmspace, context);
   }
+  /** Removes matching listeners for disposal. */
   offOnDisposed(nmspace?: string): void {
     this.objEvents.offOnDisposed(nmspace);
   }
+  /** Registers a listener for operation errors. */
   addOnError(handler: TErrorHandler, nmspace?: string, context?: object): void {
     this.objEvents.addOnError(handler, nmspace, context);
   }
+  /** Removes matching listeners for operation errors. */
   offOnError(nmspace?: string): void {
     this.objEvents.offOnError(nmspace);
   }
+  /** Registers a listener for the start of a save. */
   addOnSubmitting(fn: TEventHandler<TSubmittingArgs>, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBCTX_EVENTS.SUBMITTING, fn, nmspace, context);
   }
+  /** Removes matching listeners for the start of a save. */
   offOnSubmitting(nmspace?: string): void {
     this.objEvents.off(DBCTX_EVENTS.SUBMITTING, nmspace);
   }
+  /** Registers a listener for successful saves. */
   addOnSubmitted(fn: TEventHandler<TSubmittedArgs>, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBCTX_EVENTS.SUBMITTED, fn, nmspace, context);
   }
+  /** Removes matching listeners for successful saves. */
   offOnSubmitted(nmspace?: string): void {
     this.objEvents.off(DBCTX_EVENTS.SUBMITTED, nmspace);
   }
+  /** Registers a listener for save failures. */
   addOnSubmitError(fn: TEventHandler<TSubmitErrArgs>, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBCTX_EVENTS.SUBMIT_ERROR, fn, nmspace, context);
   }
+  /** Removes matching listeners for save failures. */
   offOnSubmitError(nmspace?: string): void {
     this.objEvents.off(DBCTX_EVENTS.SUBMIT_ERROR, nmspace);
   }
+  /** Registers a listener for rollback notifications. */
   addOnRejectChanges(fn: TEventHandler, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBCTX_EVENTS.REJECT_CHANGES, fn, nmspace, context);
   }
+  /** Removes matching listeners for rollback notifications. */
   offOnRejectChanges(nmspace?: string): void {
     this.objEvents.off(DBCTX_EVENTS.REJECT_CHANGES, nmspace);
   }
+  /** Registers a listener for set construction. */
   addOnDbSetCreating(fn: TEventHandler<TDbSetCreatingArgs>, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.on(DBCTX_EVENTS.DBSET_CREATING, fn, nmspace, context);
   }
+  /** Removes matching listeners for set construction. */
   offOnDbSetCreating(nmspace?: string): void {
     this.objEvents.off(DBCTX_EVENTS.DBSET_CREATING, nmspace);
   }
+  /** Builds the service URL for a particular action. */
   getUrl(action: string): string {
     let loadUrl = this.serviceUrl;
     if (!endsWith(loadUrl, "/")) {
@@ -875,85 +1056,59 @@ export abstract class DbContext<TMethods extends {
     loadUrl = loadUrl + [action, ""].join("/");
     return loadUrl;
   }
+  /**
+   * Returns the requested set, creating it on first use.
+   * @throws If the name does not identify a registered set.
+   */
   getDbSet(name: string): DbSet {
     return this._dbSets!.getDbSet(name);
   }
+  /** Returns the named set or null when the name is unknown. */
   findDbSet(name: string): DbSet | null {
     return this._dbSets!.findDbSet(name);
   }
+  /** Looks up a relationship by its metadata name. */
   getAssociation(name: string): Association {
-    const name2 = `get${name}`, fn: () => Association = (<any>this._assoc)[name2];
+    const fn = (this._assoc as Record<string, () => Association>)[`get${name}`];
     if (!fn) {
       throw new Error(format(ERRS.ERR_ASSOC_NAME_INVALID!, name));
     }
     return fn();
   }
-  submitChanges(): IPromise {
-    const self = this;
-    // don't submit when another submit is already in the queue
-    if (!!this._pendingSubmit) {
-      return this._pendingSubmit.promise;
+  /**
+   * Queues a save of pending edits across all sets. Calls share the same promise until saving starts.
+   * An empty save succeeds without sending a request. Cancelling before startup rejects with AbortError and preserves edits.
+   * @returns A promise that rejects with AbortError on cancellation. Other failures use the submit error event.
+   */
+  submitChanges(): Promise<void> {
+    if (this._pendingSubmit) {
+      return this._pendingSubmit;
     }
 
-    const deferred = createDeferred<void>(), submitState = { promise: deferred.promise() };
-    this._pendingSubmit = submitState;
-    const context = Indexer(), args = {
-      fn_onStart: () => {
-        if (!self._isSubmiting) {
-          self._isSubmiting = true;
-          self.objEvents.raiseProp("isSubmiting");
+    const pending = new Promise<void>((resolve, reject) => {
+      // Only the queue entry that owns this slot can release it. A retry may already be waiting.
+      const release = () => {
+        if (this._pendingSubmit === pending) {
+          this._pendingSubmit = null;
         }
-        // allow to post new submit
-        self._pendingSubmit = null;
-      },
-      fn_onEnd: () => {
-        if (self._isSubmiting) {
-          self._isSubmiting = false;
-          self.objEvents.raiseProp("isSubmiting");
-        }
-      },
-      fn_onErr: (ex: any) => {
-        try {
-          args.fn_onEnd();
-          self._onSubmitError(ex, context);
-        } finally {
-          deferred.reject();
-        }
-      },
-      fn_onOk: () => {
-        try {
-          args.fn_onEnd();
-        } finally {
-          deferred.resolve();
-          self._onSubmitted(context);
-        }
-      }
-    };
-
-    utils.queue.enque(() => {
-      self.waitForNotBusy(() => {
-        try {
-          self._checkDisposed();
-          if (self._onSubmitting(context)) {
-            self._submitChanges(args, context);
-          }
-        } catch (err) {
-          args.fn_onErr(err);
-        }
-      });
+      };
+      utils.queue.enque(() => this._queueSubmit(release, resolve, reject));
     });
-
-    return submitState.promise;
+    this._pendingSubmit = pending;
+    return pending;
   }
-  load(query: TDataQuery): IStatefulPromise<IQueryResult<IEntityItem>> {
+  /** Executes the query and applies the result to its set. */
+  load(query: TDataQuery): Promise<IQueryResult<IEntityItem>> {
     return this._load(query, 'None');
   }
+  /** Accepts pending edits in all sets locally without sending a save request. */
   acceptChanges(): void {
     const arr = this._dbSets!.arrDbSets;
     arr.forEach((dbSet) => {
       dbSet.acceptChanges();
     });
   }
+  /** Reverts pending changes in all sets and notifies listeners. */
   rejectChanges(): void {
     try {
       const arr = this._dbSets!.arrDbSets;
@@ -965,50 +1120,60 @@ export abstract class DbContext<TMethods extends {
       this.objEvents.raise(DBCTX_EVENTS.REJECT_CHANGES, {});
     }
   }
+  /**
+   * Cancels matching requests in this context. The server may still finish an operation, including a save.
+   * @param reason Message carried by the cancellation error.
+   * @param operType Operation to cancel. Omit it or pass "None" to cancel all kinds.
+   */
   abortRequests(reason?: string, operType?: DATA_OPER): void {
-    if (isNt(operType)) {
-      operType = 'None';
-    }
-    const arr: IRequestPromise[] = this._requests.filter((a) => {
-      return operType === 'None' ? true : (a.operType === operType);
-    });
-
-    for (let i = 0; i < arr.length; i += 1) {
-      const promise = arr[i];
-      promise.req.abort(reason);
+    for (const request of this._requests) {
+      if (!operType || operType === "None" || request.operType === operType) {
+        request.controller.abort(reason);
+      }
     }
   }
+  /** Service description used to build this context. */
   get metadata(): IMetadata | null {
     return this._metadata;
   }
+  /** Relationship objects indexed by association name. */
   get associations(): TAssoc {
     return this._assoc;
   }
+  /** Callable operations generated from service metadata. */
   get serviceMethods(): TMethods {
     return this._svcMethods;
   }
+  /** Registry of the sets available in this context. */
   get dbSets(): TDbSets {
     return this._dbSets as TDbSets;
   }
+  /** Base URL used to construct service endpoints. */
   get serviceUrl(): string {
     return this._serviceUrl!;
   }
+  /** Angular client used to send service requests. */
   get http(): HttpClient {
     return this._http!;
   }
+  /** Whether the context has metadata and a set registry. */
   get isInitialized(): boolean {
     return !!this._dbSets && !!this._metadata;
   }
+  /** Whether a save is running or any service request is tracked. */
   get isBusy(): boolean {
     return (this.requestCount > 0) || this.isSubmiting;
   }
+  /** Whether the context has started processing a save. */
   get isSubmiting(): boolean {
     return this._isSubmiting;
   }
+  /** Whether any local edits await acceptance or rollback. */
   get isHasChanges(): boolean {
     return this._isHasChanges;
   }
+  /** Number of tracked requests awaiting completion or cancellation. */
   get requestCount(): number {
-    return this._requests.length;
+    return this._requests.size;
   }
 }

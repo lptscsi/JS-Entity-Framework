@@ -3,36 +3,25 @@ using System.Text.Json.Serialization;
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Отдельный элемент выражения для фильтра
-    /// </summary>
+    /// <summary>Defines a comparison applied to one query field.</summary>
     public class FilterItem
     {
-        /// <summary>
-        /// Имя поля
-        /// </summary>
+        /// <summary>Names a declared field or nested field path.</summary>
         public string fieldName { get; set; } = "";
 
-        /// <summary>
-        /// Значения поля для фильтра
-        /// </summary>
+        /// <summary>Supplies the serialized comparison operands.</summary>
+        /// <value>Equality accepts one or more alternatives. Between takes two inclusive bounds. Other operators require one operand.</value>
         public List<string> values { get; set; } = [];
 
-        /// <summary>
-        /// Оператор для фильтра
-        /// </summary>
+        /// <summary>Selects the comparison operator.</summary>
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public FilterType kind { get; set; } = FilterType.Equals;
     }
 
-    /// <summary>
-    /// Данные для фильтра
-    /// </summary>
+    /// <summary>Groups the comparisons applied to a query.</summary>
     public class FilterInfo
     {
-        /// <summary>
-        /// Элементы фильтра
-        /// </summary>
+        /// <summary>Lists conditions combined with logical AND.</summary>
         public List<FilterItem> FilterItems { get; set; } = [];
     }
 }

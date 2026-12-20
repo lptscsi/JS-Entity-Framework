@@ -1,63 +1,39 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Тип данных
-    /// </summary>
+    /// <summary>Identifies the scalar representation used in service metadata.</summary>
     public enum DataType
     {
-        /// <summary>
-        /// Любой
-        /// </summary>
+        /// <summary>No scalar mapping is specified.</summary>
         None = 0,
         
-        /// <summary>
-        /// Строка
-        /// </summary>
+        /// <summary>Text value.</summary>
         String = 1,
         
-        /// <summary>
-        /// Булевый тип
-        /// </summary>
+        /// <summary>Boolean value.</summary>
         Bool = 2,
         
-        /// <summary>
-        /// Целое число
-        /// </summary>
+        /// <summary>Whole number.</summary>
         Integer = 3,
         
-        /// <summary>
-        /// С плавающей точкой (точное)
-        /// </summary>
+        /// <summary>Decimal number with decimal precision.</summary>
         Decimal = 4,
 
-        /// <summary>
-        /// С плавающей точкой
-        /// </summary>
+        /// <summary>Floating-point number.</summary>
         Float = 5,
 
-        /// <summary>
-        /// Дата + Время
-        /// </summary>
+        /// <summary>Calendar date with time of day.</summary>
         DateTime = 6,
 
-        /// <summary>
-        /// Дата
-        /// </summary>
+        /// <summary>Calendar date without a time component.</summary>
         Date = 7,
         
-        /// <summary>
-        /// Время
-        /// </summary>
+        /// <summary>Time value without a calendar date.</summary>
         Time = 8,
 
-        /// <summary>
-        /// UUID
-        /// </summary>
+        /// <summary>Globally unique identifier.</summary>
         Guid = 9,
 
-        /// <summary>
-        /// Двоичное
-        /// </summary>
+        /// <summary>Binary data represented as bytes.</summary>
         Binary = 10
     }
 }

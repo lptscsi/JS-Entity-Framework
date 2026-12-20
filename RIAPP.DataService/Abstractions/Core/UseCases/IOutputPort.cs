@@ -1,15 +1,11 @@
 ﻿namespace RIAPP.DataService.Core
 {
-    /// <summary>
-    /// Интерфейс для обработки исходящих данных
-    /// </summary>
-    /// <typeparam name="TUseCaseResponse"></typeparam>
+    /// <summary>Receives the response produced by a use case.</summary>
+    /// <typeparam name="TUseCaseResponse">Type delivered to the output port.</typeparam>
     public interface IOutputPort<in TUseCaseResponse>
     {
-        /// <summary>
-        /// Обработчик ответа
-        /// </summary>
-        /// <param name="response"></param>
+        /// <summary>Delivers a completed response to the presenter.</summary>
+        /// <param name="response">Completed response to publish.</param>
         void Handle(TUseCaseResponse response);
     }
 }

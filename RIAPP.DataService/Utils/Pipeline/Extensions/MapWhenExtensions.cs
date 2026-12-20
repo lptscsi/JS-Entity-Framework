@@ -4,15 +4,16 @@ using System;
 
 namespace Pipeline.Extensions
 {
+    /// <summary>Defines mutually exclusive branches in a request pipeline.</summary>
     public static class MapWhenExtensions
     {
+        /// <summary>Holds the condition and delegate for a conditional branch.</summary>
+        /// <typeparam name="TContext">Request context passed through the pipeline.</typeparam>
         public class MapWhenOptions<TContext>
         {
             private Predicate<TContext> _predicate;
 
-            /// <summary>
-            /// The user callback that determines if the branch should be taken.
-            /// </summary>
+            /// <summary>Tests whether a request enters the branch.</summary>
             public Predicate<TContext> Predicate
             {
                 get => _predicate;
@@ -27,13 +28,18 @@ namespace Pipeline.Extensions
                 }
             }
 
-            /// <summary>
-            /// The branch taken for a positive match.
-            /// </summary>
+            /// <summary>Processes requests selected by the condition.</summary>
             public RequestDelegate<TContext> Branch { get; set; }
         }
 
 
+        /// <summary>Maps matching requests to an independent branch.</summary>
+        /// <typeparam name="TService">Domain service type owning the operation.</typeparam>
+        /// <typeparam name="TContext">Request context passed through the pipeline.</typeparam>
+        /// <param name="app">Pipeline builder to extend.</param>
+        /// <param name="predicate">Condition selecting the branch for a request.</param>
+        /// <param name="configuration">Delegate configuring the branch.</param>
+        /// <returns>The original pipeline builder.</returns>
         public static IPipelineBuilder<TService, TContext> MapWhen<TService, TContext>(this IPipelineBuilder<TService, TContext> app, Predicate<TContext> predicate, Action<IPipelineBuilder<TService, TContext>> configuration)
              where TService : BaseDomainService
              where TContext : IRequestContext

@@ -5,6 +5,9 @@ using System.Linq;
 
 namespace RIAPP.DataService.Utils
 {
+    /// <summary>Groups multiple values under each key and supports sealing the map against additions.</summary>
+    /// <typeparam name="K">Type used to group values.</typeparam>
+    /// <typeparam name="V">Type of each value in a group.</typeparam>
     public class MultiMap<K, V> : IMultiMap<K, V>
     {
         private readonly ConcurrentDictionary<K, IEnumerable<V>> _dictionary =
@@ -12,6 +15,7 @@ namespace RIAPP.DataService.Utils
 
         private volatile bool _isReadOnly;
 
+        /// <inheritdoc/>
         public bool Add(K key, V value)
         {
             lock (_dictionary)
@@ -31,8 +35,10 @@ namespace RIAPP.DataService.Utils
             }
         }
 
+        /// <inheritdoc/>
         public IEnumerable<K> Keys => _dictionary.Keys;
 
+        /// <inheritdoc/>
         public IEnumerable<V> Values
         {
             get
@@ -51,8 +57,10 @@ namespace RIAPP.DataService.Utils
         }
 
 
+        /// <inheritdoc/>
         public IEnumerable<V> this[K key] => GetListByKey(key);
 
+        /// <inheritdoc/>
         public void MakeReadOnly()
         {
             if (_isReadOnly)
@@ -77,14 +85,21 @@ namespace RIAPP.DataService.Utils
             }
         }
 
+        /// <inheritdoc/>
         public bool IsReadOnly => _isReadOnly;
 
 
+        /// <summary>Allocates a collection for a newly encountered key.</summary>
+        /// <param name="key">Key for which the new collection is allocated.</param>
+        /// <returns>An empty concurrent bag with no ordering guarantee.</returns>
         private static IEnumerable<V> ListFactory(K key)
         {
             return new ConcurrentBag<V>();
         }
 
+        /// <summary>Resolves the backing collection for a key while respecting read-only state.</summary>
+        /// <param name="key">Key identifying the requested group.</param>
+        /// <returns>The stored values or an empty collection.</returns>
         private IEnumerable<V> GetListByKey(K key)
         {
             if (_isReadOnly)

@@ -1,18 +1,12 @@
 ﻿namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Направление сортировки
-    /// </summary>
+    /// <summary>Specifies the ordering of values for a sort field.</summary>
     public enum SortOrder
     {
-        /// <summary>
-        ///  По возрастанию
-        /// </summary>
+        /// <summary>Sort from lower to higher values.</summary>
         ASC = 0,
 
-        /// <summary>
-        /// По убыванию
-        /// </summary>
+        /// <summary>Sort from higher to lower values.</summary>
         DESC = 1
     }
 }

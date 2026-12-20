@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace RIAPP.DataService.Utils
 {
+    /// <summary>Parses embedded code templates and expands named substitutions.</summary>
     public class TemplateParser
     {
         private const char LEFT_CHAR1 = '{';
@@ -15,12 +16,18 @@ namespace RIAPP.DataService.Utils
         private readonly LinkedList<Part> list = new();
         private Lazy<IEnumerable<DocPart>> DocParts { get; }
 
+        /// <summary>Parses the supplied template text under a resource name.</summary>
+        /// <param name="templateName">Name used to look up the template.</param>
+        /// <param name="template">Template text to process.</param>
         public TemplateParser(string templateName, string template) :
             this(templateName, () => template)
         {
             DocParts = new Lazy<IEnumerable<DocPart>>(() => ParseTemplate(templateName), true);
         }
 
+        /// <summary>Loads template text through the supplied provider.</summary>
+        /// <param name="templateName">Name used to look up the template.</param>
+        /// <param name="templateProvider">Provider supplying the named template.</param>
         public TemplateParser(string templateName, Func<string> templateProvider)
         {
             TemplateName = templateName;
@@ -28,11 +35,16 @@ namespace RIAPP.DataService.Utils
         }
 
 
+        /// <summary>Identifies the active template for nested expansion.</summary>
         public string TemplateName
         {
             get;
         }
 
+        /// <summary>Splits a placeholder into its name and optional formatting information.</summary>
+        /// <param name="str">Text to process.</param>
+        /// <param name="IsTemplateRef">Whether the name refers to another template.</param>
+        /// <returns>A substitution descriptor that retains the template reference flag.</returns>
         private DocPart GetDocPart(string str, bool IsTemplateRef = false)
         {
             string[] parts = [.. str.Split(':').Select(s => s.Trim())];
@@ -46,6 +58,9 @@ namespace RIAPP.DataService.Utils
             };
         }
 
+        /// <summary>Tokenizes literal text, placeholders and nested references.</summary>
+        /// <param name="template">Template text to process.</param>
+        /// <returns>The parsed document parts in source order.</returns>
         private IEnumerable<DocPart> ParseTemplate(string template)
         {
             char? prevChar = null;
@@ -132,6 +147,8 @@ namespace RIAPP.DataService.Utils
             return list;
         }
 
+        /// <summary>Visits the cached template parts in document order.</summary>
+        /// <param name="partHandler">Callback invoked for each parsed part.</param>
         private void ProcessParts(Action<DocPart> partHandler)
         {
             foreach (DocPart part in DocParts.Value)
@@ -140,6 +157,9 @@ namespace RIAPP.DataService.Utils
             }
         }
 
+        /// <summary>Expands substitutions and template references in the active context.</summary>
+        /// <param name="dic">Values for template substitutions.</param>
+        /// <param name="valueGetter">Callback resolving template placeholders.</param>
         private void Execute(IDictionary<string, Func<Context, string>> dic, Func<Context, Part, string> valueGetter)
         {
             if (dic == null)
@@ -176,6 +196,10 @@ namespace RIAPP.DataService.Utils
             });
         }
 
+        /// <summary>Renders the template with the supplied substitutions.</summary>
+        /// <param name="dic">Values for template substitutions.</param>
+        /// <param name="valueGetter">Callback resolving template placeholders.</param>
+        /// <returns>The expanded source text.</returns>
         public virtual string ToString(IDictionary<string, Func<Context, string>> dic, Func<Context, Part, string> valueGetter = null)
         {
             if (valueGetter == null)
@@ -198,42 +222,59 @@ namespace RIAPP.DataService.Utils
             return Regex.Replace(result, @"^\s+$[\r\n]*", string.Empty, RegexOptions.Multiline);
         }
 
+        /// <summary>Describes a named substitution or nested template reference.</summary>
+        /// <param name="templateName">Name used to look up the template.</param>
+        /// <param name="name">Identifier of the placeholder within the template.</param>
+        /// <param name="valueGetter">Callback resolving template placeholders.</param>
+        /// <param name="IsTemplateRef">Whether the name refers to another template.</param>
         public class Part(string templateName, string name, Func<TemplateParser.Context, string> valueGetter, bool IsTemplateRef = false)
         {
+            /// <summary>Indicates whether this part expands another template.</summary>
             public bool IsTemplateRef
             {
                 get;
             } = IsTemplateRef;
 
+            /// <summary>Identifies the template containing the part.</summary>
             public string TemplateName
             {
                 get;
             } = templateName;
 
+            /// <summary>Names the substitution to resolve.</summary>
             public string Name
             {
                 get;
             } = name;
 
+            /// <summary>Supplies the value to insert for this part.</summary>
             public Func<Context, string> ValueGetter
             {
                 get;
             } = valueGetter;
         }
 
+        /// <summary>Carries the active template expansion stack.</summary>
         public class Context
         {
+            /// <summary>Initializes the context with the active stack.</summary>
+            /// <param name="parts">Parsed template fragments.</param>
             internal Context(LinkedList<Part> parts)
             {
                 Parts = [.. parts];
             }
 
+            /// <summary>Tracks nested parts during expansion.</summary>
             public List<Part> Parts
             {
                 get;
             }
         }
 
+        /// <summary>Resolves a named template for nested expansion.</summary>
+        /// <param name="name">Name used to identify the declaration.</param>
+        /// <param name="dic">Values for template substitutions.</param>
+        /// <returns>The parser for the referenced template.</returns>
         protected virtual TemplateParser GetTemplate(string name, IDictionary<string, Func<Context, string>> dic)
         {
             throw new NotImplementedException();
@@ -241,9 +282,13 @@ namespace RIAPP.DataService.Utils
 
         private struct DocPart
         {
+            /// <summary>Indicates a reference to another template.</summary>
             public bool isTemplateRef;
+            /// <summary>Identifies a substitution within the template text.</summary>
             public bool isPlaceHolder;
+            /// <summary>Holds the literal text or substitution name.</summary>
             public string value;
+            /// <summary>Provides the optional formatting expression.</summary>
             public string format;
         }
     }

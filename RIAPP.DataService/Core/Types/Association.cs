@@ -2,61 +2,39 @@
 
 namespace RIAPP.DataService.Core.Types
 {
-    /// <summary>
-    /// Сопоставление родительских и подчиненнх полей для связи сущностей
-    /// </summary>
+    /// <summary>Maps one principal key field to a dependent foreign key field.</summary>
     public class FieldRel
     {
-        /// <summary>
-        /// Имя поля родителя
-        /// </summary>
+        /// <summary>Names the key field on the parent set.</summary>
         public string parentField { get; set; }
 
-        /// <summary>
-        /// Имя поля подчиненного
-        /// </summary>
+        /// <summary>Names the corresponding reference field on the child set.</summary>
         public string childField { get; set; }
     }
 
 
-    /// <summary>
-    /// Связъ между родительской и подчненных наборов данных
-    /// </summary>
+    /// <summary>Describes how two entity sets are related.</summary>
     public class Association
     {
-        /// <summary>
-        /// Уникальное имя объекта <see cref="Association"/>
-        /// </summary>
+        /// <summary>Identifies the relationship in submitted links.</summary>
         public string name { get; set; }
 
-        /// <summary>
-        /// Имя родительского набора данных
-        /// </summary>
+        /// <summary>Names the set containing the principal rows.</summary>
         public string parentDbSetName { get; set; }
 
-        /// <summary>
-        /// Имя подчиненного набора данных
-        /// </summary>
+        /// <summary>Names the set containing dependent rows.</summary>
         public string childDbSetName { get; set; }
 
-        /// <summary>
-        ///  Имя для свойства навигации от подчинненной сущности к родительской
-        /// </summary>
+        /// <summary>Names the reference from a child to its parent, if present.</summary>
         public string childToParentName { get; set; }
 
-        /// <summary>
-        ///  Имя для свойства навигации от родительской сущности к подчиненной
-        /// </summary>
+        /// <summary>Names the parent's navigation to its children, if present.</summary>
         public string parentToChildrenName { get; set; }
 
-        /// <summary>
-        /// Тип действия при удалении родительской сущности
-        /// </summary>
+        /// <summary>Specifies how deletion affects dependent rows.</summary>
         public DeleteAction onDeleteAction { get; set; }
 
-        /// <summary>
-        /// Набор полей участвующих в связи между родителем и подчиненным
-        /// </summary>
+        /// <summary>Pairs principal fields with the corresponding foreign key fields.</summary>
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
         public FieldRelList fieldRels { get; } = [];
     }

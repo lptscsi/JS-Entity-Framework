@@ -5,19 +5,24 @@ const _undefined: any = void (0), hasNativeTrim = !!("".trim), spaceChars = [" "
 const ERR_STRING_FORMAT_INVALID = "String format has invalid expression value: ";
 const { isFunc, isNt } = Checks;
 
+/** StringUtils provides string matching, trimming, padding and display formatting. */
 export class StringUtils {
+    /** Tests for the given suffix. */
     static endsWith(str: string, suffix: string): boolean {
         return (!str || !suffix) ? false : (str.substr(str.length - suffix.length) === suffix);
     }
+    /** Tests for the given prefix. */
     static startsWith(str: string, prefix: string): boolean {
         return (!str || !prefix) ? false : (str.substr(0, prefix.length) === prefix);
     }
+    /** Removes surrounding whitespace. */
     static fastTrim(str: string): string {
         if (!str) {
             return "";
         }
         return hasNativeTrim ? str.trim() : trim(str, spaceChars, SIDE.BOTH);
     }
+    /** Trims characters from the selected ends. Defaults to whitespace on both sides. */
     static trim(str: string, chars: string[] | null = null, side: SIDE = SIDE.BOTH): string {
         if (!str) {
             return "";
@@ -54,9 +59,11 @@ export class StringUtils {
             return (end > start) ? str.substring(start, end) : "";
         }
     }
+    /** Removes leading whitespace or the specified characters. */
     static ltrim(str: string, chars?: string[]): string {
         return trim(str, chars, SIDE.LEFT);
     }
+    /** Removes trailing whitespace or the specified characters. */
     static rtrim(str: string, chars?: string[]): string {
         return trim(str, chars, SIDE.RIGHT);
     }
@@ -64,6 +71,7 @@ export class StringUtils {
      *    Usage:     format('test {0}={1}', 'x', 100);
      *    result:    test x=100
     */
+    /** Substitutes positional arguments into a format string. */
     static format(formatStr: string, ...args: any[]): string {
         let result = "";
         for (let i = 0; ; ) {
@@ -113,9 +121,9 @@ export class StringUtils {
         return result;
     }
     /**
-     *    Usage:     formatNumber(123456.789, 2, '.', ',');
-     *    result:    123,456.79
-    **/
+     * Formats a number with the requested precision and separators.
+     * @example formatNumber(123456.789, 2, '.', ',') // 123,456.79
+     */
     static formatNumber(num: any, decimals?: number | null, decPoint?: string | null, thousandsSep?: string | null): string {
         num = (num + "").replace(/[^0-9+-Ee.]/g, "");
         const n = !isFinite(+num) ? 0 : +num, dec = !decPoint ? "." : decPoint,
@@ -152,6 +160,7 @@ export class StringUtils {
         }
         return s.join(dec);
     }
+    /** Keeps digits, periods and minus signs without validating the resulting number. */
     static stripNonNumeric(str: string): string {
         str += "";
         const rgx = /^\d|\.|-$/;
@@ -166,6 +175,7 @@ export class StringUtils {
         }
         return out;
     }
+    /** Adds padding on the left until the requested width is reached. */
     static padLeft(val: string, len: number, pad: string): string {
         if (!val) {
             val = "";
@@ -177,6 +187,7 @@ export class StringUtils {
         const str = new Array(len).join(pad[0]);
         return (str + val).slice(-len);
     }
+    /** Uses the supplied padding string's length as the target width. */
     static fastPadLeft(val: string, pad: string): string {
         if (!val) {
             val = "";
@@ -186,6 +197,7 @@ export class StringUtils {
         }
         return (pad + val).slice(-pad.length);
     }
+    /** Removes surrounding quotation marks. */
     static trimQuotes(val: string): string {
         if (!val) {
             return "";
@@ -214,6 +226,7 @@ export class StringUtils {
             return (end > start) ? val.substring(start, end) : "";
         }
     }
+    /** Removes enclosing brackets. */
     static trimBrackets(val: string): string {
         if (!val) {
             return "";

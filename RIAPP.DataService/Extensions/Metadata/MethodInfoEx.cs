@@ -6,25 +6,23 @@ using System.Linq;
 
 namespace RIAPP.DataService.Core.Metadata
 {
+    /// <summary>Selects service operations from reflected method descriptors.</summary>
     public static class MethodInfoEx
     {
-        /// <summary>
-        /// Gets only the requested method types from the supplied list
-        /// </summary>
-        /// <param name="allList"></param>
-        /// <param name="methodTypes"></param>
-        /// <returns></returns>
+        /// <summary>Filters discovered methods by operation kind.</summary>
+        /// <param name="allList">Candidate service methods.</param>
+        /// <param name="methodTypes">Operation kinds to include.</param>
+        /// <returns>The matching reflected methods.</returns>
         public static IEnumerable<MethodInfoData> GetMethods(this IEnumerable<MethodInfoData> allList, MethodType methodTypes)
         {
             return allList.Where(info => (info.MethodType & methodTypes) == info.MethodType);
         }
 
-        /// <summary>
-        /// Gets only Query and Invoke methods from the supplied method lists
-        /// </summary>
-        /// <param name="allList"></param>
-        /// <param name="valueConverter"></param>
-        /// <returns></returns>
+        /// <summary>Converts selected methods into client signatures.</summary>
+        /// <param name="allList">Candidate service methods.</param>
+        /// <param name="valueConverter">Converter used to map scalar types.</param>
+        /// <param name="methodTypes">Operation kinds to include.</param>
+        /// <returns>The method descriptors with converted parameter types.</returns>
         public static MethodsList GetSvcMethods(this IEnumerable<MethodInfoData> allList, IValueConverter valueConverter, MethodType methodTypes)
         {
             MethodInfoData[] queryAndInvokes = [.. allList.GetMethods(methodTypes)];

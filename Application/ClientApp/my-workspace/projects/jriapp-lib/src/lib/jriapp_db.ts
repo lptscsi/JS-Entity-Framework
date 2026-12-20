@@ -17,4 +17,5 @@ export type {
 } from "./jriapp_db/int";
 
 
+/** Version of the JRIApp data layer. */
 export const VERSION = "1.1.0";

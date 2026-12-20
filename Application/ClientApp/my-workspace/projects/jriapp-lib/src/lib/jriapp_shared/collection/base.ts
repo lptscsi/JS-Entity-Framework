@@ -1,25 +1,26 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { ERRS } from "../../lang";
-import { ValidationError } from "../errors";
+import { AbortError, ValidationError } from "../errors";
 import { IIndexer, IValidationInfo, TEventHandler, TPriority, TPropChangedHandler } from "../int";
 import { BaseObject, IBaseObject } from "../object";
-import { IPromise } from "../utils/ipromise";
+import { runAll } from "../utils/run-all";
 import { Utils } from "../utils/utils";
 import { WaitQueue } from "../utils/waitqueue";
 import { ItemAspect } from "./aspect";
+import { Errors } from "./errors";
 import { COLL_CHANGE_OPER, COLL_CHANGE_REASON, ITEM_STATUS, SORT_ORDER } from "./const";
 import {
   ICancellableArgs, ICollChangedArgs,
   ICollEndEditArgs, ICollFillArgs, ICollItemArgs, ICollItemStatusArgs,
   ICollValidateFieldArgs, ICollValidateItemArgs,
   ICollection, ICollectionItem, ICollectionOptions,
-  ICommitChangesArgs, ICurrentChangingArgs, IErrors, IErrorsList, IFieldInfo, IInternalCollMethods, IItemAddedArgs, IPageChangingArgs, IPermissions
+  ICommitChangesArgs, ICurrentChangingArgs, IFieldInfo, IInternalCollMethods, IItemAddedArgs, IPageChangingArgs, IPermissions
 } from "./int";
 import { CollUtils, ValueUtils } from "./utils";
 
 
 const utils = Utils, { forEach, getNewID, Indexer } = utils.core,
-  { format, startsWith } = utils.str, { _undefined, isArray, isUndefined } = utils.check,
+  { format, startsWith } = utils.str, { isArray, isUndefined } = utils.check,
   sys = utils.sys, { stringifyValue } = ValueUtils, { getObjectField } = CollUtils;
 
 
@@ -49,93 +50,16 @@ const enum COLL_EVENTS {
   commit_changes = "commit_changes"
 }
 
-export class Errors<TItem extends ICollectionItem> {
-  private _errors: IErrorsList;
-  private _owner: BaseCollection<TItem>;
+export { Errors } from "./errors";
 
-  constructor(owner: BaseCollection<TItem>) {
-    this._errors = Indexer();
-    this._owner = owner;
+function compareValues(a: unknown, b: unknown): number {
+  if (a == null || b == null) {
+    return a == null ? (b == null ? 0 : -1) : 1;
   }
-  clear(): void {
-    this._errors = Indexer();
-  }
-  validateItem(item: TItem): IValidationInfo[] {
-    const args: ICollValidateItemArgs<TItem> = { item: item, result: [] };
-    return this._owner._getInternal().validateItem(args);
-  }
-  validateItemField(item: TItem, fieldName: string): IValidationInfo | null {
-    const args: ICollValidateFieldArgs<TItem> = { item: item, fieldName: fieldName, errors: <string[]>[] };
-    return this._owner._getInternal().validateItemField(args);
-  }
-  addErrors(item: TItem, errors: IValidationInfo[]): void {
-    errors.forEach((err) => {
-      this.addError(item, err.fieldName, err.errors, true);
-    });
-    this.onErrorsChanged(item);
-  }
-  addError(item: TItem, fieldName: string | null, errors: string[], ignoreChangeErrors?: boolean): void {
-    if (!fieldName) {
-      fieldName = "*";
-    }
-    if (!(isArray(errors) && errors.length > 0)) {
-      this.removeError(item, fieldName, ignoreChangeErrors);
-      return;
-    }
-    if (!this._errors[item._key]) {
-      this._errors[item._key] = Indexer();
-    }
-    const itemErrors = this._errors[item._key];
-    itemErrors[fieldName] = errors;
-    if (!ignoreChangeErrors) {
-      this.onErrorsChanged(item);
-    }
-  }
-  removeError(item: TItem, fieldName: string, ignoreChangeErrors?: boolean): void {
-    const itemErrors = this._errors[item._key];
-    if (!itemErrors) {
-      return;
-    }
-    if (!fieldName) {
-      fieldName = "*";
-    }
-    if (!itemErrors[fieldName]) {
-      return;
-    }
-    delete itemErrors[fieldName];
-    if (Object.keys(itemErrors).length === 0) {
-      delete this._errors[item._key];
-    }
-    if (!ignoreChangeErrors) {
-      this.onErrorsChanged(item);
-    }
-  }
-  removeAllErrors(item: TItem): void {
-    const itemErrors = this._errors[item._key];
-    if (!itemErrors) {
-      return;
-    }
-    delete this._errors[item._key];
-    this.onErrorsChanged(item);
-  }
-  getErrors(item: TItem): IErrors {
-    return this._errors[item._key];
-  }
-  onErrorsChanged(item: TItem): void {
-    const args: ICollItemArgs<TItem> = { item: item };
-    this._owner._getInternal().onErrorsChanged(args);
-    item._aspect.raiseErrorsChanged();
-  }
-  getItemsWithErrors(): TItem[] {
-    const res: TItem[] = [];
-    forEach(this._errors, (key) => {
-      const item = this._owner.getItemByKey(key);
-      res.push(item);
-    });
-    return res;
-  }
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** BaseCollection manages ordered items, selection, editing and change notifications. */
 export abstract class BaseCollection<TItem extends ICollectionItem = ICollectionItem> extends BaseObject implements ICollection<TItem> {
   private _uniqueID: string;
   private _perms: IPermissions;
@@ -176,6 +100,24 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
       setIsLoading: (v: boolean) => {
         self._setIsLoading(v);
       },
+      withSuspendedEdit: action => {
+        const editing = this._EditingItem;
+        if (!editing) {
+          return action();
+        }
+        const current = this.currentItem;
+        this._EditingItem = null;
+        try {
+          action();
+        } finally {
+          if (!this._EditingItem && !editing.getIsStateDirty() && !editing._aspect.isDetached) {
+            this.currentItem = current;
+            this._EditingItem = editing;
+            this._onEditingChanged();
+            editing.objEvents.raiseProp("isEditing");
+          }
+        }
+      },
       getEditingItem: () => {
         return self._getEditingItem();
       },
@@ -207,16 +149,35 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
       }
     };
   }
+  /** Releases resources held by this object and its event subscriptions. */
   override dispose(): void {
-    if (this.getIsDisposed()) {
+    // Derived collections may already have called setDisposing().
+    const queue = this._waitQueue;
+    if (!queue) {
       return;
     }
     this.setDisposing();
-    this._waitQueue!.dispose();
     this._waitQueue = null;
-    this.clear();
-    super.dispose();
+    runAll(
+      () => queue.dispose(),
+      () => this.clear(),
+      () => {
+        // A clearing listener can fail before the normal detach step.
+        if (this._items.length) {
+          this._EditingItem = null;
+          this._currentPos = -1;
+          this.releaseItems();
+        }
+      },
+      () => this.releaseResources(),
+      () => super.dispose()
+    );
   }
+
+  protected releaseResources(): void {
+    // Subclasses can release dependencies needed by clear().
+  }
+  /** Creates a field descriptor with default settings. */
   static getEmptyFieldInfo(fieldName: string): IFieldInfo {
     const fieldInfo: IFieldInfo = {
       fieldName: fieldName,
@@ -316,9 +277,7 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
     const pos = this._appendItem(item);
     this._onAddNew(item);
     this._onCountChanged();
-    this._onCurrentChanging(item);
-    this._currentPos = pos;
-    this._onCurrentChanged();
+    this.changePosition(pos, item);
     return pos;
   }
   protected _onAddNew(item: TItem): void {
@@ -351,7 +310,7 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
   protected _onPageChanging(): boolean {
     const args: IPageChangingArgs = { page: this.pageIndex, isCancel: false };
     this.objEvents.raise(COLL_EVENTS.page_changing, args);
-    if (!args.isCancel) {
+    if (!args.isCancel && this._isOwnsItems()) {
       try {
         this.endEdit();
       } catch (ex) {
@@ -363,36 +322,34 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
   protected _onPageChanged(): void {
     // noop
   }
-  protected _setCurrentItem(v: TItem | null): void {
-    const self = this, oldPos = self._currentPos;
-    if (!v) {
-      if (oldPos !== -1) {
-        self._onCurrentChanging(null);
-        self._currentPos = -1;
-        self._onCurrentChanged();
+  protected _setCurrentItem(item: TItem | null): void {
+    if (!item) {
+      if (this._currentPos !== -1) {
+        this.changePosition(-1, null);
       }
       return;
     }
-    if (v._aspect.isDetached) {
+    if (item._aspect.isDetached) {
       throw new Error(ERRS.ERR_ITEM_IS_DETACHED);
     }
-    const item = self.getItemByKey(v._key);
-    if (!item) {
+    const pos = this._items.indexOf(item);
+    if (pos < 0 || this.getItemByKey(item._key) !== item) {
       throw new Error(ERRS.ERR_ITEM_IS_NOTFOUND);
     }
-    const oldItem = self.getItemByPos(oldPos);
-    const pos = self._items.indexOf(v);
-    if (pos < 0) {
-      throw new Error(ERRS.ERR_ITEM_IS_NOTFOUND);
-    }
-    if (oldPos !== pos || oldItem !== v) {
-      self._onCurrentChanging(v);
-      self._currentPos = pos;
-      self._onCurrentChanged();
+    if (pos !== this._currentPos) {
+      this.changePosition(pos, item);
     }
   }
   protected _getEditingItem(): TItem | null {
     return this._EditingItem;
+  }
+
+  /** Mirrors an existing edit after rebuilding a view without starting another edit. */
+  protected _syncEditingItem(item: TItem | null): void {
+    if (this._EditingItem !== item) {
+      this._EditingItem = item;
+      this._onEditingChanged();
+    }
   }
   protected _getStrValue(val: any, fieldInfo: IFieldInfo): string | null {
     return stringifyValue(val, fieldInfo.dataType);
@@ -448,27 +405,13 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
   }
   protected _clear(reason: COLL_CHANGE_REASON, oper: COLL_CHANGE_OPER): void {
     this.objEvents.raise(COLL_EVENTS.clearing, { reason: reason });
-    this.cancelEdit();
-    this.rejectChanges();
+    if (this._isOwnsItems()) {
+      this.cancelEdit();
+      this.rejectChanges();
+    }
     this._EditingItem = null;
     this.currentItem = null;
-    const oldItems = this._items;
-    this._errors.clear();
-    this._items = [];
-    this._itemsByKey = Indexer();
-    // dispose items only if this collection owns it!
-    if (this._isOwnsItems()) {
-      for (const item of oldItems) {
-        item._aspect._setIsAttached(false);
-      }
-      if (oldItems.length > 0) {
-        utils.queue.enque(() => {
-          for (const item of oldItems) {
-            item.dispose();
-          }
-        });
-      }
-    }
+    this.releaseItems();
     if (oper !== 'Fill') {
       this._onCollectionChanged({
         changeType: 'Reset',
@@ -480,26 +423,60 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
     this.objEvents.raise(COLL_EVENTS.cleared, { reason: reason });
     this._onCountChanged();
   }
+  private releaseItems(): void {
+    const oldItems = this._items;
+    this._errors.clear();
+    this._items = [];
+    this._itemsByKey = Indexer();
+    if (!oldItems.length || !this._isOwnsItems()) {
+      return;
+    }
+    for (const item of oldItems) {
+      item._aspect._setIsAttached(false);
+    }
+    utils.queue.enque(() => {
+      for (const item of oldItems) {
+        item.dispose();
+      }
+    });
+  }
+
   protected _replaceItems(reason: COLL_CHANGE_REASON, oper: COLL_CHANGE_OPER, items: TItem[]): void {
     this._clear(reason, oper);
     this._items = items;
     for (const item of items) {
-      this._itemsByKey[item._key] = item;
+      this.indexItem(item);
       item._aspect._setIsAttached(true);
     }
   }
   protected _appendItem(item: TItem): number {
     this._items.push(item);
-    this._itemsByKey[item._key] = item;
+    this.indexItem(item);
     return (this._items.length - 1);
   }
-  protected _remapItem(oldkey: string, newkey: string, item: TItem): void {
-    if (!newkey) {
+  private indexItem(item: TItem): void {
+    this._itemsByKey[item._key] = item;
+  }
+
+  protected checkRemap(oldKey: string, newKey: string | null, item: TItem): void {
+    if (!newKey) {
       throw new Error(ERRS.ERR_KEY_IS_EMPTY);
     }
-    delete this._itemsByKey[oldkey];
-    item._aspect._setKey(newkey);
-    this._itemsByKey[newkey] = item;
+    if (this.getItemByKey(oldKey) !== item) {
+      throw new Error(ERRS.ERR_ITEM_IS_NOTFOUND);
+    }
+    const existing = this.lookupItem(newKey);
+    if (existing && existing !== item) {
+      throw new Error(ERRS.ERR_ITEM_IS_ATTACHED);
+    }
+  }
+
+  protected _remapItem(oldKey: string, newKey: string, item: TItem): void {
+    this.checkRemap(oldKey, newKey, item);
+    item._aspect._setKey(newKey);
+    delete this._itemsByKey[oldKey];
+    this.indexItem(item);
+    this._errors.remap(oldKey, newKey);
   }
   protected _removeItem(item: TItem): number {
     const key = item._key;
@@ -530,8 +507,13 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
       this._onCurrentChanged();
     }
   }
-  protected _waitForProp(prop: string, callback: () => void, groupName?: string): void {
-    this._waitQueue?.enQueue({
+  protected _waitForProp(prop: string, callback: () => void, groupName?: string, onCancel?: () => void): void {
+    if (!this._waitQueue) {
+      onCancel?.();
+      return;
+    }
+    this._waitQueue.enQueue({
+      onCancel,
       prop: prop,
       groupName: groupName,
       predicate: (val: any) => {
@@ -549,51 +531,31 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
     }
   }
   protected abstract _createNew(): TItem;
+  /** Creates an item around a collection aspect. */
   abstract itemFactory(aspect: ItemAspect): TItem;
+  /** Returns field metadata indexed by name. */
   abstract getFieldMap(): IIndexer<IFieldInfo>;
+  /** Lists metadata for the collection's fields. */
   abstract getFieldInfos(): IFieldInfo[];
+  /** Exposes coordination methods for aspects and derived collections. */
   _getInternal(): IInternalCollMethods<TItem> {
     return this._internal;
   }
-  _getSortFn(fieldNames: string[], sortOrder: SORT_ORDER): (a: any, b: any) => number {
-    let mult = 1;
-    if (sortOrder === 'DESC') {
-      mult = -1;
-    }
-    return (a: any, b: any) => {
-      let res = 0, i: number, af: any, bf: any, fieldName: string;
-      const len = fieldNames.length;
-      for (i = 0; i < len; i += 1) {
-        fieldName = fieldNames[i];
-        af = sys.resolvePath(a, fieldName);
-        bf = sys.resolvePath(b, fieldName);
-        if (af === _undefined) {
-          af = null;
-        }
-        if (bf === _undefined) {
-          bf = null;
-        }
-
-        if (af === null && bf !== null) {
-          res = -1 * mult;
-        } else if (af !== null && bf === null) {
-          res = mult;
-        } else if (af < bf) {
-          res = -1 * mult;
-        } else if (af > bf) {
-          res = mult;
-        } else {
-          res = 0;
-        }
-
-        if (res !== 0) {
-          return res;
+  /** Builds a comparator that tests the requested fields in order. */
+  _getSortFn(fieldNames: string[], sortOrder: SORT_ORDER): (a: unknown, b: unknown) => number {
+    const direction = sortOrder === "DESC" ? -1 : 1;
+    return (a, b) => {
+      for (const field of fieldNames) {
+        const result = compareValues(sys.resolvePath(a, field), sys.resolvePath(b, field));
+        if (result !== 0) {
+          return direction * result;
         }
       }
-      return res;
+      return 0;
     };
   }
   // override
+  /** Checks whether the named property is available. */
   override isHasProp(prop: string): boolean {
     // first check for indexed property name
     if (startsWith(prop, "[")) {
@@ -602,6 +564,7 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
     }
     return super.isHasProp(prop);
   }
+  /** Finds the metadata for a named field. */
   getFieldInfo(fieldName: string): IFieldInfo {
     const parts = fieldName.split("."), fieldMap = this.getFieldMap();
     let fld = fieldMap[parts[0]];
@@ -621,14 +584,17 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
 
     throw new Error(format(ERRS.ERR_PARAM_INVALID!, "fieldName", fieldName));
   }
+  /** Lists the fields exposed on each item. */
   getFieldNames(): string[] {
     return this.getFieldInfos().map((f) => {
       return f.fieldName;
     });
   }
+  /** Restores the values held when editing began. */
   cancelEdit(): void {
     this._EditingItem?._aspect.cancelEdit();
   }
+  /** Attempts to finish editing and reports whether the edit succeeded. */
   endEdit(): void {
     let editingItem: TItem;
     if (!!this.isEditing) {
@@ -639,9 +605,11 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
       }
     }
   }
+  /** Lists records that currently have validation messages. */
   getItemsWithErrors(): TItem[] {
     return this._errors.getItemsWithErrors();
   }
+  /** Creates an item and starts editing it when adding is permitted. */
   addNew(): TItem {
     let item: TItem, isHandled: boolean;
     item = this._createNew();
@@ -658,18 +626,25 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
     }
     return item;
   }
+  /** Returns the item at a zero-based position or null outside the collection. */
   getItemByPos(pos: number): TItem | null {
     if (pos < 0 || pos >= this._items.length) {
       return null;
     }
     return this._items[pos];
   }
+  /** Looks up a key. Missing keys return undefined at runtime for legacy callers. */
   getItemByKey(key: string): TItem {
+    return this.lookupItem(key)!;
+  }
+
+  private lookupItem(key: string): TItem | undefined {
     if (!key) {
       throw new Error(ERRS.ERR_KEY_IS_EMPTY);
     }
     return this._itemsByKey[key];
   }
+  /** Finds a loaded item by primary key. Supply components in key order as arguments or one array. */
   findByPK(...vals: any[]): TItem | null {
     if (arguments.length === 0) {
       return null;
@@ -692,107 +667,64 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
     key = arr.join(";");
     return self.getItemByKey(key);
   }
+  /** Makes the first item current if possible. */
   moveFirst(skipDeleted?: boolean): boolean {
-    const pos = 0;
-    const item = this.getItemByPos(pos);
-    if (!item) {
-      return false;
-    }
-    if (!!skipDeleted) {
-      if (item._aspect.isDeleted) {
-        return this.moveNext(true);
+    return this.moveFrom(0, 1, skipDeleted);
+  }
+
+  private moveFrom(start: number, step: 1 | -1, skipDeleted = false): boolean {
+    for (let pos = start; pos >= 0 && pos < this._items.length; pos += step) {
+      const item = this.getItemByPos(pos);
+      if (item && !(skipDeleted && item._aspect.isDeleted)) {
+        this.changePosition(pos, item);
+        return true;
       }
     }
+    return false;
+  }
+
+  private changePosition(pos: number, item: TItem | null): void {
     this._onCurrentChanging(item);
     this._currentPos = pos;
     this._onCurrentChanged();
-    return true;
   }
+  /** Moves the selection back one item. */
   movePrev(skipDeleted?: boolean): boolean {
-    let pos = -1;
-    const old = this._currentPos;
-    let item = this.getItemByPos(old);
-    if (!!item) {
-      pos = old;
-      pos -= 1;
-    }
-    item = this.getItemByPos(pos);
-    if (!item) {
-      return false;
-    }
-    if (!!skipDeleted) {
-      if (item._aspect.isDeleted) {
-        this._currentPos = pos;
-        return this.movePrev(true);
-      }
-    }
-    this._onCurrentChanging(item);
-    this._currentPos = pos;
-    this._onCurrentChanged();
-    return true;
+    return this.moveFrom(this._currentPos - 1, -1, skipDeleted);
   }
+  /** Advances the selection by one item. */
   moveNext(skipDeleted?: boolean): boolean {
-    let pos = -1;
-    const old = this._currentPos;
-    let item = this.getItemByPos(old);
-    if (!!item) {
-      pos = old;
-      pos += 1;
-    }
-    item = this.getItemByPos(pos);
-    if (!item) {
-      return false;
-    }
-    if (!!skipDeleted) {
-      if (item._aspect.isDeleted) {
-        this._currentPos = pos;
-        return this.moveNext(true);
-      }
-    }
-    this._onCurrentChanging(item);
-    this._currentPos = pos;
-    this._onCurrentChanged();
-    return true;
+    return this._currentPos >= 0 && this.moveFrom(this._currentPos + 1, 1, skipDeleted);
   }
+  /** Makes the final loaded item current if possible. */
   moveLast(skipDeleted?: boolean): boolean {
-    const pos = this._items.length - 1, old = this._currentPos;
-    if (old === pos) {
-      return false;
-    }
-    const item = this.getItemByPos(pos);
-    if (!item) {
-      return false;
-    }
-    if (!!skipDeleted) {
-      if (item._aspect.isDeleted) {
-        return this.movePrev(true);
-      }
-    }
-    this._onCurrentChanging(item);
-    this._currentPos = pos;
-    this._onCurrentChanged();
-    return true;
+    const last = this._items.length - 1;
+    return last !== this._currentPos && this.moveFrom(last, -1, skipDeleted);
   }
+  /** Selects a zero-based position. Returns false if the position is unchanged or invalid. */
   goTo(pos: number): boolean {
-    const old = this._currentPos;
-    if (old === pos) {
-      return false;
-    }
     const item = this.getItemByPos(pos);
-    if (!item) {
+    if (!item || pos === this._currentPos) {
       return false;
     }
-    this._onCurrentChanging(item);
-    this._currentPos = pos;
-    this._onCurrentChanged();
+    this.changePosition(pos, item);
     return true;
   }
+  /** Visits the loaded items in collection order. */
   forEach(callback: (item: TItem) => void, thisObj?: any) {
     this._items.forEach(callback, thisObj);
   }
+  /** Removes the supplied item from the collection. */
   removeItem(item: TItem): void {
-    if (item._aspect.isDetached || !this.getItemByKey(item._key)) {
+    if (item._aspect.isDetached) {
       return;
+    }
+    const existing = this.getItemByKey(item._key);
+    if (!existing) {
+      return;
+    }
+    if (existing !== item) {
+      throw new Error(ERRS.ERR_ITEM_IS_NOTFOUND);
     }
     try {
       const oldPos = this._removeItem(item);
@@ -805,187 +737,251 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
       }
     }
   }
-  sort(fieldNames: string[], sortOrder: SORT_ORDER): IPromise<any> {
+  /** Orders by the supplied fields. Service-backed collections may reload data. */
+  sort(fieldNames: string[], sortOrder: SORT_ORDER): Promise<unknown> {
     return this.sortLocal(fieldNames, sortOrder);
   }
-  sortLocal(fieldNames: string[], sortOrder: SORT_ORDER): IPromise<any> {
-    const sortFn = this._getSortFn(fieldNames, sortOrder);
-    const self = this, deferred = utils.async.createDeferred<void>();
-    this.waitForNotLoading(() => {
-      const cur = self.currentItem;
-      self._setIsLoading(true);
-      try {
-        self._items.sort(sortFn);
-        self._onCollectionChanged({
-          changeType: 'Reset',
-          reason: 'Sorting',
-          oper: 'Sort',
-          items: []
-        });
-      } finally {
-        self._setIsLoading(false);
-        deferred.resolve();
-      }
-      self.currentItem = null;
-      self.currentItem = cur;
-    }, "sorting");
-
-    return deferred.promise();
+  /** Restores selection after sorting. Rejects on failure or with AbortError if cancelled. */
+  sortLocal(fieldNames: string[], sortOrder: SORT_ORDER): Promise<void> {
+    const compare = this._getSortFn(fieldNames, sortOrder);
+    return new Promise<void>((resolve, reject) => {
+      this.waitForNotLoading(() => {
+        try {
+          const selected = this.currentItem;
+          runAll(
+            () => {
+              this._setIsLoading(true);
+              this._items.sort(compare);
+              this._onCollectionChanged({
+                changeType: "Reset", reason: "Sorting", oper: "Sort", items: []
+              });
+            },
+            () => this._setIsLoading(false),
+            () => {
+              this.currentItem = null;
+              if (selected && !selected.getIsStateDirty() && this.lookupItem(selected._key) === selected) {
+                this.currentItem = selected;
+              }
+            }
+          );
+          resolve();
+        } catch (error) {
+          reject(error);
+          // WaitQueue forwards action failures to the owner.
+          throw error;
+        }
+      }, "sorting", () => reject(new AbortError("Sort cancelled")));
+    });
   }
+  /** Hook for reverting pending changes. The base implementation does nothing. */
   rejectChanges(): void {
     // noop
   }
+  /** Removes loaded items from the collection. */
   clear(): void {
     this._clear('None', 'None');
     this.totalCount = 0;
   }
-  waitForNotLoading(callback: () => void, groupName: string): void {
-    this._waitForProp("isLoading", callback, groupName);
+  /** Runs after loading. Calls onCancel instead if the waiting task is replaced or discarded. */
+  waitForNotLoading(callback: () => void, groupName: string, onCancel?: () => void): void {
+    this._waitForProp("isLoading", callback, groupName, onCancel);
   }
+  /** Returns a diagnostic label for this object. */
   override toString(): string {
     return "BaseCollection";
   }
-  addOnClearing(fn: TEventHandler<{ reason: COLL_CHANGE_REASON; }>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  /** Registers a listener before the collection is cleared. */
+  addOnClearing(fn: TEventHandler<{
+    /** Operation that triggered the collection change. */
+    reason: COLL_CHANGE_REASON; }>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.clearing, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners before the collection is cleared. */
   offOnClearing(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.clearing, nmspace);
   }
-  addOnCleared(fn: TEventHandler<{ reason: COLL_CHANGE_REASON; }>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
+  /** Registers a listener after the collection is cleared. */
+  addOnCleared(fn: TEventHandler<{
+    /** Operation that triggered the collection change. */
+    reason: COLL_CHANGE_REASON; }>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.cleared, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners after the collection is cleared. */
   offOnCleared(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.cleared, nmspace);
   }
+  /** Registers a listener for changes to collection contents or ordering. */
   addOnCollChanged(fn: TEventHandler<ICollChangedArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.collection_changed, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners for changes to collection contents or ordering. */
   offOnCollChanged(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.collection_changed, nmspace);
   }
+  /** Registers a listener for completed fills. */
   addOnFill(fn: TEventHandler<ICollFillArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.fill, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners for completed fills. */
   offOnFill(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.fill, nmspace);
   }
+  /** Registers a listener to check an individual field. */
   addOnValidateField(fn: TEventHandler<ICollValidateFieldArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.validate_field, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners to check an individual field. */
   offOnValidateField(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.validate_field, nmspace);
   }
+  /** Registers a listener to validate a complete item. */
   addOnValidateItem(fn: TEventHandler<ICollValidateItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.validate_item, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners to validate a complete item. */
   offOnValidateItem(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.validate_item, nmspace);
   }
+  /** Registers a listener before an item is deleted. */
   addOnItemDeleting(fn: TEventHandler<ICancellableArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.item_deleting, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners before an item is deleted. */
   offOnItemDeleting(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.item_deleting, nmspace);
   }
+  /** Registers a listener before an item is added. */
   addOnItemAdding(fn: TEventHandler<ICancellableArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.item_adding, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners before an item is added. */
   offOnItemAdding(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.item_adding, nmspace);
   }
+  /** Registers a listener after insertion. */
   addOnItemAdded(fn: TEventHandler<IItemAddedArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.item_added, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners after insertion. */
   offOnItemAdded(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.item_added, nmspace);
   }
+  /** Registers a listener before the current selection changes. */
   addOnCurrentChanging(fn: TEventHandler<ICurrentChangingArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.current_changing, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners before the current selection changes. */
   offOnCurrentChanging(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.current_changing, nmspace);
   }
+  /** Registers a listener before navigating to another page. */
   addOnPageChanging(fn: TEventHandler<IPageChangingArgs>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.page_changing, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners before navigating to another page. */
   offOnPageChanging(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.page_changing, nmspace);
   }
+  /** Registers a listener for validation message changes. */
   addOnErrorsChanged(fn: TEventHandler<ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.errors_changed, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners for validation message changes. */
   offOnErrorsChanged(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.errors_changed, nmspace);
   }
+  /** Registers a listener when editing begins. */
   addOnBeginEdit(fn: TEventHandler<ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.begin_edit, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners when editing begins. */
   offOnBeginEdit(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.begin_edit, nmspace);
   }
+  /** Registers a listener when editing finishes. */
   addOnEndEdit(fn: TEventHandler<ICollEndEditArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.end_edit, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners when editing finishes. */
   offOnEndEdit(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.end_edit, nmspace);
   }
+  /** Registers a listener before editing begins. */
   addOnBeforeBeginEdit(fn: TEventHandler<ICollItemArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.before_begin_edit, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners before editing begins. */
   offOnBeforeBeginEdit(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.before_begin_edit, nmspace);
   }
+  /** Registers a listener before editing ends. */
   addOnBeforeEndEdit(fn: TEventHandler<ICollEndEditArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.before_end_edit, fn, nmspace, context, priority);
   }
+  /** Removes listeners registered before an edit ends. */
   removeBeforeOnEndEdit(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.before_end_edit, nmspace);
   }
+  /** Registers a listener for acceptance and rollback of edits. */
   addOnCommitChanges(fn: TEventHandler<ICommitChangesArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.commit_changes, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners for acceptance and rollback of edits. */
   offOnCommitChanges(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.commit_changes, nmspace);
   }
+  /** Registers a listener for item status transitions. */
   addOnStatusChanged(fn: TEventHandler<ICollItemStatusArgs<TItem>>, nmspace?: string, context?: IBaseObject, priority?: TPriority) {
     this.objEvents.on(COLL_EVENTS.status_changed, fn, nmspace, context, priority);
   }
+  /** Removes matching listeners for item status transitions. */
   offOnStatusChanged(nmspace?: string) {
     this.objEvents.off(COLL_EVENTS.status_changed, nmspace);
   }
+  /** Registers a listener for page navigation. */
   addOnPageIndexChanged(handler: TPropChangedHandler, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.onProp("pageIndex", handler, nmspace, context);
   }
+  /** Registers a listener for changes to the rows per page. */
   addOnPageSizeChanged(handler: TPropChangedHandler, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.onProp("pageSize", handler, nmspace, context);
   }
+  /** Registers a listener for changes in the total matching count. */
   addOnTotalCountChanged(handler: TPropChangedHandler, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.onProp("totalCount", handler, nmspace, context);
   }
+  /** Registers a listener after the selection changes. */
   addOnCurrentChanged(handler: TPropChangedHandler, nmspace?: string, context?: IBaseObject): void {
     this.objEvents.onProp("currentItem", handler, nmspace, context);
   }
+  /** Validation messages for items in this collection. */
   get errors(): Errors<TItem> {
     return this._errors;
   }
+  /** Configuration used by this collection. */
   get options(): ICollectionOptions {
     return this._options;
   }
+  /** Records currently held in collection order. */
   get items(): TItem[] {
     return this._items;
   }
+  /** Zero-based position of the current item. */
   get currentPos(): number {
     return this._currentPos;
   }
+  /** Selected record or null. Assign a loaded item to move the selection. */
   get currentItem(): TItem | null {
     return this.getItemByPos(this._currentPos);
   }
   set currentItem(v: TItem | null) {
     this._setCurrentItem(v);
   }
+  /** Number of items currently loaded. */
   get count(): number {
     return this._items.length;
   }
+  /** Total matching records. Changing it notifies observers of both total and page counts. */
   get totalCount(): number {
     return this._totalCount;
   }
@@ -996,6 +992,7 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
       this.objEvents.raiseProp("pageCount");
     }
   }
+  /** Maximum rows per page. Changing it triggers page-size notifications. */
   get pageSize(): number {
     return this._options.pageSize;
   }
@@ -1006,6 +1003,7 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
       this._onPageSizeChanged();
     }
   }
+  /** Zero-based page to display. Disabled paging, a negative index or a cancelled page change leaves it unchanged. */
   get pageIndex(): number {
     return this._pageIndex;
   }
@@ -1022,6 +1020,7 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
       this.objEvents.raiseProp("pageIndex");
     }
   }
+  /** Number of pages for the current total and page size. */
   get pageCount(): number {
     const rowCount = this.totalCount, rowPerPage = this.pageSize;
     let result: number;
@@ -1038,15 +1037,19 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
     }
     return result;
   }
+  /** Whether the collection uses pages. */
   get isPagingEnabled(): boolean {
     return this._options.enablePaging;
   }
+  /** Whether an edit session is open. */
   get isEditing(): boolean {
     return !!this._EditingItem;
   }
+  /** Whether a load is in progress. */
   get isLoading(): boolean {
     return this._isLoading;
   }
+  /** Signals a batch update. Changes notify property listeners. */
   get isUpdating(): boolean {
     return this._isUpdating;
   }
@@ -1056,9 +1059,11 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
       this.objEvents.raiseProp("isUpdating");
     }
   }
+  /** Operations the caller may perform on the collection. */
   get permissions(): IPermissions {
     return this._perms;
   }
+  /** Identifier that distinguishes this instance from other collections. */
   get uniqueID(): string {
     return this._uniqueID;
   }

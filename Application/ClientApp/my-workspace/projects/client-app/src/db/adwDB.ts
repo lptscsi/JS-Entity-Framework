@@ -1,5 +1,5 @@
 /*
-	Generated from: /api/demo/ts on 2026-07-26 at 10:53
+	Generated from: /api/demo/ts on 2026-12-20 at 14:07
 	Don't make manual changes here, they will be lost when this interface will be regenerated!
 */
 
@@ -39,13 +39,15 @@ export interface ITestLookUpProduct
 	Name:string;
 }
 
-export enum TestEnum
+export enum TestEnumEnum
 {
 	None=0,
 	OK=1,
 	Error=2,
 	Loading=3
 }
+
+export type TestEnum = keyof typeof TestEnumEnum;
 
 /*
 	A Class for testing of conversion C# types to typescript
@@ -57,7 +59,7 @@ export interface IClientTestModel
 	SomeProperty2:number[];
 	SomeProperty3:string[];
 	MoreComplexProperty:ITestLookUpProduct[];
-	EnumProperty:TestEnum;
+	EnumProperty:TestEnumEnum;
 }
 
 /*
@@ -88,13 +90,15 @@ export interface IHistoryItem
 /*
 	An enum for testing of conversion C# types to typescript
 */
-export enum TestEnum2
+export enum TestEnum2Enum
 {
 	None=0,
 	One=1,
 	Two=2,
 	Three=3
 }
+
+export type TestEnum2 = keyof typeof TestEnum2Enum;
 
 // #endregion INTERFACE REGION
 
@@ -124,8 +128,8 @@ export class TestModelListItem extends RIAPP.ListItem {
 	set SomeProperty3(v:string[]) { this._aspect._setProp('SomeProperty3', v); }
 	get MoreComplexProperty():ITestLookUpProduct[] { return <ITestLookUpProduct[]>this._aspect._getProp('MoreComplexProperty'); }
 	set MoreComplexProperty(v:ITestLookUpProduct[]) { this._aspect._setProp('MoreComplexProperty', v); }
-	get EnumProperty():TestEnum { return <TestEnum>this._aspect._getProp('EnumProperty'); }
-	set EnumProperty(v:TestEnum) { this._aspect._setProp('EnumProperty', v); }
+	get EnumProperty():TestEnumEnum { return <TestEnumEnum>this._aspect._getProp('EnumProperty'); }
+	set EnumProperty(v:TestEnumEnum) { this._aspect._setProp('EnumProperty', v); }
 	override toString() {
 		return 'TestModelListItem';
 	}
@@ -264,7 +268,7 @@ export class HistoryList extends RIAPP.BaseList<HistoryItemListItem> {
 export class Customer_Contact1 extends RIAPP.ChildComplexProperty
 {
 	constructor(name: string, parent: RIAPP.BaseComplexProperty) {
-		super(name,parent);
+		super(name, parent);
 	}
 	get EmailAddress(): string { return this.getValue('CustomerName.Contact.EmailAddress'); }
 	set EmailAddress(v: string) { this.setValue('CustomerName.Contact.EmailAddress', v); }
@@ -275,7 +279,7 @@ export class Customer_Contact1 extends RIAPP.ChildComplexProperty
 	}
 }
 
-export class Customer_CustomerName extends RIAPP.RootComplexProperty 
+export class Customer_CustomerName extends RIAPP.RootComplexProperty
 {
 	private _Contact: Customer_Contact1 | null;
 	constructor(name: string, owner: RIAPP.EntityAspect) {

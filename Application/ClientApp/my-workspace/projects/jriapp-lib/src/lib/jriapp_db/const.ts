@@ -1,14 +1,55 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
-export const enum FLAGS { None = 0, Changed = 1, Setted = 2, Refreshed = 4 }
+/** Bit flags describing how a field value participates in a change. */
+export const enum FLAGS {
+  /** No change flags are set. */
+  None = 0,
+  /** The field value changed during editing. */
+  Changed = 1,
+  /** The field was explicitly assigned. */
+  Setted = 2,
+  /** The response supplies an updated field value. */
+  Refreshed = 4 }
 
-export const enum REFRESH_MODE_ENUM { None = 0, RefreshCurrent = 1, MergeIntoCurrent = 2, CommitChanges = 3 }
+/** Policies for applying server values to local edits. */
+export const enum REFRESH_MODE_ENUM {
+  /** Leaves the choice of refresh policy to the caller's operation. */
+  None = 0,
+  /** Replaces current values with the refreshed data. */
+  RefreshCurrent = 1,
+  /** Incorporates server values while preserving local changes. */
+  MergeIntoCurrent = 2,
+  /** Applies values returned by a successful save. */
+  CommitChanges = 3 }
 
+/** Names of supported refresh policies. */
 export type REFRESH_MODE = keyof typeof REFRESH_MODE_ENUM;
 
-export const enum DELETE_ACTION_ENUM { NoAction = 0, Cascade = 1, SetNulls = 2 }
+/** Available responses to deletion of a referenced parent. */
+export const enum DELETE_ACTION_ENUM {
+  /** Leaves child records unchanged. */
+  NoAction = 0,
+  /** Marks related children for deletion. */
+  Cascade = 1,
+  /** Clears foreign keys on related children. */
+  SetNulls = 2 }
 
+/** Name of the relationship's deletion policy. */
 export type DELETE_ACTION = keyof typeof DELETE_ACTION_ENUM;
 
-export const enum DATA_OPER_ENUM { None, Submit, Query, Invoke, Refresh, Init }
+/** Categories used to track requests and report failures. */
+export const enum DATA_OPER_ENUM {
+  /** Matches every operation when cancelling requests. */
+  None,
+  /** Sends pending changes to the service. */
+  Submit,
+  /** Fetches rows for a data set. */
+  Query,
+  /** Calls a service method. */
+  Invoke,
+  /** Fetches current values for a record. */
+  Refresh,
+  /** Loads service metadata during initialization. */
+  Init }
 
+/** Request category used for cancellation and error reporting. */
 export type DATA_OPER = keyof typeof DATA_OPER_ENUM;

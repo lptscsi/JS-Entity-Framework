@@ -1,4 +1,5 @@
-﻿// Copied from https://github.com/StefH/Stef.Validation
+﻿#nullable enable annotations
+// Copied from https://github.com/StefH/Stef.Validation
 namespace System.Linq.Dynamic.Core.Validation;
 
 internal static class CoreStrings
