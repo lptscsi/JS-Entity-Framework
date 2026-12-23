@@ -1,7 +1,8 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { ValidationError } from "../errors";
-import { IErrorNotification, IIndexer, IValidationInfo, TEventHandler } from "../int";
+import { IEditable, IErrorNotification, IIndexer, IValidationInfo, TEventHandler } from "../int";
 import { BaseObject } from "../object";
+import { runAll } from "../utils/run-all";
 import { Utils } from "../utils/utils";
 import { BaseCollection } from "./base";
 import { ITEM_STATUS, VALS_VERSION } from "./const";
@@ -20,11 +21,12 @@ const enum AspectFlags {
 }
 
 interface ICustomVal {
-  val: any;
-  isOwnIt: boolean;
+  readonly val: unknown;
+  readonly namespace: string;
+  owned: boolean;
 }
 
-function disposeVal(entry: ICustomVal, nmspace: string): void {
+function disposeVal(entry: ICustomVal): void {
   if (!entry) {
     return;
   }
@@ -36,10 +38,10 @@ function disposeVal(entry: ICustomVal, nmspace: string): void {
 
   const errNotification = sys.getErrorNotification(val);
   if (!!errNotification) {
-    errNotification.offOnErrorsChanged(nmspace);
+    errNotification.offOnErrorsChanged(entry.namespace);
   }
 
-  if (entry.isOwnIt && sys.isBaseObj(val)) {
+  if (entry.owned && sys.isBaseObj(val)) {
     val.dispose();
   }
 }
@@ -74,28 +76,46 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
   }
   /** Releases resources held by this object and its event subscriptions. */
   override dispose(): void {
-    if (this.getIsDisposed()) {
+    if (this.getIsStateDirty()) {
       return;
     }
     this.setDisposing();
-    const coll = this._coll, item = this._item;
-    if (!!item) {
-      this.cancelEdit();
-
-      if (!this.isDetached) {
-        coll.removeItem(item);
+    const item = this._item;
+    runAll(
+      () => {
+        if (item && !this.isDetached) {
+          this.cancelEdit();
+        }
+      },
+      () => {
+        // A listener can interrupt cancellation before the editor is released.
+        if (item && this.isEditing) {
+          this.coll._getInternal().onEditing(item, false, true);
+        }
+      },
+      () => this.releaseOwnedResources(),
+      () => {
+        if (item && !this.isDetached) {
+          this.coll.removeItem(item);
+        }
+      },
+      () => {
+        const bag = this._valueBag;
+        this._valueBag = null;
+        if (bag) {
+          runAll(...Object.values(bag).map(entry => () => disposeVal(entry)));
+        }
+      },
+      () => {
+        this._flags = 0;
+        this._status = "None";
+        this._tempVals = null;
+        super.dispose();
       }
-    }
-    const bag = this._valueBag;
-    this._valueBag = null;
-    if (!!bag) {
-      forEach(bag, (_name, val) => {
-        disposeVal(val, coll.uniqueID);
-      });
-    }
-    this._flags = 0;
-    this._status = 'None';
-    super.dispose();
+    );
+  }
+  /** Subclasses can release resources that require an attached record. */
+  protected releaseOwnedResources(): void {
   }
   protected _onErrorsChanged(): void {
     this.objEvents.raise(ITEM_EVENTS.errors_changed, {});
@@ -122,22 +142,27 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
   protected _beginEdit(): boolean {
     checkDetached(this);
     const coll = this.coll;
-    let isHandled: boolean = false;
-    if (coll.isEditing) {
-      const item = coll._getInternal().getEditingItem();
-      if (item!._aspect === this) {
+    const item = coll._getInternal().getEditingItem();
+    if (item) {
+      const previous = item._aspect;
+      if (previous === this) {
         return false;
       }
       try {
-        item!._aspect.endEdit();
-        if (item!._aspect.getIsHasErrors()) {
-          this.handleError(new ValidationError(item!._aspect.getAllErrors(), item), item);
-          item!._aspect.cancelEdit();
+        if (!previous.endEdit()) {
+          if (!previous.getIsHasErrors()) {
+            return false;
+          }
+          this.handleError(new ValidationError(previous.getAllErrors(), item), item);
+          previous.cancelEdit();
         }
       } catch (ex) {
-        isHandled = this.handleError(ex, item);
-        item!._aspect.cancelEdit();
-        ERROR.reThrow(ex, isHandled);
+        const handled = this.handleError(ex, item);
+        previous.cancelEdit();
+        ERROR.reThrow(ex, handled);
+      }
+      if (coll.isEditing) {
+        return false;
       }
     }
     this._storeVals('Temporary');
@@ -149,12 +174,20 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
       return false;
     }
     checkDetached(this);
-    const coll = this.coll, self = this, errors = coll.errors;
-    // revalidate all
+    const { errors } = this.coll;
     errors.removeAllErrors(this.item);
-    const validations: IValidationInfo[] = this._validateFields();
-    if (validations.length > 0) {
-      errors.addErrors(self.item, validations);
+    const validations = this._validateFields();
+    if (validations.length) {
+      errors.addErrors(this.item, validations);
+    }
+    // Keep child snapshots available for cancellation while the parent is invalid.
+    if (errors.hasErrors(this.item)) {
+      return false;
+    }
+    for (const child of this._editableValues()) {
+      if (child.isEditing && !child.endEdit()) {
+        return false;
+      }
     }
     if (this.getIsHasErrors()) {
       return false;
@@ -167,11 +200,11 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
       return false;
     }
     checkDetached(this);
-    const coll = this.coll, self = this, item = self.item, changed: string[] = [];
+    const coll = this.coll, item = this.item, changed: string[] = [];
     coll.errors.removeAllErrors(item);
     const names = coll.getFieldNames();
     for (const name of names) {
-      if (self._getValue(name, 'Temporary') !== self._getValue(name, 'Current')) {
+      if (this._getValue(name, 'Temporary') !== this._getValue(name, 'Current')) {
         changed.push(name);
       }
     }
@@ -198,31 +231,31 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     const standardErrors: string[] = Validations.checkField(fieldInfo, value, this.isNew);
     const customValidation: IValidationInfo | null = errors.validateItemField(this.item, fieldName);
 
-    const result = { fieldName: fieldName, errors: <string[]>[] };
+    const result: IValidationInfo = { fieldName, errors: [] };
     if (standardErrors.length > 0) {
       result.errors = standardErrors;
     }
-    if (!!customValidation && customValidation.errors.length > 0) {
+    if (customValidation?.errors.length) {
       result.errors = result.errors.concat(customValidation.errors);
     }
 
     return (result.errors.length > 0) ? result : null;
   }
   protected _validateFields(): IValidationInfo[] {
-    const self = this, fieldInfos = this.coll.getFieldInfos(),
+    const fieldInfos = this.coll.getFieldInfos(),
       res: IValidationInfo[] = [];
     // revalidate all fields one by one
     walkFields(fieldInfos, (fld, fullName) => {
       if (fld.fieldType !== 'Object') {
-        const fieldValidation: IValidationInfo | null = self._validateField(fullName);
-        if (!!fieldValidation && fieldValidation.errors.length > 0) {
+        const fieldValidation: IValidationInfo | null = this._validateField(fullName);
+        if (fieldValidation?.errors.length) {
           res.push(fieldValidation);
         }
       }
     });
 
     // raise validation event for the whole item validation
-    const itemVals: IValidationInfo[] = self._validateItem();
+    const itemVals: IValidationInfo[] = this._validateItem();
     return Validations.distinct(res.concat(itemVals));
   }
   protected _setStatus(v: ITEM_STATUS): void {
@@ -318,17 +351,13 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
   }
   /** Formats the item's validation messages for display. */
   getErrorString(): string {
-    const itemErrors = this.coll.errors.getErrors(this.item);
-    if (!itemErrors) {
-      return "";
-    }
-    const res: string[] = [];
-    forEach(itemErrors, (name, errs) => {
-      for (const err of errs) {
-        res.push(`${name}: ${err}`);
+    const messages: string[] = [];
+    for (const { fieldName, errors } of this.getAllErrors()) {
+      for (const error of errors) {
+        messages.push(`${fieldName ?? "*"}: ${error}`);
       }
-    });
-    return res.join("|");
+    }
+    return messages.join("|");
   }
   /** Rejects by default. Service-backed aspects override this to save changes. */
   submitChanges(): Promise<void> {
@@ -337,6 +366,15 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
   /** Hook for reverting pending changes. The base implementation does nothing. */
   rejectChanges(): void {
     // noop
+  }
+  private *_editableValues(): IterableIterator<IEditable> {
+    if (this._valueBag) {
+      for (const { val } of Object.values(this._valueBag)) {
+        if (sys.isEditable(val)) {
+          yield val;
+        }
+      }
+    }
   }
   /** Starts an edit session so the current values can be restored. */
   beginEdit(): boolean {
@@ -350,12 +388,10 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
       return false;
     }
     internal.onEditing(item, true, false);
-    if (!!this._valueBag && this.isEditing) {
-      forEach(this._valueBag, (_name, obj) => {
-        if (!!obj && sys.isEditable(obj.val)) {
-          obj.val.beginEdit();
-        }
-      });
+    if (this.isEditing) {
+      for (const child of this._editableValues()) {
+        child.beginEdit();
+      }
     }
     return true;
   }
@@ -367,17 +403,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     checkDetached(this);
     const coll = this.coll, internal = coll._getInternal(), item = this.item;
     internal.onBeforeEditing(item, false, false);
-    let customEndEdit = true;
-    if (!!this._valueBag) {
-      forEach(this._valueBag, (_name, obj) => {
-        if (!!obj && sys.isEditable(obj.val)) {
-          if (!obj.val.endEdit()) {
-            customEndEdit = false;
-          }
-        }
-      });
-    }
-    if (!customEndEdit || !this._endEdit()) {
+    if (!this._endEdit()) {
       return false;
     }
     internal.onEditing(item, false, false);
@@ -386,7 +412,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
   }
   /** Restores the values held when editing began. */
   cancelEdit(): boolean {
-    if (!this.isEditing) {
+    if (!this.isEditing || this.isCancelling) {
       return false;
     }
     checkDetached(this);
@@ -394,12 +420,10 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     try {
       const coll = this.coll, internal = coll._getInternal(), item = this.item, isNew = this.isNew;
       internal.onBeforeEditing(item, false, true);
-      if (!!this._valueBag) {
-        forEach(this._valueBag, (_name, obj) => {
-          if (!!obj && sys.isEditable(obj.val)) {
-            obj.val.cancelEdit();
-          }
-        });
+      for (const child of this._editableValues()) {
+        if (child.isEditing) {
+          child.cancelEdit();
+        }
       }
       if (!this._cancelEdit()) {
         return false;
@@ -429,7 +453,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
   }
   /** Whether this item currently has validation errors. */
   getIsHasErrors(): boolean {
-    let res = !!this.coll.errors.getErrors(this.item);
+    let res = this.coll.errors.hasErrors(this.item);
     if (!res && !!this._valueBag) {
       forEach(this._valueBag, (_name, obj) => {
         if (!!obj) {
@@ -472,10 +496,10 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
   /** Collects validation messages across the item's fields. */
   getAllErrors(): IValidationInfo[] {
     let res: IValidationInfo[] = [];
-    if (!!this._valueBag) {
+    if (this._valueBag) {
       forEach(this._valueBag, (_name, obj) => {
         const errNotification = sys.getErrorNotification(obj.val);
-        if (!!errNotification) {
+        if (errNotification) {
           res = res.concat(errNotification.getAllErrors());
         }
       });
@@ -498,9 +522,8 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
   getIErrorNotification(): IErrorNotification {
     return this;
   }
-  // can be used to store any user object
   /** Associates application data with this aspect under a name. */
-  setCustomVal(name: string, val: any, isOwnVal: boolean = true): void {
+  setCustomVal(name: string, val: unknown, isOwnVal: boolean = true): void {
     checkDetached(this);
     if (!this._valueBag) {
       if (isNt(val)) {
@@ -509,22 +532,24 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
       this._valueBag = Indexer();
     }
 
-    const oldEntry = this._valueBag[name], coll = this.coll;
-
-    if (!!oldEntry && oldEntry.val !== val) {
-      disposeVal(oldEntry, coll.uniqueID);
+    const oldEntry = this._valueBag[name];
+    if (oldEntry) {
+      if (oldEntry.val === val) {
+        oldEntry.owned = isOwnVal;
+        return;
+      }
+      disposeVal(oldEntry);
     }
-
     if (isNt(val)) {
       delete this._valueBag[name];
     } else {
-      const newEntry: ICustomVal = { val: val, isOwnIt: !!isOwnVal };
+      const newEntry: ICustomVal = { val, owned: isOwnVal, namespace: utils.core.getNewID("custom") };
       this._valueBag[name] = newEntry;
       const errNotification = sys.getErrorNotification(val);
       if (!!errNotification) {
         errNotification.addOnErrorsChanged(() => {
           this.raiseErrorsChanged();
-        }, coll.uniqueID);
+        }, newEntry.namespace);
       }
 
       if (this.isEditing && sys.isEditable(val)) {
@@ -547,7 +572,6 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
   protected get hasTempVals(): boolean {
     return !!this._tempVals;
   }
-  // cloned values of this item
   /** Values held by this item for its declared fields. */
   get vals(): object {
     return this._cloneVals();

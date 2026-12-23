@@ -3,10 +3,9 @@ import { ERRS } from "../../lang";
 import { Utils } from "../utils/utils";
 import { BaseCollection } from "./base";
 import { IPropInfo } from "./int";
-import { BaseList, IListItem, ListItemAspect } from "./list";
-import { CollUtils } from "./utils";
+import { BaseList, IListItem } from "./list";
 
-const utils = Utils, { format } = utils.str, { isNt } = utils.check, sys = utils.sys, collUtils = CollUtils;
+const { format } = Utils.str, sys = Utils.sys;
 
 sys.getItemByProp = (obj: any, prop: string) => {
   if (obj instanceof BaseDictionary) {
@@ -21,7 +20,7 @@ sys.getItemByProp = (obj: any, prop: string) => {
 
 /** BaseDictionary looks up list items by a designated key field. */
 export abstract class BaseDictionary<TItem extends IListItem = IListItem> extends BaseList<TItem> {
-  private _keyName: string;
+  private readonly _keyName: string;
 
   constructor(keyName: string, props: IPropInfo[]) {
     if (!keyName) {
@@ -35,31 +34,19 @@ export abstract class BaseDictionary<TItem extends IListItem = IListItem> extend
     }
     keyFld.isPrimaryKey = 1;
   }
-  // override
-  protected override createItem(obj?: object): TItem {
-    const isNew = !obj, vals: any = isNew ? collUtils.initVals(this.getFieldInfos(), {}) : obj;
-    let key: string;
-    if (isNew) {
-      key = this._getNewKey();
-    } else {
-      if (isNt(vals[this._keyName])) {
-        throw new Error(format(ERRS.ERR_DICTKEY_IS_EMPTY!, this._keyName));
-      }
-      key = "" + vals[this._keyName];
-    }
-    const aspect = new ListItemAspect(this, vals, key, isNew);
-    return aspect.item as TItem;
-  }
-  // override
-  protected override _onItemAdded(item: TItem): void {
-    super._onItemAdded(item);
-    const key = (<any>item)[this._keyName], self = this;
-    if (isNt(key)) {
+  protected override recordKey(values: object): string {
+    const key: unknown = sys.getProp(values, this._keyName);
+    if (key == null || key === "") {
       throw new Error(format(ERRS.ERR_DICTKEY_IS_EMPTY!, this._keyName));
     }
-    const oldkey = item._key, newkey = "" + key;
+    return String(key);
+  }
+
+  protected override _onItemAdded(item: TItem): void {
+    super._onItemAdded(item);
+    const oldkey = item._key, newkey = this.recordKey(item._aspect.vals);
     if (oldkey !== newkey) {
-      self._remapItem(oldkey, newkey, item);
+      this._remapItem(oldkey, newkey, item);
       this._onCollectionChanged({
         changeType: 'Remap',
         reason: 'None',
@@ -69,13 +56,11 @@ export abstract class BaseDictionary<TItem extends IListItem = IListItem> extend
         new_key: newkey
       });
     }
-    this.objEvents.raiseProp(<any>`[${item._key}]`);
+    this.objEvents.raiseProp(`[${item._key}]` as keyof this);
   }
-  // override
   protected override _onRemoved(item: TItem): void {
-    const key = (<any>item)[this._keyName];
     super._onRemoved(item);
-    this.objEvents.raiseProp(<any>`[${key}]`);
+    this.objEvents.raiseProp(`[${item._key}]` as keyof this);
   }
   /** Field containing the lookup key. */
   get keyName(): string {

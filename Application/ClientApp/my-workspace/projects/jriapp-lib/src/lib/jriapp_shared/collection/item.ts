@@ -1,27 +1,28 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { BaseObject } from "../object";
+import { runAll } from "../utils/run-all";
 import { ItemAspect } from "./aspect";
 import { ICollectionItem } from "./int";
 
 /** CollectionItem exposes an aspect-backed record and its collection key. */
 export class CollectionItem<TAspect extends ItemAspect> extends BaseObject implements ICollectionItem {
-  private __aspect: TAspect;
-
-  constructor(aspect: TAspect) {
+  constructor(private readonly __aspect: TAspect) {
     super();
-    this.__aspect = aspect;
   }
-  /** Releases resources held by this object and its event subscriptions. */
+  /** Either side can initiate disposal when the collection removes a record. */
   override dispose(): void {
-    if (this.getIsDisposed()) {
+    if (this.getIsStateDirty()) {
       return;
     }
     this.setDisposing();
-    const aspect = this.__aspect;
-    if (!aspect.getIsStateDirty()) {
-      aspect.dispose();
-    }
-    super.dispose();
+    runAll(
+      () => {
+        if (!this.__aspect.getIsStateDirty()) {
+          this.__aspect.dispose();
+        }
+      },
+      () => super.dispose()
+    );
   }
   /** Access to this record's fields and editing state. */
   get _aspect(): TAspect {

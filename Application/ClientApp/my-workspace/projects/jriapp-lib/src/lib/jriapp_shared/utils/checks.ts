@@ -79,8 +79,9 @@ export class Checks {
     static isArray<T>(a: any): a is Array<T> {
         return (!a) ? false : Array.isArray(a);
     }
-    /** Recognizes non-null objects with a callable then member. */
-    static isThenable(a: any): a is PromiseLike<unknown> {
-        return (!a) ? false : ((typeof (a) === "object") && isFunc(a.then));
+    /** Functions can also implement the promise resolution protocol. */
+    static isThenable(a: unknown): a is PromiseLike<unknown> {
+        return a != null && (typeof a === "object" || typeof a === "function") &&
+            "then" in a && isFunc(a.then);
     }
 }

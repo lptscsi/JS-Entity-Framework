@@ -1,20 +1,18 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { ERRS } from "../../../lang";
 import {
-  IErrorNotification, IIndexer, IValidationInfo, IConverter
+  IErrorNotification, IIndexer, IConverter
 } from "../../int";
 import { BaseObject, IBaseObject } from "../../object";
 import { Utils } from "../utils";
 import { BINDING_MODE, IBinding, TBindingInfo, TBindingOptions } from "./int";
 
-const utils = Utils, { isString, isUndefined, isNt, _undefined, isHasProp } = utils.check,
-  { format } = utils.str, { getNewID, forEach, Indexer } = utils.core,
+const utils = Utils, { isString, _undefined, isHasProp } = utils.check,
+  { format } = utils.str, { getNewID } = utils.core,
   sys = utils.sys, debug = utils.debug, log = utils.log;
 const { resolvePath, getPathParts, getErrorNotification, getProp, setProp } = sys;
 
-sys.isBinding = (obj: any): boolean => {
-  return (!!obj && obj instanceof Binding);
-};
+sys.isBinding = (obj: unknown): boolean => obj instanceof Binding;
 
 /** Identifies the endpoint that receives a binding update. */
 export const enum BindTo {
@@ -25,8 +23,8 @@ export const enum BindTo {
 }
 
 interface IBindingState {
-  source: any;
-  target: any;
+  source: unknown;
+  target: IBaseObject | null;
 }
 
 const bindModeMap: IIndexer<BINDING_MODE> = {
@@ -39,7 +37,7 @@ const bindModeMap: IIndexer<BINDING_MODE> = {
 /**
  * Unresolved binding - property path is invalid or source is empty
  */
-function fn_reportUnResolved(bindTo: BindTo, root: any, path: string, propName: string): void {
+function fn_reportUnResolved(bindTo: BindTo, root: unknown, path: string, propName: string): void {
   if (!debug.isDebugging()) {
     return;
   }
@@ -57,623 +55,269 @@ function fn_reportUnResolved(bindTo: BindTo, root: any, path: string, propName: 
   log.error(msg);
 }
 
-/**
- * Maximum recursion exceeded
- */
-function fn_reportMaxRec(bindTo: BindTo, src: any, tgt: any, spath: string, tpath: string): void {
-  if (!debug.isDebugging()) {
-    return;
-  }
-  debug.checkStartDebugger();
-  let msg = "Maximum recursion exceeded for ";
-  if (bindTo === BindTo.Source) {
-    msg += "Updating Source value: ";
-  } else {
-    msg += "Updating Target value: ";
-  }
-  msg += " source:'" + src + "'";
-  msg += ", target:'" + tgt + "'";
-  msg += ", source path: '" + spath + "'";
-  msg += ", target path: '" + tpath + "'";
-
-  log.error(msg);
-}
-
 /** Builds the settings needed to connect two properties. */
-export function getBindingOptions(bindInfo: TBindingInfo, defTarget: IBaseObject, dataContext: any): TBindingOptions {
-  const bindingOpts: TBindingOptions = {
-    targetPath: null,
-    sourcePath: null,
-    target: null,
-    source: null,
-    isSourceFixed: false,
-    mode: BINDING_MODE.OneWay,
-    converter: null,
-    converterParam: null
+export function getBindingOptions(bindInfo: TBindingInfo, defTarget: IBaseObject, dataContext: unknown): TBindingOptions {
+  const { source, target, converter } = bindInfo;
+  const fixed = source != null;
+  const resolve = (value: unknown) => {
+    if (!isString(value) || !value.length) {
+      return value;
+    }
+    return value === "this" ? defTarget : resolvePath(sys.getApp(), value);
   };
-  let converter: IConverter | null;
-  if (isString(bindInfo.converter)) {
-    converter = sys.getConverter(bindInfo.converter);
-  } else {
-    converter = bindInfo.converter;
-  }
-
-  const fixedSource = bindInfo.source, fixedTarget = bindInfo.target;
-
-  if (!bindInfo.sourcePath && !!bindInfo.to) {
-    bindingOpts.sourcePath = bindInfo.to;
-  } else if (!!bindInfo.sourcePath) {
-    bindingOpts.sourcePath = bindInfo.sourcePath;
-  }
-
-  if (!!bindInfo.targetPath) {
-    bindingOpts.targetPath = bindInfo.targetPath;
-  }
-
-  if (!!bindInfo.converterParam) {
-    bindingOpts.converterParam = bindInfo.converterParam;
-  }
-
-  if (!!bindInfo.mode) {
-    bindingOpts.mode = bindModeMap[bindInfo.mode];
-  }
-
-  if (!!converter) {
-    bindingOpts.converter = converter;
-  }
-
-  if (!fixedTarget) {
-    bindingOpts.target = defTarget;
-  } else {
-    if (isString(fixedTarget)) {
-      if (fixedTarget === "this") {
-        bindingOpts.target = defTarget;
-      } else {
-        // if no fixed target, then target evaluation starts from this app
-        const app = sys.getApp();
-        bindingOpts.target = resolvePath(app, fixedTarget);
-      }
-    } else {
-      bindingOpts.target = fixedTarget;
-    }
-  }
-
-  if (!fixedSource) {
-    // if source is not supplied use defaultSource parameter as source
-    bindingOpts.source = dataContext;
-  } else {
-    bindingOpts.isSourceFixed = true;
-    if (isString(fixedSource)) {
-      if (fixedSource === "this") {
-        bindingOpts.source = defTarget;
-      } else {
-        // source evaluation starts from this app
-        const app = sys.getApp();
-        bindingOpts.source = resolvePath(app, fixedSource);
-      }
-    } else {
-      //this can happen when binding to inline literal source
-      bindingOpts.source = fixedSource;
-    }
-  }
-
-  return bindingOpts;
+  return {
+    targetPath: bindInfo.targetPath,
+    sourcePath: bindInfo.sourcePath || bindInfo.to || null,
+    target: target ? resolve(target) : defTarget,
+    source: fixed ? resolve(source) : dataContext,
+    isSourceFixed: fixed,
+    mode: bindInfo.mode ? bindModeMap[bindInfo.mode] : BINDING_MODE.OneWay,
+    converter: isString(converter) ? sys.getConverter(converter) : converter ?? null,
+    converterParam: bindInfo.converterParam ?? null
+  };
 }
 
 /** Binding synchronizes source and target properties according to the selected direction. */
 export class Binding extends BaseObject implements IBinding {
-  private _state: IBindingState | null;
-  private _mode: BINDING_MODE;
+  private _state: IBindingState | null = null;
+  private readonly _mode: BINDING_MODE;
   private _converter: IConverter | null;
-  // converter Param
-  private _param: any;
-  private _srcPath: string[];
-  private _tgtPath: string[];
-  private _srcFixed: boolean;
-  private _pathItems: IIndexer<IBaseObject>;
-  private _uniqueID: string;
-  // the last object in the source path
-  private _srcEnd: any;
-  // the last object in the target path
-  private _tgtEnd: any;
-  private _source: any;
-  private _target: IBaseObject | null;
-  private _umask: number;
-  private _cntUtgt: number;
-  private _cntUSrc: number;
+  private _param: unknown;
+  private readonly _srcPath: string[];
+  private readonly _tgtPath: string[];
+  private readonly _srcFixed: boolean;
+  private readonly _uniqueID = getNewID("bnd");
+  private readonly _listeners = {
+    [BindTo.Source]: new Map<number, () => void>(),
+    [BindTo.Target]: new Map<number, () => void>()
+  };
+  private _notification: IErrorNotification | null = null;
+  private _srcEnd: unknown = null;
+  private _tgtEnd: unknown = null;
+  private _source: unknown = null;
+  private _target: IBaseObject | null = null;
+  private _updating: BindTo | null = null;
 
   constructor(options: TBindingOptions) {
     super();
-    if (isString(options.mode)) {
-      options.mode = bindModeMap[options.mode];
-    }
-
-    if (!isString(options.targetPath)) {
-      debug.checkStartDebugger();
-      throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID!, options.targetPath));
-    }
-
-    if (isNt(options.mode)) {
-      debug.checkStartDebugger();
+    const mode = isString(options.mode) ? bindModeMap[options.mode] : options.mode;
+    if (mode == null || !Object.values(bindModeMap).includes(mode)) {
       throw new Error(format(ERRS.ERR_BIND_MODE_INVALID!, options.mode));
     }
-
+    if (!isString(options.targetPath)) {
+      throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID!, options.targetPath));
+    }
+    this._tgtPath = getPathParts(options.targetPath);
+    if (!this._tgtPath.length) {
+      throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID!, options.targetPath));
+    }
     if (!options.target) {
       throw new Error(ERRS.ERR_BIND_TARGET_EMPTY!);
     }
-
-    if (!sys.isBaseObj(options.target)) {
-      throw new Error(ERRS.ERR_BIND_TARGET_INVALID!);
-    }
-
-    // save the state - source and target, when the binding is disabled
-    this._state = null;
-    this._mode = options.mode;
-    this._converter = !options.converter ? null : options.converter;
+    this._mode = mode;
+    this._converter = options.converter ?? null;
     this._param = options.converterParam;
     this._srcPath = getPathParts(options.sourcePath);
-    this._tgtPath = getPathParts(options.targetPath);
-    if (this._tgtPath.length < 1) {
-      throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID!, options.targetPath));
-    }
-    this._srcFixed = (!!options.isSourceFixed);
-    this._pathItems = Indexer();
-    this._uniqueID = getNewID("bnd");
-    this._srcEnd = null;
-    this._tgtEnd = null;
-    this._source = null;
-    this._target = null;
-    // a mask indicating to update update the target or the source or both
-    this._umask = 0;
-    this._cntUtgt = 0;
-    this._cntUSrc = 0;
-    this._setTarget(options.target);
-    this._setSource(options.source);
-    this._update();
-
-    const errNotif = getErrorNotification(this._srcEnd);
-    if (!!errNotif && errNotif.getIsHasErrors()) {
-      this._onSrcErrChanged(errNotif);
+    this._srcFixed = !!options.isSourceFixed;
+    try {
+      this._setTarget(options.target);
+      this._setSource(options.source);
+      this._refresh();
+    } catch (error) {
+      this._disconnect();
+      throw error;
     }
   }
-  /** Stops observing both endpoints and releases the binding. */
+
+  /** Releases subscriptions without modifying the bound values. */
   override dispose(): void {
-    if (this.getIsDisposed()) {
+    if (this.getIsStateDirty()) {
       return;
     }
     this.setDisposing();
-    const self = this;
-    forEach(this._pathItems, (_key, old) => {
-      self._cleanUp(old);
-    });
-    this._pathItems = Indexer();
-    this._setSource(null);
-    this._setTarget(null);
+    this._disconnect();
     this._state = null;
     this._converter = null;
     this._param = null;
-    this._srcPath = [];
-    this._tgtPath = [];
-    this._srcEnd = null;
-    this._tgtEnd = null;
-    this._source = null;
-    this._target = null;
-    this._umask = 0;
     super.dispose();
   }
-  private _update(): void {
-    const umask = this._umask, MAX_REC = 3;
-    let flag = 0;
-    this._umask = 0;
 
+  private _disconnect(): void {
+    this._unsubscribe(BindTo.Source);
+    this._unsubscribe(BindTo.Target);
+    this._source = null;
+    this._target = null;
+    this._srcEnd = this._tgtEnd = null;
+  }
+
+  private _unsubscribe(side: BindTo, from = 0): void {
+    const listeners = this._listeners[side];
+    for (const [level, remove] of listeners) {
+      if (level >= from) {
+        remove();
+        listeners.delete(level);
+      }
+    }
+    if (side === BindTo.Source) {
+      this._notification?.offOnErrorsChanged(this._uniqueID);
+      this._notification = null;
+    }
+  }
+
+  private _syncErrors(): void {
+    if (this._tgtEnd != null && typeof this._tgtEnd === "object" && sys.isValidatable(this._tgtEnd)) {
+      const field = this._srcPath[this._srcPath.length - 1];
+      this._tgtEnd.validationErrors = field ? this._notification?.getFieldErrors(field) ?? [] : [];
+    }
+  }
+
+  private _refresh(): void {
+    if (this._tgtEnd == null || this.isDisabled || this.getIsStateDirty()) {
+      return;
+    }
     if (this._mode === BINDING_MODE.BackWay) {
-      if (!!(umask & 1)) {
-        flag = 1;
-      }
+      this.updateSource();
     } else {
-      if (!!(umask & 2)) {
-        flag = 2;
-      } else if (!!(umask & 1) && (this._mode === BINDING_MODE.TwoWay)) {
-        flag = 1;
-      }
+      this.updateTarget();
     }
+    this._syncErrors();
+  }
 
-    switch (flag) {
-      case 1:
-        if (this._cntUtgt === 0) {
-          if (this._cntUSrc < MAX_REC) {
-            this._cntUSrc += 1;
-            try {
-              this.updateSource();
-            } finally {
-              this._cntUSrc -= 1;
-            }
-          } else {
-            fn_reportMaxRec(BindTo.Source, this._source, this._target, this._srcPath.join("."), this._tgtPath.join("."));
-          }
-        }
-        break;
-      case 2:
-        if (this._cntUSrc === 0) {
-          if (this._cntUtgt < MAX_REC) {
-            this._cntUtgt += 1;
-            try {
-              this.updateTarget();
-            } finally {
-              this._cntUtgt -= 1;
-            }
-          } else {
-            fn_reportMaxRec(BindTo.Target, this._source, this._target, this._srcPath.join("."), this._tgtPath.join("."));
-          }
-        }
-        break;
-    }
-  }
-  private _onSrcErrChanged(errNotif: IErrorNotification): void {
-    let errors: IValidationInfo[] = [];
-    const tgt = this._tgtEnd, src = this._srcEnd, srcPath = this._srcPath;
-    if (sys.isValidatable(tgt)) {
-      if (!!src && srcPath.length > 0) {
-        const prop = srcPath[srcPath.length - 1];
-        errors = errNotif.getFieldErrors(prop);
+  private _observe(side: BindTo, level: number, obj: IBaseObject, prop: string, last: boolean): void {
+    const namespace = `${this._uniqueID}:${side}:${level}`;
+    const changed = () => {
+      if (this.isDisabled || this.getIsStateDirty()) {
+        return;
       }
-      tgt.validationErrors = errors;
-    }
-  }
-  private _getTgtChangedFn(self: Binding, obj: any, prop: string, restPath: string[], lvl: number): () => void {
-    return () => {
-      const val = getProp(obj, prop);
-      if (restPath.length > 0) {
-        self._setPathItem(null, BindTo.Target, lvl, restPath);
+      if (!last) {
+        this._resolve(side, getProp(obj, prop), level + 1);
+        this._refresh();
+      } else if (side === BindTo.Source) {
+        this.updateTarget();
+      } else {
+        this.updateSource();
       }
-      // bind and trigger target update
-      self._parseTgt(val, restPath, lvl);
-      self._update();
     };
-  }
-  private _getSrcChangedFn(self: Binding, obj: any, prop: string, restPath: string[], lvl: number): () => void {
-    return () => {
-      const val = getProp(obj, prop);
-      if (restPath.length > 0) {
-        self._setPathItem(null, BindTo.Source, lvl, restPath);
-      }
-      self._parseSrc(val, restPath, lvl);
-      self._update();
-    };
-  }
-  private _addOnPropChanged(obj: IBaseObject, prop: string, fn: (args: any) => void) {
-    obj.objEvents.onProp(prop, fn, this._uniqueID);
-    // for PropertyBag also listen for all property changes notification
+    const events = obj.objEvents;
+    events.onProp(prop, changed, namespace);
     if (prop !== "[*]" && sys.isPropBag(obj)) {
-      (obj as unknown as IBaseObject).objEvents.onProp("[*]", fn, this._uniqueID);
+      events.onProp("[*]", changed, namespace);
     }
+    this._listeners[side].set(level, () => events.offNS(namespace));
   }
-  private _parseSrc(obj: any, path: string[], lvl: number): void {
-    const self = this;
-    self._srcEnd = null;
 
-    if (sys.isBaseObj(obj) && obj.getIsStateDirty()) {
-      return;
-    }
-
-    if (path.length === 0) {
-      self._srcEnd = obj;
-    } else {
-      self._parseSrc2(obj, path, lvl);
-    }
-
-    if (self._mode === BINDING_MODE.BackWay) {
-      if (!!self._srcEnd) {
-        self._umask |= 1;
-      }
-    } else {
-      if (!!self._tgtEnd) {
-        self._umask |= 2;
-      }
-    }
-  }
-  private _parseSrc2(obj: any, path: string[], lvl: number): void {
-    const self = this, isBaseObj = sys.isBaseObj(obj);
-
-    if (isBaseObj) {
-      if ((<IBaseObject>obj).getIsStateDirty()) {
-        return;
-      }
-      /*
-      (<IBaseObject>obj).addOnDisposed(self._onSrcDestroyed, self._uniqueID, self);
-      */
-      self._setPathItem(obj, BindTo.Source, lvl, path);
-    }
-
-    if (path.length > 1) {
-      if (isBaseObj) {
-        const fnChange = self._getSrcChangedFn(self, obj, path[0], path.slice(1), lvl + 1);
-        self._addOnPropChanged(obj, path[0], fnChange);
-      }
-
-      if (!!obj) {
-        const nextObj = getProp(obj, path[0]);
-        if (!!nextObj) {
-          self._parseSrc2(nextObj, path.slice(1), lvl + 1);
-        } else if (isUndefined(nextObj)) {
-          fn_reportUnResolved(BindTo.Source, self.source, self._srcPath.join("."), path[0]);
+  /** Rebuilds only the portion of a path below a replaced object. */
+  private _resolve(side: BindTo, root: unknown, from = 0): void {
+    this._unsubscribe(side, from);
+    const source = side === BindTo.Source;
+    const path = source ? this._srcPath : this._tgtPath;
+    const watchLeaf = this._mode === BINDING_MODE.TwoWay ||
+      this._mode === (source ? BINDING_MODE.OneWay : BINDING_MODE.BackWay);
+    let obj = root;
+    for (let level = from; level < path.length && obj != null; level++) {
+      const prop = path[level];
+      const last = level === path.length - 1;
+      if (sys.isBaseObj(obj)) {
+        if (obj.getIsStateDirty()) {
+          obj = null;
+          break;
+        }
+        if (this._mode !== BINDING_MODE.OneTime && (!last || watchLeaf)) {
+          this._observe(side, level, obj, prop, last);
         }
       }
-      return;
-    }
-
-    if (!!obj && path.length === 1) {
-      const isValidProp = (!debug.isDebugging() ? true : (isBaseObj ? (<IBaseObject>obj).isHasProp(path[0]) : isHasProp(obj, path[0])));
-
-      if (isValidProp) {
-        const updateOnChange = isBaseObj && (self._mode === BINDING_MODE.OneWay || self._mode === BINDING_MODE.TwoWay);
-        if (updateOnChange) {
-          const fnUpd = () => {
-            if (!!self._tgtEnd) {
-              self._umask |= 2;
-              self._update();
-            }
-          };
-          self._addOnPropChanged(obj, path[0], fnUpd);
+      if (last) {
+        if (debug.isDebugging() && !(sys.isBaseObj(obj) ? obj.isHasProp(prop) : isHasProp(obj, prop))) {
+          fn_reportUnResolved(side, root, path.join("."), prop);
+          obj = null;
         }
-
-        const errNotif = getErrorNotification(obj);
-        if (!!errNotif) {
-          errNotif.addOnErrorsChanged(() => self._onSrcErrChanged(errNotif), self._uniqueID, self);
-        }
-        self._srcEnd = obj;
       } else {
-        fn_reportUnResolved(BindTo.Source, self.source, self._srcPath.join("."), path[0]);
+        obj = getProp(obj, prop);
+        if (obj === undefined) {
+          fn_reportUnResolved(side, root, path.join("."), prop);
+        }
       }
     }
-  }
-  private _parseTgt(obj: any, path: string[], lvl: number): void {
-    const self = this;
-    self._tgtEnd = null;
-    if (sys.isBaseObj(obj) && obj.getIsStateDirty()) {
-      return;
-    }
-
-    if (path.length === 0) {
-      self._tgtEnd = obj;
-    } else {
-      self._parseTgt2(obj, path, lvl);
-    }
-
-    if (self._mode === BINDING_MODE.BackWay) {
-      if (!!self._srcEnd) {
-        this._umask |= 1;
+    if (source) {
+      this._srcEnd = obj;
+      this._notification = path.length ? getErrorNotification(obj) : null;
+      if (this._mode !== BINDING_MODE.OneTime) {
+        this._notification?.addOnErrorsChanged(() => this._syncErrors(), this._uniqueID, this);
       }
     } else {
-      // if new target then update the target (not the source!)
-      if (!!self._tgtEnd) {
-        this._umask |= 2;
-      }
+      this._tgtEnd = obj;
     }
   }
-  private _parseTgt2(obj: any, path: string[], lvl: number): void {
-    const self = this, isBaseObj = sys.isBaseObj(obj);
 
-    if (isBaseObj) {
-      if ((<IBaseObject>obj).getIsStateDirty()) {
-        return;
-      }
-      /*
-      (<IBaseObject>obj).addOnDisposed(self._onTgtDestroyed, self._uniqueID, self);
-      */
-      self._setPathItem(obj, BindTo.Target, lvl, path);
+  protected _setTarget(value: IBaseObject | null): boolean {
+    if (this.getIsStateDirty()) {
+      return false;
     }
-
-    if (path.length > 1) {
-      if (isBaseObj) {
-        const fnChange = self._getTgtChangedFn(self, obj, path[0], path.slice(1), lvl + 1);
-        self._addOnPropChanged(obj, path[0], fnChange);
-      }
-
-      if (!!obj) {
-        const nextObj = getProp(obj, path[0]);
-        if (!!nextObj) {
-          self._parseTgt2(nextObj, path.slice(1), lvl + 1);
-        } else if (isUndefined(nextObj)) {
-          fn_reportUnResolved(BindTo.Target, self.target, self._tgtPath.join("."), path[0]);
-        }
-      }
-      return;
+    if (value != null && !sys.isBaseObj(value)) {
+      throw new Error(ERRS.ERR_BIND_TARGET_INVALID!);
     }
-
-    if (!!obj && path.length === 1) {
-      const isValidProp = (!debug.isDebugging() ? true : (isBaseObj ? (<IBaseObject>obj).isHasProp(path[0]) : isHasProp(obj, path[0])));
-
-      if (isValidProp) {
-        const updateOnChange = isBaseObj && (self._mode === BINDING_MODE.TwoWay || self._mode === BINDING_MODE.BackWay);
-        if (updateOnChange) {
-          const fnUpd = () => {
-            if (!!self._srcEnd) {
-              self._umask |= 1;
-              self._update();
-            }
-          };
-          self._addOnPropChanged(obj, path[0], fnUpd);
-        }
-        self._tgtEnd = obj;
-      } else {
-        fn_reportUnResolved(BindTo.Target, self.target, self._tgtPath.join("."), path[0]);
-      }
-    }
-  }
-  private _setPathItem(newObj: IBaseObject | null, bindingTo: BindTo, lvl: number, path: string[]): void {
-    const len = lvl + path.length;
-    for (let i = lvl; i < len; i += 1) {
-      const key = (bindingTo === BindTo.Source) ? ("s" + i) : ((bindingTo === BindTo.Target) ? ("t" + i) : null);
-      if (!key) {
-        throw new Error(format(ERRS.ERR_PARAM_INVALID!, "bindingTo", bindingTo));
-      }
-
-      const oldObj = this._pathItems[key];
-      if (!!oldObj) {
-        this._cleanUp(oldObj);
-        delete this._pathItems[key];
-      }
-
-      if (!!newObj && i === lvl) {
-        this._pathItems[key] = newObj;
-      }
-    }
-  }
-  private _cleanUp(obj: IBaseObject): void {
-    if (!!obj) {
-      obj.objEvents.offNS(this._uniqueID);
-      const errNotif = getErrorNotification(obj);
-      if (!!errNotif) {
-        errNotif.offOnErrorsChanged(this._uniqueID);
-      }
-    }
-  }
-  /*
-  private _onTgtDestroyed(sender: any) {
-      const self = this;
-      if (self.getIsStateDirty()) {
-          return;
-      }
-
-      if (sender === self.target) {
-          this._setTarget(null);
-          this._update();
-      } else {
-          self._setPathItem(null, BindTo.Target, 0, self._tgtPath);
-          utils.queue.enque(() => {
-              if (self.getIsStateDirty()) {
-                  return;
-              }
-              // rebind after the target is destroyed
-              self._parseTgt(self.target, self._tgtPath, 0);
-              self._update();
-          });
-      }
-  }
-  private _onSrcDestroyed(sender: any) {
-      const self = this;
-      if (self.getIsStateDirty()) {
-          return;
-      }
-
-      if (sender === self.source) {
-          self._setSource(null);
-          self._update();
-      } else {
-          self._setPathItem(null, BindTo.Source, 0, self._srcPath);
-          utils.queue.enque(() => {
-              if (self.getIsStateDirty()) {
-                  return;
-              }
-              // rebind after the source is destroyed
-              self._parseSrc(self.source, self._srcPath, 0);
-              self._update();
-          });
-      }
-  }
-  */
-  protected _setTarget(value: any): boolean {
-    if (!!this._state) {
+    if (this._state) {
       this._state.target = value;
       return false;
     }
-
-    if (this._target !== value) {
-      if (!!this._tgtEnd && !(this._mode === BINDING_MODE.BackWay)) {
-        this._cntUtgt += 1;
-        try {
-          this.targetValue = null;
-        } finally {
-          this._cntUtgt -= 1;
-          // sanity check
-          if (this._cntUtgt < 0) {
-            throw new Error("Invalid operation: this._cntUtgt = " + this._cntUtgt);
-          }
-        }
-      }
-      this._setPathItem(null, BindTo.Target, 0, this._tgtPath);
-      if (!!value && !sys.isBaseObj(value)) {
-        throw new Error(ERRS.ERR_BIND_TARGET_INVALID!);
-      }
-      this._target = value;
-      this._parseTgt(this._target, this._tgtPath, 0);
-      if (!!this._target && !this._tgtEnd) {
-        throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID!, this._tgtPath.join(".")));
-      }
-
-      return true;
-    } else {
+    if (this._target === value) {
       return false;
     }
+    this._target = value;
+    this._resolve(BindTo.Target, value);
+    if (value && !this._tgtEnd) {
+      throw new Error(format(ERRS.ERR_BIND_TGTPATH_INVALID!, this._tgtPath.join(".")));
+    }
+    return true;
   }
-  protected _setSource(value: any): boolean {
-    if (!!this._state) {
+
+  protected _setSource(value: unknown): boolean {
+    if (this.getIsStateDirty()) {
+      return false;
+    }
+    if (this._state) {
       this._state.source = value;
       return false;
     }
-
-    if (this._source !== value) {
-      if (!!this._srcEnd && (this._mode === BINDING_MODE.BackWay)) {
-        this._cntUSrc += 1;
-        try {
-          this.sourceValue = null;
-        } finally {
-          this._cntUSrc -= 1;
-          // sanity check
-          if (this._cntUSrc < 0) {
-            throw new Error("Invalid Operation: this._cntUSrc = " + this._cntUSrc);
-          }
-        }
-      }
-      this._setPathItem(null, BindTo.Source, 0, this._srcPath);
-      this._source = value;
-      this._parseSrc(this._source, this._srcPath, 0);
-      return true
-    } else {
+    if (this._source === value) {
       return false;
     }
+    this._source = value;
+    this._resolve(BindTo.Source, value);
+    return true;
   }
+
+  private _write(side: BindTo): void {
+    // Setters may synchronously notify both sides of a two-way binding.
+    if (this._updating !== null || this.isDisabled || this.getIsStateDirty() || this._tgtEnd == null) {
+      return;
+    }
+    this._updating = side;
+    try {
+      if (side === BindTo.Target) {
+        this.targetValue = this._converter
+          ? this._converter.convertToTarget(this.sourceValue, this.param, this.source)
+          : this.sourceValue;
+      } else if (this._srcEnd != null && this._srcPath.length) {
+        this.sourceValue = this._converter
+          ? this._converter.convertToSource(this.targetValue, this.param, this.source)
+          : this.targetValue;
+      }
+    } catch (error) {
+      this.handleError(error, this);
+    } finally {
+      this._updating = null;
+    }
+  }
+
   /** Copies the source value to the target through the configured converter. */
   updateTarget(): void {
-    if (this.getIsStateDirty()) {
-      return;
-    }
-    try {
-      if (!this._converter) {
-        this.targetValue = this.sourceValue;
-      } else {
-        this.targetValue = this._converter.convertToTarget(this.sourceValue, this.param, this.source);
-      }
-    } catch (ex) {
-      let isHandled = this.handleError(ex, this);
-      //utils.err.reThrow(ex, isHandled);
-    }
+    this._write(BindTo.Target);
   }
+
   /** Writes the target value back through the reverse conversion. */
   updateSource(): void {
-    if (this.getIsStateDirty()) {
-      return;
-    }
-    try {
-      if (!this._converter) {
-        this.sourceValue = this.targetValue;
-      } else {
-        this.sourceValue = this._converter.convertToSource(this.targetValue, this.param, this.source);
-      }
-    } catch (ex) {
-      let isHandled = this.handleError(ex, this);
-      /*
-      if (!sys.isValidationError(ex) || !sys.isValidatable(this._tgtEnd)) {
-        // BaseElView is notified about errors in _onSrcErrChanged event handler
-        // err_notif.addOnErrorsChanged(self._onSrcErrChanged, self._uniqueID, self);
-        // we only need to rethrow in other cases:
-        // 1) when target is not a IValidatable
-        // 2) when error is not a ValidationError
-        utils.err.reThrow(ex, isHandled);
-      }
-      */
-    }
+    this._write(BindTo.Source);
   }
   /** Returns a diagnostic description of this binding. */
   override toString(): string {
@@ -689,29 +333,29 @@ export class Binding extends BaseObject implements IBinding {
   }
   set target(v: IBaseObject | null) {
     if (this._setTarget(v)) {
-      this._update();
+      this._refresh();
     }
   }
   /** Object supplying the model value. Replacing it updates the binding. */
   get source(): any {
     return this._source;
   }
-  set source(v: any) {
+  set source(v: unknown) {
     if (this._setSource(v)) {
-      this._update();
+      this._refresh();
     }
   }
   /** Path to the bound property on the target. */
   get targetPath(): string[] {
-    return this._tgtPath;
+    return this._tgtPath.slice();
   }
   /** Path to the bound property on the source. */
   get sourcePath(): string[] {
-    return this._srcPath;
+    return this._srcPath.slice();
   }
   /** Reads or writes the source property. Writes require a resolved path and ignore undefined. */
   get sourceValue(): any {
-    let res: any = null;
+    let res: unknown = null;
     if (this._srcPath.length === 0) {
       res = this._srcEnd;
     } else if (!!this._srcEnd) {
@@ -729,7 +373,7 @@ export class Binding extends BaseObject implements IBinding {
   }
   /** Reads or writes the target property. Writes require a resolved path and ignore undefined. */
   get targetValue(): any {
-    let res: any = null;
+    let res: unknown = null;
     if (this._tgtPath.length === 0) {
       res = this._tgtEnd;
     } else if (!!this._tgtEnd) {
@@ -758,19 +402,19 @@ export class Binding extends BaseObject implements IBinding {
     return this._converter;
   }
   set converter(val: IConverter | null) {
-    if (this._converter !== val) {
+    if (!this.getIsStateDirty() && this._converter !== val) {
       this._converter = val;
-      this._update();
+      this._refresh();
     }
   }
   /** Argument supplied to the converter. Changes trigger a binding update. */
   get param(): any {
     return this._param;
   }
-  set param(val: any) {
-    if (this._param !== val) {
+  set param(val: unknown) {
+    if (!this.getIsStateDirty() && this._param !== val) {
       this._param = val;
-      this._update();
+      this._refresh();
     }
   }
   /** Temporarily disconnects the endpoints. Re-enabling restores the saved binding state. */
@@ -778,26 +422,18 @@ export class Binding extends BaseObject implements IBinding {
     return !!this._state;
   }
   set isDisabled(v: boolean) {
-    let s: IBindingState | null;
-    v = !!v;
-    if (this.isDisabled !== v) {
-      if (v) {
-        // going to disabled state
-        s = { source: this._source, target: this._target };
-        try {
-          this.target = null;
-          this.source = null;
-        } finally {
-          this._state = s;
-        }
-      } else {
-        // restoring from disabled state
-        s = this._state;
-        this._state = null;
-        this._setTarget(s?.target);
-        this._setSource(s?.source);
-        this._update();
-      }
+    if (this.getIsStateDirty() || this.isDisabled === v) {
+      return;
+    }
+    if (v) {
+      this._state = { source: this._source, target: this._target };
+      this._disconnect();
+    } else if (this._state) {
+      const { source, target } = this._state;
+      this._state = null;
+      this._setTarget(target);
+      this._setSource(source);
+      this._refresh();
     }
   }
 

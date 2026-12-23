@@ -1,121 +1,117 @@
 import type { IValidationInfo } from "../int";
 import { CoreUtils } from "../utils/coreutils";
+import { runAll } from "../utils/run-all";
 import type { BaseCollection } from "./base";
-import type {
-  ICollItemArgs, ICollValidateFieldArgs, ICollValidateItemArgs, ICollectionItem, IErrors, IErrorsList
-} from "./int";
+import type { ICollectionItem, IErrors } from "./int";
+import { Validations } from "./validation";
 
-const { Indexer, forEach } = CoreUtils;
-
-/** Errors groups validation messages by item key and field name. */
+/** Validation follows the record even when its temporary key is replaced. */
 export class Errors<TItem extends ICollectionItem> {
-  private _errors: IErrorsList;
-  private _owner: BaseCollection<TItem>;
+  private readonly messages = new Map<TItem, Map<string, string[]>>();
 
-  constructor(owner: BaseCollection<TItem>) {
-    this._errors = Indexer();
-    this._owner = owner;
-  }
-  private fieldKey(name: string | null): string {
-    return name || "*";
-  }
+  constructor(private readonly owner: BaseCollection<TItem>) {}
 
-  private lookup(key: string): IErrors | undefined {
-    return this._errors[key];
+  /** Notify live bindings when clearing errors, but skip notifications during teardown. */
+  clear(silent = false): void {
+    const affected = silent ? [] : Array.from(this.messages.keys());
+    this.messages.clear();
+    runAll(...affected.map(item => () => this.onErrorsChanged(item)));
   }
 
-  /** Carries outstanding validation messages over to the permanent item key. */
-  remap(oldKey: string, newKey: string): void {
-    const errors = this.lookup(oldKey);
-    if (errors && oldKey !== newKey) {
-      this._errors[newKey] = errors;
-      delete this._errors[oldKey];
-    }
-  }
-
-  /** Discards validation messages for all items. */
-  clear(): void {
-    this._errors = Indexer();
-  }
   /** Runs validation for a complete item. */
   validateItem(item: TItem): IValidationInfo[] {
-    const args: ICollValidateItemArgs<TItem> = { item: item, result: [] };
-    return this._owner._getInternal().validateItem(args);
+    return this.owner._getInternal().validateItem({ item, result: [] });
   }
+
   /** Checks one field against its validation rules. */
   validateItemField(item: TItem, fieldName: string): IValidationInfo | null {
-    const args: ICollValidateFieldArgs<TItem> = { item: item, fieldName: fieldName, errors: <string[]>[] };
-    return this._owner._getInternal().validateItemField(args);
+    return this.owner._getInternal().validateItemField({ item, fieldName, errors: [] });
   }
-  /** Records several validation failures against an item. */
-  addErrors(item: TItem, errors: IValidationInfo[]): void {
-    errors.forEach((err) => {
-      this.addError(item, err.fieldName, err.errors, true);
-    });
-    this.onErrorsChanged(item);
-  }
-  /** Adds a validation failure to the item's messages. */
-  addError(item: TItem, fieldName: string | null, errors: string[], ignoreChangeErrors?: boolean): void {
-    fieldName = this.fieldKey(fieldName);
-    if (!(Array.isArray(errors) && errors.length > 0)) {
-      this.removeError(item, fieldName, ignoreChangeErrors);
-      return;
-    }
-    if (!this._errors[item._key]) {
-      this._errors[item._key] = Indexer();
-    }
-    const itemErrors = this._errors[item._key];
-    itemErrors[fieldName] = errors;
-    if (!ignoreChangeErrors) {
-      this.onErrorsChanged(item);
-    }
-  }
-  /** Removes a field's validation error from the item. */
-  removeError(item: TItem, fieldName: string, ignoreChangeErrors?: boolean): void {
-    const itemErrors = this.lookup(item._key);
-    if (!itemErrors) {
-      return;
-    }
-    fieldName = this.fieldKey(fieldName);
-    if (!itemErrors[fieldName]) {
-      return;
-    }
-    delete itemErrors[fieldName];
-    if (Object.keys(itemErrors).length === 0) {
-      delete this._errors[item._key];
-    }
-    if (!ignoreChangeErrors) {
-      this.onErrorsChanged(item);
-    }
-  }
-  /** Clears every message associated with this item. */
-  removeAllErrors(item: TItem): void {
-    const itemErrors = this.lookup(item._key);
-    if (!itemErrors) {
-      return;
-    }
-    delete this._errors[item._key];
-    this.onErrorsChanged(item);
-  }
-  /** Looks up the item's errors by its collection key. */
-  getErrors(item: TItem): IErrors {
-    return this._errors[item._key];
-  }
-  /** Propagates changes in the validation messages for an item. */
-  onErrorsChanged(item: TItem): void {
-    const args: ICollItemArgs<TItem> = { item: item };
-    this._owner._getInternal().onErrorsChanged(args);
-    item._aspect.raiseErrorsChanged();
-  }
-  /** Lists records that currently have validation messages. */
-  getItemsWithErrors(): TItem[] {
-    const res: TItem[] = [];
-    forEach(this._errors, (key) => {
-      const item = this._owner.getItemByKey(key);
-      if (item) {
-        res.push(item);
+
+  private replace(item: TItem, name: string | null, errors: readonly string[]): boolean {
+    const field = name || "*";
+    let fields = this.messages.get(item);
+    if (!Array.isArray(errors) || !errors.length) {
+      if (!fields?.delete(field)) {
+        return false;
       }
-    });
-    return res;
+      if (!fields.size) {
+        this.messages.delete(item);
+      }
+      return true;
+    }
+
+    // Late validation results must not attach to a replacement with the same key.
+    if (item._aspect.isDetached || this.owner.getItemByKey(item._key) !== item) {
+      return false;
+    }
+    const previous = fields?.get(field);
+    if (previous && previous.length === errors.length && previous.every((message, i) => message === errors[i])) {
+      return false;
+    }
+    if (!fields) {
+      fields = new Map();
+      this.messages.set(item, fields);
+    }
+    fields.set(field, [...errors]);
+    return true;
+  }
+
+  /** Replace the supplied fields together, preserving repeated messages in input order. */
+  addErrors(item: TItem, errors: IValidationInfo[]): void {
+    let changed = false;
+    for (const entry of Validations.distinct(errors)) {
+      if (this.replace(item, entry.fieldName, entry.errors)) {
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.onErrorsChanged(item);
+    }
+  }
+
+  /** Replace the messages for a single field, or remove them with an empty array. */
+  addError(item: TItem, fieldName: string | null, errors: string[], ignoreChangeErrors = false): void {
+    if (this.replace(item, fieldName, errors) && !ignoreChangeErrors) {
+      this.onErrorsChanged(item);
+    }
+  }
+
+  removeError(item: TItem, fieldName: string | null, ignoreChangeErrors = false): void {
+    this.addError(item, fieldName, [], ignoreChangeErrors);
+  }
+
+  removeAllErrors(item: TItem): void {
+    if (this.messages.delete(item)) {
+      this.onErrorsChanged(item);
+    }
+  }
+
+  hasErrors(item: TItem): boolean {
+    return this.messages.has(item);
+  }
+
+  /** Return an independent snapshot so callers cannot bypass change notifications. */
+  getErrors(item: TItem): IErrors | undefined {
+    const fields = this.messages.get(item);
+    if (!fields) {
+      return undefined;
+    }
+    const snapshot = CoreUtils.Indexer<string[]>();
+    for (const [field, messages] of fields) {
+      snapshot[field] = [...messages];
+    }
+    return snapshot;
+  }
+
+  onErrorsChanged(item: TItem): void {
+    runAll(
+      () => this.owner._getInternal().onErrorsChanged({ item }),
+      () => item._aspect.raiseErrorsChanged()
+    );
+  }
+
+  getItemsWithErrors(): TItem[] {
+    return Array.from(this.messages.keys());
   }
 }

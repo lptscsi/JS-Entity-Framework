@@ -103,7 +103,7 @@ describe("BaseCollection", () => {
     expect(rows.getItemByKey(old)).toBeUndefined();
     expect(rows.getItemByKey("server")).toBe(item);
     expect(rows.getItemsWithErrors()).toEqual([item]);
-    expect(rows.errors.getErrors(item)["label"]).toEqual(["invalid"]);
+    expect(rows.errors.getErrors(item)?.["label"]).toEqual(["invalid"]);
   });
 
   for (const queued of [false, true]) {
@@ -237,7 +237,7 @@ describe("BaseCollection", () => {
     rows.errors.addError(item, null, ["row"]);
     rows.errors.addError(item, "rank", ["field"]);
     rows.errors.addError(item, "rank", []);
-    expect(rows.errors.getErrors(item)["*"]).toEqual(["row"]);
+    expect(rows.errors.getErrors(item)?.["*"]).toEqual(["row"]);
     rows.errors.removeError(item, "");
     expect(rows.errors.getErrors(item)).toBeUndefined();
     expect(rows.getItemsWithErrors()).toEqual([]);

@@ -452,7 +452,7 @@ class TestContext extends DbContext {
 }
 
 describe("JRIApp ChildDataView", () => {
-  it("tracks reparenting, filtering and debounced parent switches without sorting the live group", fakeAsync(() => {
+  function setup() {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const field = (fieldName: string, fieldType: IFieldInfo["fieldType"] = "None"): IFieldInfo => ({
       fieldName, fieldType, dataType: "String", isPrimaryKey: 0, isNullable: true,
@@ -486,6 +486,110 @@ describe("JRIApp ChildDataView", () => {
     const children = items.fillItems(["a", "b", "c"].map(id => ({ id, parentId: "10" }))).items as Child[];
     tick(100);
 
+    return { context, parents, items, assoc, one, two, children };
+  }
+
+  it("resets empty pages and respects the configured delay", fakeAsync(() => {
+    const { context, assoc, one, two } = setup();
+    const view = new ChildDataView<Child>({ association: assoc, parentItem: one, refreshTimeout: 25 });
+    view.pageSize = 1;
+    view.isPagingEnabled = true;
+    tick(24);
+    expect(view.count).toBe(0);
+    tick(1);
+    expect(view.totalCount).toBe(3);
+    view.pageIndex = 5;
+    tick(25);
+    expect(view.count).toBe(0);
+    view.parentItem = two;
+    expect(view.pageIndex).toBe(0);
+    expect(view.totalCount).toBe(0);
+    view.dispose();
+    context.dispose();
+  }));
+
+  it("releases the view when the association is disposed during startup", fakeAsync(() => {
+    const { context, assoc, one } = setup();
+    const view = new ChildDataView<Child>({ association: assoc, parentItem: one });
+    assoc.dispose();
+    tick(350);
+    expect(view.getIsDisposed()).toBeTrue();
+    expect(view.parentItem).toBeNull();
+    expect(view.count).toBe(0);
+    context.dispose();
+  }));
+
+  it("keeps a pending edit on the source when switching parents", fakeAsync(() => {
+    const { context, items, assoc, one, two } = setup();
+    const view = new ChildDataView<Child>({ association: assoc, parentItem: one, explicitRefresh: true });
+    view.refreshSync();
+    const draft = view.addNew();
+    expect(draft.parentId).toBe(one.id);
+    view.parentItem = two;
+    tick(350);
+    expect(view.count).toBe(0);
+    expect(view.isEditing).toBeFalse();
+    expect(items.isEditing).toBeTrue();
+    expect(draft._aspect.isEditing).toBeTrue();
+    view.parentItem = null;
+    tick(350);
+    expect(view.count).toBe(0);
+    items.cancelEdit();
+    view.dispose();
+    context.dispose();
+  }));
+
+  it("requires a live parent from the associated set", fakeAsync(() => {
+    const { context, parents, items, assoc, one, children } = setup();
+    const view = new ChildDataView<Child>({ association: assoc });
+    expect(() => view.addNew()).toThrow();
+    expect(items.count).toBe(3);
+    expect(() => view.parentItem = children[0]).toThrow();
+    view.parentItem = one;
+    tick(350);
+    parents.removeItem(one);
+    expect(view.parentItem).toBeNull();
+    expect(view.count).toBe(0);
+    expect(() => view.parentItem = one).toThrow();
+    view.dispose();
+    context.dispose();
+  }));
+
+  it("coalesces startup with rapid changes and releases the parent on disposal", fakeAsync(() => {
+    const { context, assoc, one, two } = setup();
+    const view = new ChildDataView<Child>({ association: assoc, parentItem: one });
+    const refreshed = jasmine.createSpy();
+    view.addOnViewRefreshed(refreshed);
+    view.parentItem = two;
+    view.parentItem = one;
+    tick(349);
+    expect(refreshed).not.toHaveBeenCalled();
+    tick(1);
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    expect(view.count).toBe(3);
+    view.dispose();
+    expect(view.parentItem).toBeNull();
+    expect(view.association).toBeNull();
+    context.dispose();
+  }));
+
+  it("keeps association constraints after replacing providers and filters", fakeAsync(() => {
+    const { context, assoc, one, two, children } = setup();
+    const view = new ChildDataView<Child>({ association: assoc, parentItem: two, explicitRefresh: true });
+    view.fn_itemsProvider = () => children;
+    view.fn_filter = () => true;
+    tick(350);
+    expect(view.count).toBe(0);
+    view.parentItem = one;
+    view.fn_filter = row => row.id === "a";
+    tick(350);
+    expect(view.items).toEqual([children[0]]);
+    view.dispose();
+    context.dispose();
+  }));
+
+  it("tracks reparenting, filtering and debounced parent switches without sorting the live group", fakeAsync(() => {
+    const { context, assoc, one, two, children } = setup();
     const group = one.children;
     const view = new ChildDataView<Child>({
       association: assoc, parentItem: one, explicitRefresh: true,

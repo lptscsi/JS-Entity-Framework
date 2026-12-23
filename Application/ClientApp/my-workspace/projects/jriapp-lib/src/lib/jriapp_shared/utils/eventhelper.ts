@@ -8,253 +8,187 @@ import { StringUtils } from "./strutils";
 import { CoreUtils } from "./coreutils";
 import { DEBUG } from "./debug";
 
-const { Indexer } = CoreUtils, { isFunc, isThenable } = Checks, { format } = StringUtils, debug = DEBUG;
-
+const wildcard = "*";
+const priorities = [TPriority.High, TPriority.AboveNormal, TPriority.Normal] as const;
+const empty: readonly TEventNode[] = [];
 
 /** Handler and receiver stored for one subscription. */
 export type TEventNode = {
-  /** Object used as the handler's receiver. */
-  context: any
-  /** Callback invoked when the event fires. */
+  context: object | null;
   fn: TEventHandler;
+  readonly order?: number;
 };
 
-/** Ordered subscriptions for an event. */
 export type TEventNodeArray = TEventNode[];
 
-/** Groups subscriptions for removal by namespace. */
 export interface INamespaceMap {
-  /** Handlers registered under this namespace. */
-  [ns: string]: TEventNodeArray;
+  [namespace: string]: TEventNodeArray;
 }
 
-/** Lookup table for event subscriptions. */
 export interface IEventList {
-  /** Subscriptions stored under this key. */
   [priority: number]: INamespaceMap;
 }
 
-/** EventList manages event handlers grouped by namespace and priority. */
-class EventList {
-  /** Creates an empty subscription table. */
-  static Create(): IEventList {
-    return {};
-  }
-  /** Pairs a handler with the receiver used when invoking it. */
-  static Node(handler: TEventHandler, context?: any): TEventNode {
-    return { fn: handler, context: !context ? null : context };
-  }
-  /** Counts handlers in the subscription table. */
-  static count(list: IEventList): number {
-    if (!list) {
-      return 0;
-    }
-    let nsKeys: string[], cnt: number = 0, obj: INamespaceMap;
-    for (let j = TPriority.Normal; j <= TPriority.High; ++j) {
-      obj = list[j];
-      if (!!obj) {
-        nsKeys = Object.keys(obj);
-        for (let i = 0; i < nsKeys.length; ++i) {
-          cnt += obj[nsKeys[i]].length;
-        }
-      }
-    }
-    return cnt;
-  }
-  /** Adds a subscription to the event list. */
-  static append(list: IEventList, node: TEventNode, ns: string, priority: TPriority = TPriority.Normal): void {
-    if (!ns) {
-      ns = "*";
-    }
-    let obj = list[priority];
-    if (!obj) {
-      list[priority] = obj = Indexer();
-    }
+type EventTable = IIndexer<IEventList>;
+type OptionalTable = EventTable | null | undefined;
 
-    let arr = obj[ns];
-    if (!arr) {
-      obj[ns] = arr = [];
-    }
-    arr.push(node);
+class EventList {
+  private static nextOrder = 0;
+  private static readonly snapshots = new WeakMap<IEventList, readonly TEventNode[]>();
+
+  static append(list: IEventList, handler: TEventHandler, context: object | null,
+    namespace: string, priority: TPriority): void {
+    const group = list[priority] ??= CoreUtils.Indexer<TEventNodeArray>();
+    const handlers = group[namespace] ??= [];
+    handlers.push({ fn: handler, context, order: this.nextOrder++ });
+    this.snapshots.delete(list);
   }
-  /** Removes matching subscriptions from the list. */
-  static remove(list: IEventList, ns: string): void {
+
+  static remove(table: EventTable, name: string, namespace?: string | null): void {
+    const list = table[name];
     if (!list) {
       return;
     }
-    let nsKeys: string[], obj: INamespaceMap;
-    if (!ns) {
-      ns = "*";
+    if (!namespace || namespace === wildcard) {
+      delete table[name];
+      return;
     }
-    for (let j = TPriority.Normal; j <= TPriority.High; ++j) {
-      obj = list[j];
-      if (!!obj) {
-        if (ns === "*") {
-          nsKeys = Object.keys(obj);
-          for (let i = 0; i < nsKeys.length; ++i) {
-            delete obj[nsKeys[i]];
-          }
-        } else {
-          delete obj[ns];
+    for (const priority of priorities) {
+      const group = list[priority];
+      if (group?.[namespace]) {
+        delete group[namespace];
+        this.snapshots.delete(list);
+        if (!Object.keys(group).length) {
+          delete list[priority];
         }
       }
+    }
+    if (!priorities.some(priority => list[priority])) {
+      delete table[name];
     }
   }
-  /** Collects handlers for dispatch. */
-  static toArray(list: IEventList): TEventNode[] {
+
+  static count(list?: IEventList): number {
     if (!list) {
-      return [];
+      return 0;
     }
-    const res: TEventNodeArray = [];
-    // from highest priority to the lowest
-    for (let k = TPriority.High; k >= TPriority.Normal; k -= 1) {
-      const obj: INamespaceMap = list[k];
-      if (!!obj) {
-        const nsKeys = Object.keys(obj);
-        for (let i = 0; i < nsKeys.length; ++i) {
-          const arr: TEventNodeArray = obj[nsKeys[i]];
-          for (let j = 0; j < arr.length; ++j) {
-            res.push(arr[j]);
-          }
+    const snapshot = this.snapshots.get(list);
+    if (snapshot) {
+      return snapshot.length;
+    }
+    let count = 0;
+    for (const priority of priorities) {
+      const group = list[priority];
+      if (group) {
+        for (const namespace of Object.keys(group)) {
+          count += group[namespace].length;
         }
       }
     }
-    return res;
+    return count;
+  }
+
+  /** A running dispatch keeps its snapshot even when a listener edits the table. */
+  static snapshot(list?: IEventList): readonly TEventNode[] {
+    if (!list) {
+      return empty;
+    }
+    const cached = this.snapshots.get(list);
+    if (cached) {
+      return cached;
+    }
+    const result: TEventNode[] = [];
+    for (const priority of priorities) {
+      const group = list[priority];
+      if (group) {
+        const handlers = Object.values(group).flat();
+        // Namespace enumeration can reorder interleaved or numeric keys.
+        handlers.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        for (const handler of handlers) {
+          result.push(handler);
+        }
+      }
+    }
+    this.snapshots.set(list, result);
+    return result;
   }
 }
 
-const evList = EventList;
-
-/** EventHelper maintains listener lists and delivers events on behalf of framework objects. */
+/** Maintains subscriptions and dispatches events in priority and registration order. */
 export class EventHelper {
-  /** Removes handlers registered under a common namespace. */
-  static removeNS(ev: IIndexer<IEventList> | null | undefined, ns?: string | null): void {
-    if (!ev) {
-      return;
-    }
-    if (!ns) {
-      ns = "*";
-    }
-    const keys = Object.keys(ev);
-    for (let i = 0; i < keys.length; i += 1) {
-      if (ns === "*") {
-        delete ev[keys[i]];
-      } else {
-        evList.remove(ev[keys[i]], ns);
+  static removeNS(table: OptionalTable, namespace?: string | null): void {
+    if (table) {
+      for (const name of Object.keys(table)) {
+        EventList.remove(table, name, namespace);
       }
     }
   }
-  /** Inserts a listener at the requested priority. */
-  static add(ev: IIndexer<IEventList>, name: string, handler: TEventHandler, nmspace?: string | null, context?: object | null, priority?: TPriority | null): void {
-    if (!ev) {
-      debug.checkStartDebugger();
-      throw new Error(format(ERRS.ERR_ASSERTION_FAILED!, "ev is a valid object"));
+
+  static add(table: EventTable, name: string, handler: TEventHandler, namespace?: string | null,
+    context?: object | null, priority?: TPriority | null): void {
+    if (!table) {
+      DEBUG.checkStartDebugger();
+      throw new Error(StringUtils.format(ERRS.ERR_ASSERTION_FAILED!, "ev is a valid object"));
     }
-    if (!isFunc(handler)) {
+    if (!Checks.isFunc(handler)) {
       throw new Error(ERRS.ERR_EVENT_INVALID_FUNC!);
     }
-
     if (!name) {
-      throw new Error(format(ERRS.ERR_EVENT_INVALID!, "[Empty]"));
+      throw new Error(StringUtils.format(ERRS.ERR_EVENT_INVALID!, "[Empty]"));
     }
-
-    const n = name, ns = !nmspace ? "*" : "" + nmspace;
-
-    let list = ev[n];
-    const node: TEventNode = evList.Node(handler, context);
-
-    if (!list) {
-      ev[n] = list = evList.Create();
+    const rank = priority ?? TPriority.Normal;
+    if (!priorities.includes(rank)) {
+      throw new RangeError(StringUtils.format(ERRS.ERR_PARAM_INVALID!, "priority", rank));
     }
-
-    evList.append(list, node, ns, priority ?? TPriority.Normal);
+    const list = table[name] ??= CoreUtils.Indexer<INamespaceMap>();
+    EventList.append(list, handler, context ?? null, namespace || wildcard, rank);
   }
-  /** Removes matching listeners from the event table. */
-  static remove(ev: IIndexer<IEventList> | null | undefined, name?: string | null, nmspace?: string | null): void {
-    if (!ev) {
-      return;
-    }
-    const ns = !nmspace ? "*" : "" + nmspace;
 
+  static remove(table: OptionalTable, name?: string | null, namespace?: string | null): void {
     if (!name) {
-      EventHelper.removeNS(ev, ns);
-    } else {
-      // arguments supplied is name (and optionally nmspace)
-      if (ns === "*") {
-        delete ev[name];
-      } else {
-        evList.remove(ev[name], ns);
+      EventHelper.removeNS(table, namespace);
+    } else if (table) {
+      EventList.remove(table, name, namespace);
+    }
+  }
+
+  static count(table: OptionalTable, name: string): number {
+    return name ? EventList.count(table?.[name]) : 0;
+  }
+
+  static raise(table: OptionalTable, name: string, args: unknown): void {
+    for (const { fn, context } of EventList.snapshot(table?.[name])) {
+      fn.call(context, args);
+    }
+  }
+
+  /** Synchronous handlers run immediately. Await asynchronous handlers in sequence. */
+  static async raiseAsync(table: OptionalTable, name: string, args: unknown): Promise<void> {
+    for (const { fn, context } of EventList.snapshot(table?.[name])) {
+      const result: unknown = fn.call(context, args);
+      if (Checks.isThenable(result)) {
+        await result;
       }
     }
   }
-  /** Counts the listeners registered for the event. */
-  static count(ev: IIndexer<IEventList>, name: string): number {
-    if (!ev) {
-      return 0;
-    }
-    return (!name) ? 0 : evList.toArray(ev[name]).length;
-  }
-  /** Dispatches the supplied event arguments to the registered listeners. */
-  static raise(ev: IIndexer<IEventList>, name: string, args: any): void {
-    if (!ev) {
+
+  static raiseProp(properties: OptionalTable, prop: string, args: unknown): void {
+    if (!properties || !prop) {
       return;
     }
-    if (!!name) {
-      const arr = evList.toArray(ev[name]), len = arr.length;
-
-      for (let i = 0; i < len; i++) {
-        const node: TEventNode = arr[i];
-        node.fn.apply(node.context, [args]);
-      }
+    if (prop !== wildcard) {
+      EventHelper.raise(properties, wildcard, args);
     }
+    EventHelper.raise(properties, prop, args);
   }
-  /** Invokes listeners and waits for asynchronous results. */
-  static async raiseAsync(ev: IIndexer<IEventList>, name: string, args: any): Promise<any> {
-    if (!ev) {
+
+  static async raisePropAsync(properties: OptionalTable, prop: string, args: unknown): Promise<void> {
+    if (!properties || !prop) {
       return;
     }
-    if (!!name) {
-      const arr = evList.toArray(ev[name]), len = arr.length;
-
-      for (let i = 0; i < len; i++) {
-        const node: TEventNode = arr[i];
-        const res: any = node.fn.apply(node.context, [args]);
-        if (!!res && isThenable(res)) {
-          await res as Promise<any>;
-        }
-      }
+    if (prop !== wildcard) {
+      await EventHelper.raiseAsync(properties, wildcard, args);
     }
-  }
-  /** Sends a change notification for a named property. */
-  static raiseProp(ev: IIndexer<IEventList>, prop: string, args: any): void {
-    if (!ev) {
-      return;
-    }
-    if (!!prop) {
-      const isAllProp = prop === "*";
-
-      if (!isAllProp) {
-        // notify clients who subscribed for all properties changes
-        EventHelper.raise(ev, "0*", args);
-      }
-
-      EventHelper.raise(ev, "0" + prop, args);
-    }
-  }
-  /** Waits for asynchronous property listeners to finish. */
-  static async raisePropAsync(ev: IIndexer<IEventList>, prop: string, args: any): Promise<any> {
-    if (!ev) {
-      return;
-    }
-    if (!!prop) {
-      const isAllProp = prop === "*";
-
-      if (!isAllProp) {
-        // notify clients who subscribed for all properties changes
-        await EventHelper.raiseAsync(ev, "0*", args);
-      }
-
-      await EventHelper.raiseAsync(ev, "0" + prop, args);
-    }
+    await EventHelper.raiseAsync(properties, prop, args);
   }
 }

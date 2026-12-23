@@ -96,8 +96,10 @@ export class TableJriapDirective implements OnChanges, OnDestroy {
       const errs: { [key: string]: IErrors } = Object.create(null);
       let cnt = 0;
       for (var item of itemsWithErrors) {
-        const itemErrors: IErrors = dbSet!.errors.getErrors(item);
-        errs[item._key] = itemErrors;
+        const itemErrors = dbSet!.errors.getErrors(item);
+        if (itemErrors){
+          errs[item._key] = itemErrors;
+        }
         ++cnt;
       }
       this._dbSetErrorsSubject.next(cnt > 0 ? errs : null);

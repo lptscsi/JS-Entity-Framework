@@ -35,11 +35,11 @@ export interface IEvents<T = any> {
   /** Delivers a named event to its current listeners. */
   raise(name: string, args: any): void;
   /** Dispatches a named event and waits for asynchronous handlers. */
-  raiseAsync(name: string, args: any): Promise<any>;
+  raiseAsync(name: string, args: any): Promise<void>;
   /** Notifies listeners that a named property changed. */
   raiseProp(name: PropertyNames<T>): void;
   /** Sends a property change notification and waits for asynchronous handlers. */
-  raisePropAsync(name: PropertyNames<T>): Promise<any>;
+  raisePropAsync(name: PropertyNames<T>): Promise<void>;
   // to subscribe for changes on all properties, pass in the prop parameter: '*'
   /** Registers a handler for changes to a named property. */
   onProp(prop: PropertyNames<T>, handler: TPropChangedHandler, nmspace?: string | null, context?: object | null, priority?: TPriority | null): void;
@@ -74,9 +74,9 @@ export const dummyEvents: IObjectEvents = {
   // remove event handlers by their namespace
   offNS: (_nmspace?: string | null): void => void 0,
   raise: (_name: string, _args: any): void => void 0,
-  raiseAsync: (_name: string, _args: any): Promise<any> => Promise.reject("Object disposed"),
+  raiseAsync: (_name: string, _args: any): Promise<void> => Promise.reject("Object disposed"),
   raiseProp: (_name: string): void => void 0,
-  raisePropAsync: (_name: string): Promise<any> => Promise.reject("Object disposed"),
+  raisePropAsync: (_name: string): Promise<void> => Promise.reject("Object disposed"),
   // to subscribe for changes on all properties, pass in the prop parameter: '*'
   onProp: (_prop: string, _handler: TPropChangedHandler, _nmspace?: string | null, _context?: object | null, _priority?: TPriority | null): void => {
     throw new Error("Object disposed");
@@ -99,6 +99,7 @@ export const dummyEvents: IObjectEvents = {
 /** ObjectEvents routes named events and property changes to listeners of an object. */
 export class ObjectEvents<T> implements IObjectEvents<T> {
   private _events: IIndexer<IEventList> | null = null;
+  private _properties: IIndexer<IEventList> | null = null;
 
   /** Indicates whether this event source can deliver notifications. */
   canRaise(name: string): boolean {
@@ -114,8 +115,12 @@ export class ObjectEvents<T> implements IObjectEvents<T> {
   /** Removes matching subscriptions for the named event. */
   off(name?: string | null, nmspace?: string | null): void {
     evHelper.remove(this._events, name, nmspace);
-    if (!name && !nmspace) {
-      this._events = null;
+    if (!name) {
+      evHelper.removeNS(this._properties, nmspace);
+      if (!nmspace) {
+        this._events = null;
+        this._properties = null;
+      }
     }
   }
   // remove event handlers by their namespace
@@ -128,14 +133,14 @@ export class ObjectEvents<T> implements IObjectEvents<T> {
     if (!name) {
       throw new Error(ERRS.ERR_EVENT_INVALID!);
     }
-    evHelper.raise(this._events!, name, args);
+    evHelper.raise(this._events, name, args);
   }
   /** Dispatches a named event and waits for asynchronous handlers. */
-  raiseAsync(name: string, args: any): Promise<any> {
+  raiseAsync(name: string, args: any): Promise<void> {
     if (!name) {
       return Promise.reject(new Error(ERRS.ERR_EVENT_INVALID!));
     }
-    return evHelper.raiseAsync(this._events!, name, args);
+    return evHelper.raiseAsync(this._events, name, args);
   }
   /** Notifies listeners that a named property changed. */
   raiseProp(name: PropertyNames<T>): void {
@@ -143,16 +148,16 @@ export class ObjectEvents<T> implements IObjectEvents<T> {
       throw new Error(ERRS.ERR_PROP_NAME_EMPTY);
     }
     if (typeof name == 'string') {
-      evHelper.raiseProp(this._events!, name, { property: name });
+      evHelper.raiseProp(this._properties, name, { property: name });
     }
   }
   /** Sends a property change notification and waits for asynchronous handlers. */
-  raisePropAsync(name: PropertyNames<T>): Promise<any> {
+  raisePropAsync(name: PropertyNames<T>): Promise<void> {
     if (!name) {
       return Promise.reject(new Error(ERRS.ERR_PROP_NAME_EMPTY!));
     }
     if (typeof name == 'string') {
-      return evHelper.raisePropAsync(this._events!, name, { property: name });
+      return evHelper.raisePropAsync(this._properties, name, { property: name });
     } else {
       return Promise.reject(new Error(ERRS.ERR_EVENT_INVALID!));
     }
@@ -163,19 +168,17 @@ export class ObjectEvents<T> implements IObjectEvents<T> {
     if (!prop) {
       throw new Error(ERRS.ERR_PROP_NAME_EMPTY);
     }
-    if (!this._events) {
-      this._events = Indexer();
-    }
-    if (typeof prop == 'string') {
-      evHelper.add(this._events, "0" + prop, handler, nmspace, context, priority);
+    if (typeof prop === "string") {
+      this._properties ??= Indexer();
+      evHelper.add(this._properties, prop, handler, nmspace, context, priority);
     }
   }
-  /** Removes matching listeners for the specified property. */
-  offProp(prop?: PropertyNames<T>, nmspace?: string | null): void {
-    if (!!prop && typeof prop == 'string') {
-      evHelper.remove(this._events, "0" + prop as unknown as string, nmspace);
-    } else {
-      evHelper.removeNS(this._events, nmspace);
+  /** Omitting the property limits namespace cleanup to property listeners. */
+  offProp(prop?: PropertyNames<T> | null, nmspace?: string | null): void {
+    if (prop == null) {
+      evHelper.removeNS(this._properties, nmspace);
+    } else if (typeof prop === "string") {
+      evHelper.remove(this._properties, prop, nmspace);
     }
   }
   /** Registers a listener for object disposal. */

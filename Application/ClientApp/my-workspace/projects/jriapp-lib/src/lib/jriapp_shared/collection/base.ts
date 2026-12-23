@@ -366,6 +366,10 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
   }
   protected _onEditing(item: TItem, isBegin: boolean, isCanceled: boolean): void {
     if (this._isUpdating) {
+      // Suppress notifications without retaining a completed edit.
+      if (!isBegin && this._EditingItem === item) {
+        this._EditingItem = null;
+      }
       return;
     }
     if (isBegin) {
@@ -425,7 +429,7 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
   }
   private releaseItems(): void {
     const oldItems = this._items;
-    this._errors.clear();
+    this._errors.clear(true);
     this._items = [];
     this._itemsByKey = Indexer();
     if (!oldItems.length || !this._isOwnsItems()) {
@@ -476,7 +480,6 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
     item._aspect._setKey(newKey);
     delete this._itemsByKey[oldKey];
     this.indexItem(item);
-    this._errors.remap(oldKey, newKey);
   }
   protected _removeItem(item: TItem): number {
     const key = item._key;
@@ -725,6 +728,13 @@ export abstract class BaseCollection<TItem extends ICollectionItem = ICollection
     }
     if (existing !== item) {
       throw new Error(ERRS.ERR_ITEM_IS_NOTFOUND);
+    }
+    if (item === this._EditingItem) {
+      item._aspect.cancelEdit();
+      // Cancelling the first edit of a new row can already remove it.
+      if (item._aspect.isDetached || item === this._EditingItem) {
+        return;
+      }
     }
     try {
       const oldPos = this._removeItem(item);

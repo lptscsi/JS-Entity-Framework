@@ -117,8 +117,12 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
     return items.slice(start, start + this.pageSize);
   }
 
+  protected projectionItems(ds: ICollection<TItem>): TItem[] {
+    return this._fn_itemsProvider ? this._fn_itemsProvider(ds) : ds.items;
+  }
+
   private _project(ds: ICollection<TItem>): TItem[] {
-    const source = this._fn_itemsProvider ? this._fn_itemsProvider(ds) : ds.items;
+    const source = this.projectionItems(ds);
     if (this._fn_filter) {
       const filtered = source.filter(this._fn_filter);
       return this._fn_sort ? filtered.sort(this._fn_sort) : filtered;
@@ -231,7 +235,12 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
     return newItems;
   }
 
-  private get _requiresProjection(): boolean {
+  /** Stop pinning the draft in this view without cancelling the source edit. */
+  protected releasePendingRow(): void {
+    this._newRow = null;
+  }
+
+  protected get _requiresProjection(): boolean {
     return this.isPagingEnabled || !!this._fn_sort || !!this._fn_itemsProvider;
   }
 
@@ -552,6 +561,12 @@ export class DataView<TItem extends ICollectionItem = ICollectionItem> extends B
   /** Validation errors available to the view. */
   override get errors(): Errors<TItem> {
     return this._source.errors;
+  }
+
+  /** Report source errors only for records visible in this view. */
+  override getItemsWithErrors(): TItem[] {
+    const errors = this.errors;
+    return this.items.filter(item => errors.hasErrors(item));
   }
 
   /** Collection that owns the items displayed by this view. */

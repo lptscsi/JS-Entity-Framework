@@ -63,24 +63,9 @@ export class EntityAspect extends ItemAspect {
     this._disposables = null;
     this._savedStatus = null;
   }
-  /** Releases resources attached to the record. */
-  override dispose(): void {
-    if (this.getIsStateDirty()) {
-      return;
-    }
-    this.setDisposing();
+  /** Reject pending changes before the record leaves the data set. */
+  protected override releaseOwnedResources(): void {
     runAll(
-      () => {
-        if (!this.isDetached) {
-          this.cancelEdit();
-        }
-      },
-      () => {
-        // A before-end listener can interrupt cancellation before the collection releases its editor.
-        if (!this.isDetached && this.isEditing) {
-          this.dbSet._getInternal().onEditing(this.item as IEntityItem, false, true);
-        }
-      },
       () => {
         if (!this.isDetached) {
           this.rejectChanges();
@@ -92,8 +77,7 @@ export class EntityAspect extends ItemAspect {
         if (owned) {
           runAll(...owned.reverse().map(obj => () => obj.dispose()));
         }
-      },
-      () => super.dispose()
+      }
     );
   }
   protected override _getValue(name: string, ver: VALS_VERSION): any {

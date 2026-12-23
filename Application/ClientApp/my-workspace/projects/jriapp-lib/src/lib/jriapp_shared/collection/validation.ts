@@ -1,159 +1,163 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { ERRS } from "../../lang";
-import { IIndexer, IValidationInfo } from "../int";
+import { IValidationInfo } from "../int";
 import { Utils } from "../utils/utils";
 import { IFieldInfo } from "./int";
 
+const { isGuid, isString, isBoolean, isNumber, isDate } = Utils.check;
+const { format } = Utils.str;
 
-const utils = Utils, { Indexer } = utils.core, { isGuid, isNumber, isString, isArray, isDate, isBoolean } = utils.check,
-    { format } = utils.str;
-
-function fn_toArray(index: IIndexer<IValidationInfo>): IValidationInfo[] {
-    const keys = Object.keys(index), result: IValidationInfo[] = [], len = keys.length;
-    for (let i = 0; i < len; i += 1) {
-        result.push(index[keys[i]]);
-    }
-    return result;
+interface Bounds {
+    min: number;
+    max: number;
 }
 
+const ranges = new WeakMap<IFieldInfo, { text: string; calendar: boolean; bounds: Bounds | null }>();
+const patterns = new WeakMap<IFieldInfo, { text: string; pattern: RegExp | null }>();
 
-/** Validations checks field constraints and consolidates validation messages. */
+function getPattern(field: IFieldInfo, text: string): RegExp | null {
+    const cached = patterns.get(field);
+    if (cached?.text === text) {
+        return cached.pattern;
+    }
+    let pattern: RegExp | null;
+    try {
+        pattern = new RegExp(text, "i");
+    } catch {
+        pattern = null;
+    }
+    patterns.set(field, { text, pattern });
+    return pattern;
+}
+
+function numericBound(text: string): number {
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) {
+        return NaN;
+    }
+    const value = Number(text);
+    return Number.isFinite(value) ? value : NaN;
+}
+
+// Compare calendar days independently of clock time and daylight saving transitions.
+function dayKey(year: number, month: number, day: number): number {
+    return year * 10000 + month * 100 + day;
+}
+
+function dateBound(text: string): number {
+    if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(text)) {
+        return NaN;
+    }
+    const [year, month, day] = text.split("-").map(Number);
+    const date = new Date(0);
+    date.setUTCFullYear(year, month - 1, day);
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+        return NaN;
+    }
+    return dayKey(year, month, day);
+}
+
+function getBounds(field: IFieldInfo, text: string, calendar: boolean): Bounds | null {
+    const cached = ranges.get(field);
+    if (cached?.text === text && cached.calendar === calendar) {
+        return cached.bounds;
+    }
+    const parts = text.split(",").map(part => part.trim());
+    const parse = calendar ? dateBound : numericBound;
+    const min = parts[0] ? parse(parts[0]) : -Infinity;
+    const max = parts[1] ? parse(parts[1]) : Infinity;
+    const bounds = parts.length <= 2 && (parts[0] || parts[1]) && min <= max ? { min, max } : null;
+    ranges.set(field, { text, calendar, bounds });
+    return bounds;
+}
+
+function checkRange(field: IFieldInfo, value: number | Date): string[] {
+    if (!field.range) {
+        return [];
+    }
+    const bounds = getBounds(field, field.range, isDate(value));
+    if (!bounds) {
+        return [format(ERRS.ERR_PARAM_INVALID!, "range", field.range)];
+    }
+    const key = isDate(value) ? dayKey(value.getFullYear(), value.getMonth() + 1, value.getDate()) : value;
+    return key < bounds.min || key > bounds.max ? [format(ERRS.ERR_FIELD_RANGE!, value, field.range)] : [];
+}
+
+function checkLength(field: IFieldInfo, length: number): string[] {
+    return field.maxLength > 0 && length > field.maxLength ? [format(ERRS.ERR_FIELD_MAXLEN!, field.maxLength)] : [];
+}
+
+function checkText(field: IFieldInfo, value: string): string[] {
+    const errors = checkLength(field, value.length);
+    if (field.regex) {
+        const pattern = getPattern(field, field.regex);
+        if (!pattern) {
+            errors.push(format(ERRS.ERR_PARAM_INVALID!, "regex", field.regex));
+        } else if (!pattern.test(value)) {
+            errors.push(format(ERRS.ERR_FIELD_REGEX!, value));
+        }
+    }
+    return errors;
+}
+
+function wrongType(value: unknown, expected: string): string[] {
+    return [format(ERRS.ERR_FIELD_WRONG_TYPE!, value, expected)];
+}
+
+/** Checks field constraints and consolidates validation messages. */
 export class Validations {
-    private static _dtRangeToDate(str: string) {
-        const dtParts = str.split("-"), dt = new Date(parseInt(dtParts[0], 10), parseInt(dtParts[1], 10) - 1, parseInt(dtParts[2], 10));
-        return dt;
-    }
-    private static checkNumRange(num: number, range: string): string[] {
-        const errors: string[] = [], rangeParts = range.split(",");
-        if (!!rangeParts[0]) {
-            if (num < parseFloat(rangeParts[0])) {
-                errors.push(utils.str.format(ERRS.ERR_FIELD_RANGE!, num, range));
-            }
-        }
-        if (!!rangeParts[1]) {
-            if (num > parseFloat(rangeParts[1])) {
-                errors.push(utils.str.format(ERRS.ERR_FIELD_RANGE!, num, range));
-            }
-        }
-        return errors;
-    }
-    private static checkDateRange(dt: Date, range: string): string[] {
-        const errors: string[] = [], rangeParts = range.split(",");
-        if (!!rangeParts[0]) {
-            if (dt < Validations._dtRangeToDate(rangeParts[0])) {
-                errors.push(utils.str.format(ERRS.ERR_FIELD_RANGE!, dt, range));
-            }
-        }
-        if (!!rangeParts[1]) {
-            if (dt > Validations._dtRangeToDate(rangeParts[1])) {
-                errors.push(utils.str.format(ERRS.ERR_FIELD_RANGE!, dt, range));
-            }
-        }
-        return errors;
-    }
-    /** Checks a value against the field's declared constraints. */
-    static checkField(fieldInfo: IFieldInfo, value: any, isNew: boolean): string[] {
-        const res: string[] = [];
-
-        const isNullVal = (value === null || (isString(value) && !value));
-
-        if (isNullVal && !fieldInfo.isNullable && !fieldInfo.isReadOnly) {
-            if (!(isNew && fieldInfo.isAutoGenerated)) {
-                res.push(ERRS.ERR_FIELD_ISNOT_NULLABLE!);
-            }
+    static checkField(field: IFieldInfo, value: unknown, isNew: boolean): string[] {
+        if (value == null || value === "") {
+            const required = !field.isNullable && !field.isReadOnly && !(isNew && field.isAutoGenerated);
+            return required ? [ERRS.ERR_FIELD_ISNOT_NULLABLE!] : [];
         }
 
-        if (isNullVal) {
-            return res;
-        }
-
-        switch (fieldInfo.dataType) {
-            case 'None':
-                break;
-            case 'Guid':
-                if (!isGuid(value)) {
-                    res.push(format(ERRS.ERR_FIELD_WRONG_TYPE!, value, "Guid"));
+        switch (field.dataType) {
+            case "None":
+                return [];
+            case "Guid":
+                return isGuid(value) ? [] : wrongType(value, "Guid");
+            case "String":
+                return isString(value) ? checkText(field, value) : wrongType(value, "String");
+            case "Binary":
+                return Array.isArray(value) ? checkLength(field, value.length) : wrongType(value, "Array");
+            case "Bool":
+                return isBoolean(value) ? [] : wrongType(value, "Boolean");
+            case "Integer":
+            case "Decimal":
+            case "Float": {
+                if (!isNumber(value) || !Number.isFinite(Number(value))) {
+                    return wrongType(value, "Number");
                 }
-                break;
-            case 'String':
-                if (!isString(value)) {
-                    res.push(format(ERRS.ERR_FIELD_WRONG_TYPE!, value, "String"));
+                const number = Number(value);
+                if (field.dataType === "Integer" && !Number.isInteger(number)) {
+                    return wrongType(value, "Integer");
                 }
-                if (fieldInfo.maxLength > 0 && value.length > fieldInfo.maxLength) {
-                    res.push(format(ERRS.ERR_FIELD_MAXLEN!, fieldInfo.maxLength));
+                return checkRange(field, number);
+            }
+            case "DateTime":
+            case "Date":
+            case "Time":
+                if (!isDate(value) || !Number.isFinite(value.getTime())) {
+                    return wrongType(value, field.dataType === "Time" ? "Time" : "Date");
                 }
-                if (!!fieldInfo.regex) {
-                    const reg = new RegExp(fieldInfo.regex, "i");
-                    if (!reg.test(value)) {
-                        res.push(format(ERRS.ERR_FIELD_REGEX!, value));
-                    }
-                }
-                break;
-            case 'Binary':
-                if (!isArray(value)) {
-                    res.push(format(ERRS.ERR_FIELD_WRONG_TYPE!, value, "Array"));
-                }
-                if (fieldInfo.maxLength > 0 && value.length > fieldInfo.maxLength) {
-                    res.push(format(ERRS.ERR_FIELD_MAXLEN!, fieldInfo.maxLength));
-                }
-                break;
-            case 'Bool':
-                if (!isBoolean(value)) {
-                    res.push(format(ERRS.ERR_FIELD_WRONG_TYPE!, value, "Boolean"));
-                }
-                break;
-            case 'Integer':
-            case 'Decimal':
-            case 'Float':
-                if (!isNumber(value)) {
-                    res.push(format(ERRS.ERR_FIELD_WRONG_TYPE!, value, "Number"));
-                }
-                if (!!fieldInfo.range) {
-                    Validations.checkNumRange(Number(value), fieldInfo.range).forEach((err) => {
-                        res.push(err);
-                    });
-                }
-                break;
-            case 'DateTime':
-            case 'Date':
-                if (!isDate(value)) {
-                    res.push(format(ERRS.ERR_FIELD_WRONG_TYPE!, value, "Date"));
-                }
-                if (!!fieldInfo.range) {
-                    Validations.checkDateRange(value, fieldInfo.range).forEach((err) => {
-                        res.push(err);
-                    });
-                }
-                break;
-            case 'Time':
-                if (!isDate(value)) {
-                    res.push(format(ERRS.ERR_FIELD_WRONG_TYPE!, value, "Time"));
-                }
-                break;
+                return field.dataType === "Time" ? [] : checkRange(field, value);
             default:
-                res.push(format(ERRS.ERR_PARAM_INVALID!, "dataType", fieldInfo.dataType));
+                return [format(ERRS.ERR_PARAM_INVALID!, "dataType", field.dataType)];
         }
-
-        return res;
     }
-    /** Consolidates repeated validation results for the same field. */
-    static distinct(vals: IValidationInfo[]): IValidationInfo[] {
-        if (!vals) {
-            return [];
-        }
 
-        const index = Indexer<IValidationInfo>();
-        for(const val of vals)
-        {
-            const name = !val.fieldName ? "*" : val.fieldName;
-            const test = index[name];
-            if (!!test) {
-                test.errors = test.errors.concat(val.errors);
+    /** Preserve first-seen field order and keep the caller's message arrays independent. */
+    static distinct(values: readonly IValidationInfo[]): IValidationInfo[] {
+        const groups = new Map<string, IValidationInfo>();
+        for (const { fieldName, errors } of values ?? []) {
+            const key = fieldName || "*";
+            const existing = groups.get(key);
+            if (existing) {
+                existing.errors.push(...errors);
             } else {
-                index[name] = val;
+                groups.set(key, { fieldName, errors: [...errors] });
             }
         }
-
-        return fn_toArray(index);
+        return Array.from(groups.values());
     }
 }

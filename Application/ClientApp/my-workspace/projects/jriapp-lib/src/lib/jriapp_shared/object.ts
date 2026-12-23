@@ -36,7 +36,10 @@ export const enum ObjState {
   /** Cleanup has started. */
   Disposing = 1,
   /** Cleanup has finished. */
-  Disposed = 2 }
+  Disposed = 2,
+  /** The base class is notifying disposal listeners. */
+  Finalizing = 3
+}
 
 /** BaseObject supplies event dispatch, error handling and disposal to framework objects. */
 export class BaseObject implements IBaseObject {
@@ -85,16 +88,15 @@ export class BaseObject implements IBaseObject {
   }
   /** Releases resources held by this instance. */
   dispose(): void {
-    if (this._objState === ObjState.Disposed) {
+    if (this._objState === ObjState.Disposed || this._objState === ObjState.Finalizing) {
       return;
     }
+    this._objState = ObjState.Finalizing;
     try {
-      if (!!this._objEvents) {
-        this._objEvents.raise(OBJ_EVENTS.disposed, {});
-        this._objEvents.off();
-        this._objEvents = null;
-      }
+      this._objEvents?.raise(OBJ_EVENTS.disposed, {});
     } finally {
+      this._objEvents?.off();
+      this._objEvents = null;
       this._objState = ObjState.Disposed;
     }
   }
