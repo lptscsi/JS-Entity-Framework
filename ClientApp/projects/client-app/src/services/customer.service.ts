@@ -7,12 +7,15 @@ import {
   ChildDataView,
   DataQuery,
   DataView,
+  Debounce,
   IQueryResult,
   Utils
 } from 'jriapp-lib';
 import { Customer, DbContext, SalesOrderHeader } from '../db/adwDB';
 
 const utils = Utils;
+
+export const SALES_ORDERS_LOAD_DEBOUNCE_MS = 300;
 
 export interface IOptions {
   service_url: string;
@@ -157,6 +160,7 @@ export class CustomerService {
   private _queryKey = '';
   private _customersView: DataView<Customer> | null = null;
   private _salesOrdersView: ChildDataView<SalesOrderHeader> | null = null;
+  private _salesOrdersDebounce: Debounce | null = null;
   private _salesOrdersQuery: DataQuery<SalesOrderHeader> | null = null;
   private _salesOrdersRequestId = 0;
 
@@ -218,6 +222,7 @@ export class CustomerService {
     this._salesOrdersView.addOnViewRefreshed(() => {
       this._salesOrdersCountSubject.next(this._salesOrdersView ? this._salesOrdersView.count : 0);
     });
+    this._salesOrdersDebounce = new Debounce(SALES_ORDERS_LOAD_DEBOUNCE_MS);
   }
 
   private _bindEvents(): void {
@@ -369,6 +374,7 @@ export class CustomerService {
   }
 
   private _clearSalesOrders(): void {
+    this._salesOrdersDebounce?.cancel();
     const query = this._salesOrdersQuery;
     this._salesOrdersQuery = null;
     if (query) {
@@ -389,8 +395,9 @@ export class CustomerService {
   }
 
   /**
-   * Loads the sales-order headers for the selected customer from the backend and projects them through
-   * the salesOrdersView ChildDataView. Passing null/ineligible customers clears the detail view.
+   * Schedules loading of the sales-order headers for the selected customer through the 300 ms Debounce.
+   * Rapid selection changes while scrolling the customer grid coalesce to the latest customer only.
+   * Passing null/ineligible customers cancels any pending load and clears the detail view immediately.
    */
   async loadSalesOrdersForCustomer(customer: Customer | null): Promise<IQueryResult<SalesOrderHeader> | null> {
     const requestId = ++this._salesOrdersRequestId;
@@ -399,17 +406,15 @@ export class CustomerService {
       return null;
     }
     if (!isSalesCustomerEligible(customer)) {
-      if (requestId === this._salesOrdersRequestId) {
-        this._salesOrdersLoadingSubject.next(false);
-        this._salesOrdersCountSubject.next(0);
-        try {
-          this._setSalesParent(null);
-        }
-        catch {
-          // parent is already gone/invalid
-        }
-        this._clearSalesOrders();
+      this._salesOrdersLoadingSubject.next(false);
+      this._salesOrdersCountSubject.next(0);
+      try {
+        this._setSalesParent(null);
       }
+      catch {
+        // parent is already gone/invalid
+      }
+      this._clearSalesOrders();
       return null;
     }
 
@@ -425,6 +430,21 @@ export class CustomerService {
     }
 
     this._salesOrdersLoadingSubject.next(true);
+    this._salesOrdersCountSubject.next(0);
+    const debounce = this._salesOrdersDebounce;
+    if (!debounce) {
+      return null;
+    }
+    const result = await debounce.enque(async () => {
+      if (requestId !== this._salesOrdersRequestId) {
+        return null;
+      }
+      return this._loadSalesOrdersNow(customer, requestId);
+    });
+    return requestId === this._salesOrdersRequestId ? (result ?? null) : null;
+  }
+
+  private async _loadSalesOrdersNow(customer: Customer, requestId: number): Promise<IQueryResult<SalesOrderHeader> | null> {
     try {
       const salesDbSet = this._dbContext.dbSets.SalesOrderHeader;
       const query = salesDbSet.createReadSalesOrderHeaderQuery();
@@ -439,8 +459,8 @@ export class CustomerService {
       if (requestId !== this._salesOrdersRequestId) {
         return null;
       }
-      view.refreshSync();
-      this._salesOrdersCountSubject.next(view.count);
+      this._salesOrdersView?.refreshSync();
+      this._salesOrdersCountSubject.next(this._salesOrdersView ? this._salesOrdersView.count : 0);
       return result;
     }
     catch (err) {

@@ -202,10 +202,12 @@ All editing workspaces follow the same pattern:
 - The right **Sales orders** panel is a read-only grid backed by `ChildDataView<SalesOrderHeader>` (association
   `SalesOrderHeader_Customer`, `parentItem = selectedCustomer`) with columns Sales order (`SalesOrderNumber`),
   Order date, Due date, Status tag (`1` In process, `2` Approved, `3` Backordered, `4` Rejected, `5` Shipped) and
-  Total due, ordered `OrderDate DESC` then `SalesOrderId DESC`. Selecting a customer loads its headers from the
-  backend with the existing `ReadSalesOrderHeader` query filtered by `CustomerId Equals`; selecting a customer with
+  Total due, ordered `OrderDate DESC` then `SalesOrderId DESC`. Selecting a customer schedules loading its headers
+  through the jriapp-lib `Debounce` with a 300 ms delay (rapid selection changes while scrolling coalesce to the latest
+  customer; clearing the selection cancels any pending load) and queries the backend with the existing
+  `ReadSalesOrderHeader` query filtered by `CustomerId Equals`; selecting a customer with
   no orders shows **No sales orders for this customer.** (e.g. customer 294), no selection shows **Select a
-  customer to see sales orders.**, and the panel shows a loading overlay while the query is in flight. Customer 466
+  customer to see sales orders.**, and the panel shows a loading overlay while the load is pending/in flight. Customer 466
   has one order (`SO71946`); the AdventureWorksLT baseline is **32 sales-order headers** across 32 customers. New,
   deleted or detached customers clear the detail grid without sending a request; Refresh reloads both the current
   customer page and the selected customer's orders.

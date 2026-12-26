@@ -494,7 +494,7 @@ No changes to `TableJriapDirective`, `jriapp-lib`, backend code, metadata (`Main
 - **Refresh entity replacement** — `load()` with `isClearPrevData` reloads entities; the previously selected instance becomes stale. `reconcileSelectedCustomerAfterLoad` now looks up the reloaded instance by key and re-binds `selectedCustomer`, then reloads the sales headers; if absent, selection and right grid clear. Reject after edit/delete also re-binds by key so selection/orders are preserved.
 - **Delete selected customer** — service clears `salesOrdersView.parentItem` and the `SalesOrderHeader` DbSet (`isSalesCustomerEligible` rejects deleted/new/detached/null customers); right panel shows empty state; Reject restores the customer and reloads its orders.
 - **Live examples** — customer 466 (Janeth Esteves) has `SO71946` (1 order); customer 24 (Kevin Liu) has `SO71783`; customer 294 (Alberto F. Baltazar) has none. AdventureWorksLT baseline: 440 customers, 32 sales-order headers.
-- **Stale/race handling** — each `loadSalesOrdersForCustomer` increments `_salesOrdersRequestId`; older responses are ignored, `AbortError`/aborted queries are swallowed, and only the latest request updates loading/count/view projection.
+- **Stale/race handling** — each `loadSalesOrdersForCustomer` increments `_salesOrdersRequestId`; older responses are ignored, `AbortError`/aborted queries are swallowed, and only the latest request updates loading/count/view projection. Sales-header loading is scheduled through the jriapp-lib `Debounce` with `SALES_ORDERS_LOAD_DEBOUNCE_MS = 300`: rapid selection changes reset the timer and only the latest customer is queried; `parentItem`/loading update immediately so stale rows are not shown, clearing/new/deleted/detached selections cancel the pending timer and clear the view immediately. `_loadSalesOrdersNow` performs the query and applies the latest-request guard.
 - **Responsive** — at 800px viewport `.customers-split` becomes one column (`753px`) with left above right; tables scroll inside their cards. The document-level horizontal overflow observed at 800px came from the existing `p-tablist` header shell, not the Customers panels.
 
 ### 9.4 Verification results
@@ -502,7 +502,7 @@ No changes to `TableJriapDirective`, `jriapp-lib`, backend code, metadata (`Main
 - `npx ng build ClientApp` — exit **0**.
 - `npx ng build ClientApp --configuration production` — exit **0**; pre-existing bundle budget warning (2.04 MB vs 2.00 MB, +41.97 kB).
 - `npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — **341 SUCCESS**.
-- `npx ng test ClientApp --watch=false --browsers=ChromeHeadless` — **79 SUCCESS** (12 component + 12 CustomerService specs).
+- `npx ng test ClientApp --watch=false --browsers=ChromeHeadless` — **81 SUCCESS** (12 component + 14 CustomerService specs, including 300 ms `Debounce` coalescing/cancel/in-flight stale tests).
 - `dotnet build AngularTest.sln` — **0 warnings, 0 errors** (after stopping the running `Application.exe` that locked output DLLs; backend restarted afterwards).
 - `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — **49 passed, 1 skipped** (`PostgresTests`).
 - Chrome DevTools MCP on `/db/customers`:
@@ -515,3 +515,4 @@ No changes to `TableJriapDirective`, `jriapp-lib`, backend code, metadata (`Main
   - New customer dialog Cancel removes the unsaved row cleanly; no test data persisted (baseline re-checked: 440 customers, 32 sales headers);
   - narrow 800px stacks left/right vertically; console messages only webpack/angular info and an autofocus info message (no errors);
   - `/db/products`, `/db/dynamic`, `/tree`, `/about` all load with no console errors.
+- Follow-up debounce verification: clicking customer 24 in the browser produced the `ReadSalesOrderHeader` resource entry **311 ms** after the click (`performance.now` delta), with the loading overlay visible immediately; `ng test ClientApp` re-run **81 SUCCESS**.

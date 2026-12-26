@@ -7,6 +7,7 @@ import {
   CUSTOMER_SEARCH_FIELDS,
   CustomerService,
   DEFAULT_CUSTOMER_SEARCH_FIELD,
+  SALES_ORDERS_LOAD_DEBOUNCE_MS,
   compareSalesOrderHeaders,
   formatCustomerName,
   getCustomerSortCriteria,
@@ -383,8 +384,14 @@ describe('CustomerService views and sales-order loading', () => {
     service.salesOrdersCount$.subscribe(value => counts.push(value));
 
     let result: any = null;
-    service.loadSalesOrdersForCustomer(customer).then(res => { result = res; });
-    tick();
+    let settled = false;
+    service.loadSalesOrdersForCustomer(customer).then(res => { result = res; settled = true; });
+    tick(SALES_ORDERS_LOAD_DEBOUNCE_MS - 1);
+    httpMock.expectNone('/api/demo/query/');
+    expect(settled).toBeFalse();
+    expect(loadingStates[loadingStates.length - 1]).toBeTrue();
+    expect(service.salesOrdersView.parentItem).toBe(customer);
+    tick(1);
     const req = httpMock.expectOne('/api/demo/query/');
     expect(req.request.method).toBe('POST');
     const body = req.request.body;
@@ -454,7 +461,27 @@ describe('CustomerService views and sales-order loading', () => {
     expect(customer).toBeTruthy();
   }));
 
-  it('ignores a stale selection response when another customer is selected before it resolves', fakeAsync(() => {
+  it('cancels a pending debounced sales load when the selection is cleared', fakeAsync(() => {
+    const service = initService();
+    loadCustomers(service);
+    const customer = service.dbSet.items.find(item => item.CustomerId === 24)!;
+
+    let result: any = 'pending';
+    service.loadSalesOrdersForCustomer(customer).then(res => { result = res; });
+    tick(100);
+    let cleared: any = 'pending';
+    service.loadSalesOrdersForCustomer(null).then(res => { cleared = res; });
+    tick(SALES_ORDERS_LOAD_DEBOUNCE_MS);
+    httpMock.expectNone('/api/demo/query/');
+    tick();
+    expect(result).toBeNull();
+    expect(cleared).toBeNull();
+    expect(service.salesOrdersView.parentItem).toBeNull();
+    expect(service.salesOrdersView.items.length).toBe(0);
+    expect(service.salesOrdersCount).toBe(0);
+  }));
+
+  it('debounces rapid customer selections and requests only the latest one after 300ms', fakeAsync(() => {
     const service = initService();
     loadCustomers(service);
     const customer24 = service.dbSet.items.find(item => item.CustomerId === 24)!;
@@ -462,32 +489,63 @@ describe('CustomerService views and sales-order loading', () => {
 
     let firstResult: any = 'pending';
     service.loadSalesOrdersForCustomer(customer24).then(res => { firstResult = res; });
+    tick(100);
+    let secondResult: any = 'pending';
+    service.loadSalesOrdersForCustomer(customer25).then(res => { secondResult = res; });
+    tick(SALES_ORDERS_LOAD_DEBOUNCE_MS - 1);
+    httpMock.expectNone('/api/demo/query/');
+    tick(1);
+    const salesReqs = httpMock.match('/api/demo/query/').filter(req => req.request.body.dbSetName === 'SalesOrderHeader');
+    expect(salesReqs.length).toBe(1);
+    const req = salesReqs[0];
+    expect(req.request.body.filterInfo.filterItems).toEqual([
+      { fieldName: 'CustomerId', kind: 'Equals', values: ['25'] }
+    ]);
+    req.flush(salesResponse([
+      salesRow(90000, 25, '2004-07-01T00:00:00.000Z', 'SO90000', '50.00')
+    ]));
     tick();
-    const firstReq = httpMock.match('/api/demo/query/').find(req => req.request.body.dbSetName === 'SalesOrderHeader');
-    expect(firstReq).toBeTruthy();
+
+    expect(secondResult).not.toBeNull();
+    expect(firstResult).toBeNull();
+    expect(service.salesOrdersView.parentItem).toBe(customer25);
+    expect(service.salesOrdersView.items.map(item => item.SalesOrderId)).toEqual([90000]);
+  }));
+
+  it('ignores an in-flight response from a superseded selection', fakeAsync(() => {
+    const service = initService();
+    loadCustomers(service);
+    const customer24 = service.dbSet.items.find(item => item.CustomerId === 24)!;
+    const customer25 = service.dbSet.items.find(item => item.CustomerId === 25)!;
+
+    let firstResult: any = 'pending';
+    service.loadSalesOrdersForCustomer(customer24).then(res => { firstResult = res; });
+    tick(SALES_ORDERS_LOAD_DEBOUNCE_MS);
+    const firstReq = httpMock.expectOne('/api/demo/query/');
+    expect(firstReq.request.body.filterInfo.filterItems[0].values).toEqual(['24']);
 
     let secondResult: any = 'pending';
     service.loadSalesOrdersForCustomer(customer25).then(res => { secondResult = res; });
+    tick(SALES_ORDERS_LOAD_DEBOUNCE_MS - 1);
+    firstReq.flush(salesResponse([
+      salesRow(71783, 24, '2004-06-01T00:00:00.000Z', 'SO71783', '100.50')
+    ]));
     tick();
-    const salesReqs = httpMock.match('/api/demo/query/').filter(req => req.request.body.dbSetName === 'SalesOrderHeader');
-    expect(salesReqs.length).toBeGreaterThan(0);
-    const secondReq = salesReqs[salesReqs.length - 1];
+    expect(service.salesOrdersView.items.length).toBe(0);
+
+    tick(1);
+    const secondReq = httpMock.expectOne('/api/demo/query/');
+    expect(secondReq.request.body.filterInfo.filterItems).toEqual([
+      { fieldName: 'CustomerId', kind: 'Equals', values: ['25'] }
+    ]);
     secondReq.flush(salesResponse([
       salesRow(90000, 25, '2004-07-01T00:00:00.000Z', 'SO90000', '50.00')
     ]));
     tick();
 
     expect(secondResult).not.toBeNull();
-    expect(service.salesOrdersView.parentItem).toBe(customer25);
-    expect(service.salesOrdersView.items.map(item => item.SalesOrderId)).toEqual([90000]);
-
-    if (firstReq && !firstReq.cancelled) {
-      firstReq.flush(salesResponse([
-        salesRow(71783, 24, '2004-06-01T00:00:00.000Z', 'SO71783', '100.50')
-      ]));
-      tick();
-    }
     expect(firstResult).toBeNull();
+    expect(service.salesOrdersView.parentItem).toBe(customer25);
     expect(service.salesOrdersView.items.map(item => item.SalesOrderId)).toEqual([90000]);
   }));
 });

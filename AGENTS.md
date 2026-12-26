@@ -63,10 +63,10 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 79 app specs (42 existing, 25 dynamic
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 81 app specs (42 existing, 25 dynamic
   specs: 7 `DynamicService` helpers/init/reinitialize/invokes, 6 `DynamicRecordDialogComponent`, 4
-  `DynamicSchemaDialogComponent`, 8 `DynamicComponent`; plus 12 new Customers master-detail specs: 5
-  `CustomersComponent` selection/refresh/delete/state tests and 7 `CustomerService` sales-order view/helper tests).
+  `DynamicSchemaDialogComponent`, 8 `DynamicComponent`; plus 14 Customers master-detail specs: 5
+  `CustomersComponent` selection/refresh/delete/state tests and 9 `CustomerService` sales-order view/helper/debounce tests).
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
 ### Angular test notes
@@ -168,10 +168,11 @@ reverse-proxies `/api` to the backend.
   `SalesOrderHeader_Customer` with `parentItem = selectedCustomer`. Selecting a customer calls
   `CustomerService.loadSalesOrdersForCustomer(customer)`, which runs `createReadSalesOrderHeaderQuery()` with
   `isPagingEnabled=false`, `pageIndex=-1`, `isIncludeTotalCount=false`, `where('CustomerId','Equals', id)`,
-  `orderBy('OrderDate','DESC').thenBy('SalesOrderId','DESC')`, and projects via `ChildDataView`; null/new/deleted/
-  detached customers clear the view without a request, stale responses are ignored/aborted, and Refresh reloads the
-  selected customer's orders (re-binding selection to the reloaded entity instance by key). The toolbar and page header
-  stay full width; the split stacks below `1024px`. AdventureWorksLT baseline is **440 customers** and **32 sales-order
+  `orderBy('OrderDate','DESC').thenBy('SalesOrderId','DESC')`, and projects via `ChildDataView`; the load is scheduled
+  through the jriapp-lib `Debounce` with a **300 ms** delay so rapid selection changes while scrolling customers coalesce
+  to the latest customer only (clearing/new/deleted/detached customers cancel any pending load and clear immediately);
+  stale responses are ignored/aborted, and Refresh reloads the selected customer's orders (re-binding selection to the
+  reloaded entity instance by key). The toolbar and page header stay full width; the split stacks below `1024px`. AdventureWorksLT baseline is **440 customers** and **32 sales-order
   headers** (each on a different customer; e.g. customer 466 has one order `SO71946`, customer 294 has none); clean up
   test customers after UI probes.
 
