@@ -177,6 +177,7 @@ export class CustomerService {
   private _salesOrdersDebounce: Debounce | null = null;
   private _salesOrdersQuery: DataQuery<SalesOrderHeader> | null = null;
   private _salesOrdersRequestId = 0;
+  private _salesOrdersPending = false;
   private _salesOrderDetailsViews = new Map<number, ChildDataView<SalesOrderDetail>>();
   private _salesOrderDetailsRequests = new Map<number, Promise<IQueryResult<SalesOrderDetail> | null>>();
   private _salesOrderDetailsLoaded = new Set<number>();
@@ -391,7 +392,20 @@ export class CustomerService {
     view.parentItem = customer;
   }
 
+  private _setSalesOrdersLoading(value: boolean): void {
+    if (this._salesOrdersLoadingSubject.value !== value) {
+      this._salesOrdersLoadingSubject.next(value);
+    }
+  }
+
+  private _setSalesOrdersCount(value: number): void {
+    if (this._salesOrdersCountSubject.value !== value) {
+      this._salesOrdersCountSubject.next(value);
+    }
+  }
+
   private _clearSalesOrders(): void {
+    this._salesOrdersPending = false;
     this._salesOrdersDebounce?.cancel();
     const query = this._salesOrdersQuery;
     this._salesOrdersQuery = null;
@@ -410,7 +424,7 @@ export class CustomerService {
       // the set may not be initialized yet
     }
     this.clearSalesOrderDetails();
-    this._salesOrdersCountSubject.next(0);
+    this._setSalesOrdersCount(0);
   }
 
   /** Returns a cached ChildDataView over the details of a live sales-order header. */
@@ -518,6 +532,11 @@ export class CustomerService {
   /** Clears cached detail views/rows and invalidates pending detail requests. */
   clearSalesOrderDetails(): void {
     this._salesOrderDetailsGeneration++;
+    if (this._salesOrderDetailsViews.size === 0 &&
+        this._salesOrderDetailsRequests.size === 0 &&
+        this._salesOrderDetailsLoaded.size === 0) {
+      return;
+    }
     for (const view of this._salesOrderDetailsViews.values()) {
       try {
         view.dispose();
@@ -549,8 +568,8 @@ export class CustomerService {
       return null;
     }
     if (!isSalesCustomerEligible(customer)) {
-      this._salesOrdersLoadingSubject.next(false);
-      this._salesOrdersCountSubject.next(0);
+      this._setSalesOrdersLoading(false);
+      this._setSalesOrdersCount(0);
       try {
         this._setSalesParent(null);
       }
@@ -561,26 +580,43 @@ export class CustomerService {
       return null;
     }
 
-    try {
-      this._setSalesParent(customer);
-    }
-    catch {
-      this._salesOrdersLoadingSubject.next(false);
-      this._salesOrdersCountSubject.next(0);
-      this._setSalesParentSafe(null);
-      this._clearSalesOrders();
-      return null;
-    }
-
-    this.clearSalesOrderDetails();
-    this._salesOrdersLoadingSubject.next(true);
-    this._salesOrdersCountSubject.next(0);
     const debounce = this._salesOrdersDebounce;
     if (!debounce) {
       return null;
     }
+
+    // Only the first selection in a debounce burst updates the parent/view, clears cached details and
+    // flips the loading state; rapid keyboard scrolling only resets the debounce timer afterwards.
+    if (!this._salesOrdersPending) {
+      try {
+        this._setSalesParent(customer);
+      }
+      catch {
+        this._setSalesOrdersLoading(false);
+        this._setSalesOrdersCount(0);
+        this._setSalesParentSafe(null);
+        this._clearSalesOrders();
+        return null;
+      }
+      this.clearSalesOrderDetails();
+      this._setSalesOrdersLoading(true);
+      this._setSalesOrdersCount(0);
+      this._salesOrdersPending = true;
+    }
+
     const result = await debounce.enque(async () => {
       if (requestId !== this._salesOrdersRequestId) {
+        return null;
+      }
+      this._salesOrdersPending = false;
+      try {
+        this._setSalesParent(customer);
+      }
+      catch {
+        this._setSalesOrdersLoading(false);
+        this._setSalesOrdersCount(0);
+        this._setSalesParentSafe(null);
+        this._clearSalesOrders();
         return null;
       }
       return this._loadSalesOrdersNow(customer, requestId);
@@ -604,7 +640,7 @@ export class CustomerService {
         return null;
       }
       this._salesOrdersView?.refreshSync();
-      this._salesOrdersCountSubject.next(this._salesOrdersView ? this._salesOrdersView.count : 0);
+      this._setSalesOrdersCount(this._salesOrdersView ? this._salesOrdersView.count : 0);
       return result;
     }
     catch (err) {
@@ -616,7 +652,7 @@ export class CustomerService {
     }
     finally {
       if (requestId === this._salesOrdersRequestId) {
-        this._salesOrdersLoadingSubject.next(false);
+        this._setSalesOrdersLoading(false);
       }
     }
   }

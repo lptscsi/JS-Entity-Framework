@@ -63,10 +63,10 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 89 app specs (42 existing, 25 dynamic
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 90 app specs (42 existing, 25 dynamic
   specs: 7 `DynamicService` helpers/init/reinitialize/invokes, 6 `DynamicRecordDialogComponent`, 4
-  `DynamicSchemaDialogComponent`, 8 `DynamicComponent`; plus 22 Customers master-detail specs: 9
-  `CustomersComponent` selection/refresh/delete/state/keyboard/detail-subgrid tests and 13 `CustomerService` sales-order
+  `DynamicSchemaDialogComponent`, 8 `DynamicComponent`; plus 23 Customers master-detail specs: 9
+  `CustomersComponent` selection/refresh/delete/state/keyboard/detail-subgrid tests and 14 `CustomerService` sales-order
   view/helper/debounce/detail tests).
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
@@ -175,7 +175,11 @@ reverse-proxies `/api` to the backend.
   stale responses are ignored/aborted, and Refresh reloads the selected customer's orders (re-binding selection to the
   reloaded entity instance by key). `ArrowUp`/`ArrowDown` on a focused customer row select the adjacent row, focus it,
   scroll it into view and refresh the sales headers through the same debounced selection path (ignored in inputs, dialogs
-  and with modifier keys). Each sales-order row has an expander icon column (`pRowToggler`, chevron-right/down,
+  and with modifier keys). Rapid keyboard scrolling coalesces in `CustomerService`: only the first selection of a pending
+  300 ms burst changes `salesOrdersView.parentItem`, clears detail state and flips loading/count (emissions are deduped);
+  subsequent selections only reset the `Debounce` timer and the latest customer's parent/query runs when it fires, so the
+  sales grid/tables are not rebuilt per row. `clearSalesOrderDetails` fast-paths when no detail views/rows are cached.
+  Each sales-order row has an expander icon column (`pRowToggler`, chevron-right/down,
   aria-expanded/tooltip); expanding loads that order's `SalesOrderDetail` rows with `ReadSalesOrderDetail` filtered by
   `SalesOrderId Equals`, sorted `SalesOrderDetailId ASC` (`isPagingEnabled=false`, `pageIndex=-1`,
   `isIncludeTotalCount=false`, `isClearPrevData=false`) and projects them via a cached per-order

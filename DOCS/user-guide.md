@@ -197,7 +197,9 @@ All editing workspaces follow the same pattern:
   (computed `CustomerName.Name`, with a muted `#id`, status tag `New`/`Edited`/`Deleted` and validation error
   icon/tooltip inline) and **Company** (`CompanyName`), plus **Edit**/**Delete** action buttons. Name and Company
   headers are server-sortable; search/paging/guards/dialog editing are unchanged. With focus on a customer row,
-  `ArrowUp`/`ArrowDown` select the previous/next row, scroll it into view and refresh the sales-order grid.
+  `ArrowUp`/`ArrowDown` select the previous/next row, scroll it into view and refresh the sales-order grid; rapid
+  keyboard scrolling coalesces sales-header loading through the 300 ms debounce (only the first selection of a burst
+  clears the sales/detail view, subsequent rows just reset the timer) so scrolling stays smooth.
 - Below the customer grid in the left panel, the selected-customer details card shows the `CustomerName` breakdown,
   addresses, style, modified date and edit/delete actions.
 - The right **Sales orders** panel is a read-only grid backed by `ChildDataView<SalesOrderHeader>` (association

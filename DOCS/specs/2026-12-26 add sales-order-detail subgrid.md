@@ -518,13 +518,14 @@ No changes to `TableJriapDirective`, `jriapp-lib`, backend code, metadata (`Main
 - **Accessibility** — expander is a native `<button type="button">` with `aria-expanded`/`aria-label`/tooltip; Enter/Space toggle and keep focus on the button. The details wrapper is a named `role="region"` (`Details for sales order SO...`) containing the nested table.
 - **Loading/empty/error** — loading shows spinner + `Loading order details...`; errors show `Could not load order details.`; empty message `No details for this order.` is in the nested table template (all 32 live headers have at least one detail, so empty was verified via template/unit path only).
 - **Wire payload** — `isClearPrevData` is client-side query state (not part of the JSON request body); append behavior is verified by loading two orders and retaining both views' rows.
+- **Keyboard scroll performance** — rapid `ArrowUp`/`ArrowDown` selection changes previously updated `salesOrdersView.parentItem`, cleared detail state and emitted loading/count subjects on every keydown, rebuilding the sales grid/tables per row. `CustomerService` now tracks `_salesOrdersPending`: only the first selection of a pending debounce burst sets the parent, clears cached details and flips loading/count (with duplicate-emission guards); subsequent selections only reset the `Debounce` timer and the latest customer's parent/query runs in the debounced callback. `clearSalesOrderDetails` fast-paths when no detail views/requests/loaded rows exist, and component detail-state reset skips allocations/CD when nothing is expanded/loading. Browser 30-key burst (16 ms interval) measured 67 frames, 16.4 ms average / 18.9 ms max frame gap, final row selected/scrolled into view and only **1** debounced header query for the final customer.
 
 ### 9.4 Verification results
 
 - `npx ng build ClientApp` — exit **0**.
 - `npx ng build ClientApp --configuration production` — exit **0**; pre-existing bundle budget warning (2.05 MB vs 2.00 MB, +52.59 kB).
 - `npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — **341 SUCCESS**.
-- `npx ng test ClientApp --watch=false --browsers=ChromeHeadless` — **89 SUCCESS** (16 component + 18 CustomerService specs; 7 new detail-subgrid specs).
+- `npx ng test ClientApp --watch=false --browsers=ChromeHeadless` — **90 SUCCESS** (16 component + 19 CustomerService specs; 8 new detail-subgrid specs + keyboard-scroll burst coalescing spec).
 - `dotnet build AngularTest.sln` — **0 errors** (5 pre-existing nullable warnings in `RIAppDemo.BLL`; running `Application.exe` stopped first to release output DLLs, backend restarted afterwards).
 - `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — **49 passed, 1 skipped** (`PostgresTests`).
 - Chrome DevTools MCP on `/db/customers`:

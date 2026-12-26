@@ -617,6 +617,43 @@ describe('CustomerService views and sales-order loading', () => {
     expect(service.salesOrdersView.items.map(item => item.SalesOrderId)).toEqual([90000]);
   }));
 
+  it('defers repeated parent/detail/loading work to the first selection of a debounce burst', fakeAsync(() => {
+    const service = initService();
+    loadCustomers(service);
+    const customer24 = service.dbSet.items.find(item => item.CustomerId === 24)!;
+    const customer25 = service.dbSet.items.find(item => item.CustomerId === 25)!;
+    const clearSpy = spyOn(service, 'clearSalesOrderDetails').and.callThrough();
+    const loadingEvents: boolean[] = [];
+    service.salesOrdersLoading$.subscribe(value => loadingEvents.push(value));
+
+    let result: any = 'pending';
+    service.loadSalesOrdersForCustomer(customer24).then(res => { result = res; });
+    tick(100);
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(service.salesOrdersView.parentItem).toBe(customer24);
+    expect(loadingEvents.filter(v => v).length).toBe(1);
+
+    service.loadSalesOrdersForCustomer(customer25).then(res => { result = res; });
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(service.salesOrdersView.parentItem).toBe(customer24);
+    expect(loadingEvents.filter(v => v).length).toBe(1);
+
+    tick(SALES_ORDERS_LOAD_DEBOUNCE_MS - 1);
+    httpMock.expectNone('/api/demo/query/');
+    tick(1);
+    const req = httpMock.expectOne('/api/demo/query/');
+    expect(req.request.body.filterInfo.filterItems).toEqual([
+      { fieldName: 'CustomerId', kind: 'Equals', values: ['25'] }
+    ]);
+    expect(service.salesOrdersView.parentItem).toBe(customer25);
+    req.flush(salesResponse([
+      salesRow(90000, 25, '2004-07-01T00:00:00.000Z', 'SO90000', '50.00')
+    ]));
+    tick();
+    expect(result).not.toBeNull();
+    expect(loadingEvents[loadingEvents.length - 1]).toBeFalse();
+  }));
+
   it('ignores an in-flight response from a superseded selection', fakeAsync(() => {
     const service = initService();
     loadCustomers(service);

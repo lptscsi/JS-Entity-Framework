@@ -249,10 +249,15 @@ export class CustomersComponent implements OnInit, OnDestroy {
 
   private resetSalesOrderDetailState(): void {
     this.salesOrderDetailsToken++;
+    this.customerService.clearSalesOrderDetails();
+    if (Object.keys(this.expandedSalesOrderKeys).length === 0 &&
+        Object.keys(this.detailLoading).length === 0 &&
+        Object.keys(this.detailErrors).length === 0) {
+      return;
+    }
     this.expandedSalesOrderKeys = {};
     this.detailLoading = {};
     this.detailErrors = {};
-    this.customerService.clearSalesOrderDetails();
     this.cdr.markForCheck();
   }
 
