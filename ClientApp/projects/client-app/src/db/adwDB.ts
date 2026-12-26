@@ -1,5 +1,5 @@
 /*
-	Generated from: /api/demo/ts on 2026-12-20 at 14:07
+	Generated from: /api/demo/ts on 2026-12-26 at 17:58
 	Don't make manual changes here, they will be lost when this interface will be regenerated!
 */
 
@@ -939,6 +939,7 @@ export class SalesOrderDetail extends RIAPP.Entity
 	set UnitPrice(v: number) { this._aspect._setFieldVal('UnitPrice',v); }
 	get UnitPriceDiscount(): number { return this._aspect._getFieldVal('UnitPriceDiscount'); }
 	set UnitPriceDiscount(v: number) { this._aspect._setFieldVal('UnitPriceDiscount',v); }
+	get ProductName(): string | null { return this._aspect._getCalcFieldVal('ProductName'); }
 	get Product(): Product { return this._aspect._getNavFieldVal('Product'); }
 	set Product(v: Product) { this._aspect._setNavFieldVal('Product',v); }
 	get SalesOrder(): SalesOrderHeader { return this._aspect._getNavFieldVal('SalesOrder'); }
@@ -964,6 +965,7 @@ export class SalesOrderDetailDb extends RIAPP.DbSet<SalesOrderDetail>
 	{
 		return this.createQuery('ReadSalesOrderDetail');
 	}
+	defineProductNameField(getFunc: (item: SalesOrderDetail) => string | null) { this.defineCalculatedField('ProductName', getFunc); }
 }
 
 export interface ISalesOrderHeader

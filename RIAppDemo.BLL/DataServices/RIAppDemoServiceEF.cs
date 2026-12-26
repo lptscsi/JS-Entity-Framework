@@ -84,7 +84,7 @@ namespace RIAppDemo.BLL.DataServices
         /// <param name="diffgram"></param>
         protected override void OnTrackChange(string dbSetName, ChangeType changeType, string diffgram)
         {
-            string userName = User.Identity.Name;
+            string? userName = User?.Identity?.Name ?? "anonymous";
             //you can set a breakpoint here and to examine diffgram
             _logger.LogInformation($"User: {userName} action: {diffgram}");
         }
@@ -424,8 +424,16 @@ namespace RIAppDemo.BLL.DataServices
         [Query]
         public async Task<QueryResult<SalesOrderDetail>> ReadSalesOrderDetail()
         {
-            List<SalesOrderDetail> res = await this.PerformQuery(DB.SalesOrderDetail.AsNoTracking()).ToListAsync();
-            return new QueryResult<SalesOrderDetail>(res, totalCount: null);
+            List<SalesOrderDetail> orderDetails = await this.PerformQuery(DB.SalesOrderDetail.AsNoTracking()).ToListAsync();
+            var result = new QueryResult<SalesOrderDetail>(orderDetails, totalCount: null);
+            var productIds = orderDetails.Select(x => x.ProductId).Distinct().ToList();
+            
+            SubResult relatedProducts = new() {
+                dbSetName = "Product",
+                result = await DB.Product.Where(x => productIds.Contains(x.ProductId)).ToListAsync(),
+            };
+            result.subResults.Add(relatedProducts);
+            return result;
         }
 
         [AuthorizeRoles(new[] { ADMINS_ROLE })]

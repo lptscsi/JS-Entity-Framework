@@ -12,6 +12,7 @@ import {
   Utils
 } from 'jriapp-lib';
 import { Customer, DbContext, SalesOrderDetail, SalesOrderHeader } from '../db/adwDB';
+import { item } from '@primeuix/themes/aura/breadcrumb';
 
 const utils = Utils;
 
@@ -219,6 +220,12 @@ export class CustomerService {
       http: http
     }).then(() => {
       this.dbSet.defineCustomerName_NameField(item => formatCustomerName(item));
+      
+      this._dbContext.dbSets.SalesOrderDetail.defineProductNameField((item) => {
+          //const product = this.productsDbSet.findEntity(item.ProductId);
+          const product = item.Product;
+          return product?.Name ?? "";
+      });
       this._initViews();
       this._bindEvents();
     }).catch(err => {
@@ -728,6 +735,7 @@ export class CustomerService {
   get salesOrdersCount(): number {
     return this._salesOrdersCountSubject.value;
   }
+  get productsDbSet() { return this._dbContext.dbSets.Product; }
   get currentItem(): Customer | null {
     return this.dbSet.currentItem;
   }
