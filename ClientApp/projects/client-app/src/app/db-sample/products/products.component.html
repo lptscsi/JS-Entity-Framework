@@ -1,0 +1,146 @@
+<div class="products-page">
+  <div *ngIf="!(initialized$ | async); else ready" class="loading-block">
+    <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+    <span>Loading products...</span>
+  </div>
+
+  <ng-template #ready>
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Products</h1>
+        <p class="page-subtitle">{{ productsCount }} products</p>
+      </div>
+    </header>
+
+    <p-toolbar styleClass="products-toolbar">
+      <ng-template pTemplate="start">
+        <div class="toolbar-filters">
+          <span class="p-input-icon-left search-box">
+            <i class="pi pi-search" aria-hidden="true"></i>
+            <input pInputText type="text" id="product-search" name="product-search" placeholder="Search by name"
+                   [ngModel]="searchTerm" (ngModelChange)="onSearchChange($event)"
+                   [disabled]="hasChanges || isSubmitting"
+                   aria-label="Search products by name" />
+          </span>
+          <p-dropdown [options]="parentCategories" optionLabel="Name" optionValue="ProductCategoryId"
+                      placeholder="Category" [showClear]="true"
+                      [(ngModel)]="selectedParentCategoryId" (onChange)="onParentCategoryChange()"
+                      [disabled]="hasChanges || isSubmitting"
+                      styleClass="category-filter" ariaLabel="Filter by category"></p-dropdown>
+          <p-dropdown [options]="childCategories" optionLabel="Name" optionValue="ProductCategoryId"
+                      placeholder="Subcategory" [showClear]="true"
+                      [(ngModel)]="selectedChildCategoryId" (onChange)="onChildCategoryChange()"
+                      [disabled]="!selectedParentCategoryId || hasChanges || isSubmitting"
+                      styleClass="category-filter" ariaLabel="Filter by subcategory"></p-dropdown>
+        </div>
+      </ng-template>
+      <ng-template pTemplate="end">
+        <div class="toolbar-actions">
+          <button pButton pRipple type="button" icon="pi pi-plus" label="New product"
+                  (click)="onNewProduct()" [disabled]="isSubmitting"></button>
+          <button pButton pRipple type="button" icon="pi pi-refresh" label="Refresh"
+                  (click)="onRefresh()" [disabled]="hasChanges || isSubmitting || isBusy"
+                  [pTooltip]="hasChanges ? 'Submit or reject changes first' : 'Reload the current page'"></button>
+          <button pButton pRipple type="button" icon="pi pi-check" [label]="submitLabel"
+                  severity="success" (click)="onSubmit()" [disabled]="!hasChanges || isSubmitting"></button>
+          <button pButton pRipple type="button" icon="pi pi-undo" label="Reject changes"
+                  severity="danger" [outlined]="true" (click)="onReject()"
+                  [disabled]="!hasChanges || isSubmitting"></button>
+        </div>
+      </ng-template>
+    </p-toolbar>
+
+    <div class="surface-card table-card">
+      <div class="table-wrap">
+        <div class="table-overlay" *ngIf="isBusy">
+          <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+        </div>
+        <p-table #dt
+                 [dbset]="products"
+                 [resizableColumns]="true"
+                 [scrollable]="true"
+                 scrollHeight="480px"
+                 styleClass="p-datatable-gridlines products-table"
+                 dataKey="ProductId"
+                 [metaKeySelection]="true"
+                 selectionMode="single"
+                 [(selection)]="selectedProduct"
+                 (sortFunction)="customSort($event)" [customSort]="true"
+                 [tableStyle]="{ 'min-width': '64rem' }"
+                 [style.display]="'block'"
+                 [style.width.%]="100">
+          <ng-template pTemplate="header">
+            <tr>
+              <th pSortableColumn="Name">Name <p-sortIcon field="Name" /></th>
+              <th pSortableColumn="ProductNumber">Product number <p-sortIcon field="ProductNumber" /></th>
+              <th pSortableColumn="ListPrice">Price <p-sortIcon field="ListPrice" /></th>
+              <th pSortableColumn="StandardCost">Cost <p-sortIcon field="StandardCost" /></th>
+              <th pSortableColumn="SellStartDate">Sell start <p-sortIcon field="SellStartDate" /></th>
+              <th pSortableColumn="SellEndDate">Sell end <p-sortIcon field="SellEndDate" /></th>
+              <th>Status</th>
+              <th class="actions-header">Actions</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-product>
+            <tr [class.row-deleted]="isDeleted(product)"
+                [class.row-invalid]="hasRowErrors(product)"
+                [pSelectableRow]="product"
+                (dblclick)="onRowDoubleClick(product)">
+              <td>{{ product.Name }}</td>
+              <td>{{ product.ProductNumber }}</td>
+              <td class="number-cell">{{ product.ListPrice | number: '1.2-2' }}</td>
+              <td class="number-cell">{{ product.StandardCost | number: '1.2-2' }}</td>
+              <td>{{ product.SellStartDate | date: 'dd.MM.yyyy' }}</td>
+              <td>{{ product.SellEndDate ? (product.SellEndDate | date: 'dd.MM.yyyy') : '—' }}</td>
+              <td>
+                <div class="status-cell">
+                  <p-tag *ngIf="statusLabel(product)" [value]="statusLabel(product)" [severity]="statusSeverity(product)"></p-tag>
+                  <i *ngIf="hasRowErrors(product)"
+                     class="pi pi-exclamation-circle error-icon"
+                     [pTooltip]="rowErrorText(product)"
+                     tooltipPosition="top"
+                     aria-label="Validation errors"></i>
+                </div>
+              </td>
+              <td>
+                <div class="flex align-items-center gap-1">
+                  <button pButton pRipple type="button" icon="pi pi-pencil"
+                          (click)="onEditProduct(product); $event.stopPropagation()"
+                          class="p-button-rounded p-button-text"
+                          [disabled]="isDeleted(product) || isSubmitting"
+                          aria-label="Edit product" pTooltip="Edit"></button>
+                  <button pButton pRipple type="button" icon="pi pi-trash"
+                          (click)="onDeleteProduct(product); $event.stopPropagation()"
+                          class="p-button-rounded p-button-text p-button-danger"
+                          [disabled]="isDeleted(product) || isSubmitting"
+                          aria-label="Delete product" pTooltip="Delete"></button>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr>
+              <td colspan="8" class="empty-message">No products found.</td>
+            </tr>
+          </ng-template>
+        </p-table>
+      </div>
+
+      <p-paginator (onPageChange)="onPageChange($event)"
+                   [first]="offset"
+                   [rows]="pageSize"
+                   [totalRecords]="productsCount"
+                   [rowsPerPageOptions]="[25, 50, 100]">
+      </p-paginator>
+    </div>
+
+    <app-product-editor-dialog [(visible)]="dialogVisible"
+                               [item]="editItem"
+                               [mode]="dialogMode"
+                               [categories]="categories"
+                               [productModels]="productModels"
+                               (saved)="onDialogSaved($event)"
+                               (cancelled)="onDialogCancelled()">
+    </app-product-editor-dialog>
+  </ng-template>
+</div>

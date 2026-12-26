@@ -4,17 +4,36 @@
 @import "primeicons/primeicons.css";
 @import "primeflex/primeflex.css";
 
-
-.p-datatable .p-datatable-tbody > tr > td {
-  padding: 0 1rem;
-}
-
 :root {
   font-family: Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
   font-size: 16px;
-  color: #333;
+  color: var(--text-color, #333);
   box-sizing: border-box;
   width: 100%;
+  --app-header-height: 4rem;
+  --app-content-max-width: 1400px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--surface-ground, #f4f7fa);
+  color: var(--text-color, #333);
+}
+
+.p-datatable .p-datatable-tbody > tr > td {
+  padding: 0 1rem;
 }
 
 h1,
@@ -45,3 +64,34 @@ a:hover {
   color: #125699;
 }
 
+/* shared page layout helpers */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.page-subtitle {
+  margin: 0.25rem 0 0;
+  color: var(--text-color-secondary, #6b7280);
+}
+
+.surface-card {
+  background: var(--surface-card, #ffffff);
+  border: 1px solid var(--surface-border, #dee2e6);
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.ng-invalid {
+  outline: 2px solid #ef4444;
+}

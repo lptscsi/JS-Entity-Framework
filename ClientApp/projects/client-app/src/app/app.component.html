@@ -1,33 +1,16 @@
-<div class="content" role="main">
-  <div class="card">
-    <p-menubar [model]="menuItems">
-      <ng-template pTemplate="item" let-item>
-        <ng-container *ngIf="item.route; else urlRef">
-          <a [routerLink]="item.route" class="p-menuitem-link">
-            <span [class]="item.icon"></span>
-            <span class="ml-2">{{ item.label }}</span>
-          </a>
-        </ng-container>
-        <ng-template #urlRef>
-          <a *ngIf="item.url; else noLink" [href]="item.url" class="p-menuitem-link">
-            <span [class]="item.icon"></span>
-            <span class="ml-2">{{ item.label }}</span>
-          </a>
-        </ng-template>
-        <ng-template #noLink>
-          <div class="p-menuitem-link">
-            <span [class]="item.icon"></span>
-            <span class="ml-2">{{ item.label }}</span>
-            <span class="pi pi-fw pi-angle-down ml-2"></span>
-          </div>
-        </ng-template>
-      </ng-template>
-    </p-menubar>
-  </div>
-
-  <div>
-    <span class="title">{{ title }} app is running!</span>
-  </div>
-
-  <router-outlet></router-outlet>
+<div class="app-shell">
+  <header class="app-header">
+    <div class="app-header-inner">
+      <a class="brand" routerLink="/db" aria-label="JRIApp Demo home">
+        <i class="pi pi-database brand-icon" aria-hidden="true"></i>
+        <span class="brand-name">{{ appTitle }}</span>
+      </a>
+      <p-menubar [model]="menuItems"></p-menubar>
+    </div>
+  </header>
+  <main class="page-container">
+    <router-outlet></router-outlet>
+  </main>
+  <p-toast position="top-right"></p-toast>
+  <p-confirmDialog [style]="{ width: '460px' }"></p-confirmDialog>
 </div>

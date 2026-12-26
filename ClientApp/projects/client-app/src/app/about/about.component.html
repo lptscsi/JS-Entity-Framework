@@ -1,14 +1,22 @@
+<div class="about-page">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">About</h1>
+      <p class="page-subtitle">Client-side Entity Framework demo backed by a .NET RIA data service.</p>
+    </div>
+  </header>
 
-
-<div class="not-found">
-
-    <h2>Angular Router In Depth</h2>
-
-    <img class="course-image mat-elevation-z10"
-         src="https://angular-university.s3-us-west-1.amazonaws.com/course-images/angular-router-course.jpg">
-
-    <h1>About this course</h1>
-    <p>Build large-scale Single Page Applications with the powerful Angular Router</p>
-
+  <div class="surface-card about-card">
+    <p>
+      This sample application demonstrates the <strong>JRIApp</strong> client-side DbContext running against
+      the AdventureWorksLT database through the .NET RIA data service.
+    </p>
+    <ul class="about-list">
+      <li>Products are loaded with paging and server-side sorting.</li>
+      <li>Rows are edited in a dialog and changes are tracked in a single unit of work.</li>
+      <li>Submit changes sends the whole change-set to the backend; reject discards it.</li>
+      <li>The folder tree sample shows a hierarchical data set bound to the same framework.</li>
+    </ul>
+    <a pButton routerLink="/db" label="Go to Products" icon="pi pi-database"></a>
+  </div>
 </div>
-

@@ -1,19 +1,12 @@
-
-.course-image {
-  max-width: 300px;
-  border-radius: 4px;
-}
-
-
-.not-found {
-  padding: 40px;
+.not-found-card {
+  max-width: 520px;
   display: flex;
   flex-direction: column;
-  font-family: "Roboto";
+  align-items: flex-start;
+  gap: 0.75rem;
 }
 
-
-.about button {
-  max-width: 100px;
-  margin-top: 30px;
+.not-found-icon {
+  font-size: 2rem;
+  color: var(--orange-500, #f97316);
 }

@@ -1,7 +1,6 @@
 import { ChangeDetectorRef, Directive, Host, Input, OnChanges, OnDestroy, Optional, Self, SimpleChanges } from "@angular/core";
 import { DbSet, IErrors, Utils } from "jriapp-lib";
 import { Table } from 'primeng/table';
-import { IEntityItem } from "jriapp-lib";
 import { BehaviorSubject, Observable } from "rxjs";
 
 
@@ -19,20 +18,6 @@ export class TableJriapDirective implements OnChanges, OnDestroy {
     this._dbSetErrorsSubject = new BehaviorSubject<{
       [key: string]: IErrors;
     } | null>(null);
-
-    (function (old) {
-      dt.saveRowEdit = function (rowData: any, rowElement: HTMLTableRowElement) {
-        // if row has validation errors - then don't stop editing
-        if (rowData && (rowData as IEntityItem)._aspect.getIsHasErrors()) {
-          //NOOP
-        }
-        else {
-          // invoke the original method
-          return old.apply(this, arguments as any);
-        }
-      };
-    })(dt.saveRowEdit);
-
   }
 
   private uniqueID: string;
@@ -41,13 +26,18 @@ export class TableJriapDirective implements OnChanges, OnDestroy {
   } | null>;
 
   get datakey(): string | null | undefined {
-    return this.dt.dataKey;
+    return this.dt?.dataKey;
   }
 
   get errors$() {
     return this._dbSetErrorsSubject as Observable<{
       [key: string]: IErrors;
     } | null>;
+  }
+
+  getErrors(itemKey: string): IErrors | null {
+    const errs = this._dbSetErrorsSubject.value;
+    return errs ? errs[itemKey] ?? null : null;
   }
 
   ngOnDestroy(): void {
@@ -71,33 +61,26 @@ export class TableJriapDirective implements OnChanges, OnDestroy {
     if (!!dbSet) {
       dbSet.objEvents.offNS(this.uniqueID);
     }
+    if (!dbSet) {
+      return;
+    }
 
-    dbSet!.addOnCollChanged((args) => {
-      this.dt.value = dbSet!.items;
+    dbSet.addOnCollChanged((args) => {
+      this.dt.value = dbSet.items;
       this.cdr.markForCheck();
     }, this.uniqueID);
 
-    dbSet!.addOnBeginEdit((args) => {
-      this.dt.initRowEdit(args.item);
-    }, this.uniqueID);
+    // The collection may already hold rows when the table is created (e.g. after an awaited load).
+    this.dt.value = dbSet.items;
+    this.cdr.markForCheck();
 
-    dbSet!.addOnEndEdit((args) => {
-      if (args.isCanceled) {
-        this.dt.cancelRowEdit(args.item);
-      }
-      else {
-        this.dt.cancelRowEdit(args.item);
-      }
-    }, this.uniqueID);
-
-
-    dbSet!.addOnErrorsChanged((args) => {
-      const itemsWithErrors = dbSet!.errors.getItemsWithErrors();
+    dbSet.addOnErrorsChanged((args) => {
+      const itemsWithErrors = dbSet.errors.getItemsWithErrors();
       const errs: { [key: string]: IErrors } = Object.create(null);
       let cnt = 0;
-      for (var item of itemsWithErrors) {
-        const itemErrors = dbSet!.errors.getErrors(item);
-        if (itemErrors){
+      for (const item of itemsWithErrors) {
+        const itemErrors = dbSet.errors.getErrors(item);
+        if (itemErrors) {
           errs[item._key] = itemErrors;
         }
         ++cnt;

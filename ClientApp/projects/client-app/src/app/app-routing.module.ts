@@ -1,7 +1,9 @@
 import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 import { AboutComponent } from './about/about.component';
-import { DbSampleComponent } from './db-sample/db-sample.component';
+import { DbShellComponent } from './db-sample/db-shell.component';
+import { ProductsComponent } from './db-sample/products/products.component';
+import { ReadOnlyEntityComponent } from './db-sample/readonly-entity/readonly-entity.component';
 import { PageNotFoundComponent } from './page-not-found/page-not-found.component';
 import { TreeSampleComponent } from './tree-sample/tree-sample.component';
 
@@ -14,19 +16,45 @@ const routes: Routes = [
   },
   {
     path: "db",
-    component: DbSampleComponent
+    component: DbShellComponent,
+    data: { title: "Database" },
+    children: [
+      {
+        path: "",
+        redirectTo: "products",
+        pathMatch: "full"
+      },
+      {
+        path: "products",
+        component: ProductsComponent,
+        data: { title: "Products" }
+      },
+      {
+        path: "product-categories",
+        component: ReadOnlyEntityComponent,
+        data: { title: "Product Categories", entity: "categories" }
+      },
+      {
+        path: "product-models",
+        component: ReadOnlyEntityComponent,
+        data: { title: "Product Models", entity: "models" }
+      }
+    ]
   },
   {
     path: "tree",
-    component: TreeSampleComponent
+    component: TreeSampleComponent,
+    data: { title: "Folder tree" }
   },
   {
     path: "about",
-    component: AboutComponent
+    component: AboutComponent,
+    data: { title: "About" }
   },
   {
     path: "**",
-    component: PageNotFoundComponent
+    component: PageNotFoundComponent,
+    data: { title: "Page not found" }
   }
 
 ];

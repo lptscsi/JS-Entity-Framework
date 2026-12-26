@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using RIAPP.DataService.Annotations;
 using RIAPP.DataService.Core.Query;
 using RIAPP.DataService.Core.Security;
@@ -15,6 +16,25 @@ namespace RIAppDemo.BLL.DataManagers
 {
     public class ProductDM : AdWDataManager<Expando>
     {
+        private readonly List<(Expando Expando, Product Entity)> _insertedEntities = [];
+
+        /// <summary>Copies store-generated values back into the submitted expando so the response carries the new key.</summary>
+        public override Task AfterExecuteChangeSet(ChangeSetRequest changeSet)
+        {
+            foreach ((Expando expando, Product entity) in _insertedEntities)
+            {
+                expando["ProductId"] = entity.ProductId;
+                expando["ModifiedDate"] = entity.ModifiedDate;
+                expando["Rowguid"] = entity.Rowguid;
+                if (entity.ThumbnailPhotoFileName != null)
+                {
+                    expando["ThumbnailPhotoFileName"] = entity.ThumbnailPhotoFileName;
+                }
+            }
+            _insertedEntities.Clear();
+            return base.AfterExecuteChangeSet(changeSet);
+        }
+
         [Query]
         public async Task<QueryResult<Expando>> ReadProduct(int[] param1, string param2)
         {
@@ -56,15 +76,38 @@ namespace RIAppDemo.BLL.DataManagers
             return new QueryResult<Expando>(expandoList, totalCount: null);
         }
 
+        /// <summary>Copies submitted values to a new entity, skipping nulls for non-nullable value types so EF generates them.</summary>
+        private static void ApplyInsertValues(EntityEntry<Product> entry, Expando values)
+        {
+            foreach (KeyValuePair<string, object> pair in values)
+            {
+                if (entry.Metadata.FindProperty(pair.Key) == null)
+                {
+                    continue;
+                }
+                PropertyEntry property = entry.Property(pair.Key);
+                if (pair.Value == null)
+                {
+                    Type propertyType = property.Metadata.ClrType;
+                    if (propertyType.IsValueType && Nullable.GetUnderlyingType(propertyType) == null)
+                    {
+                        continue;
+                    }
+                }
+                property.CurrentValue = pair.Value;
+            }
+        }
+
         [AuthorizeRoles(new[] { ADMINS_ROLE })]
         public void Insert(Expando expando)
         {
             Product product = new();
 
-            Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<Product> entry = DB.Product.Attach(product);
-            entry.CurrentValues.SetValues(expando);
+            EntityEntry<Product> entry = DB.Product.Attach(product);
+            ApplyInsertValues(entry, expando);
             product.ModifiedDate = DateTime.Now;
             entry.State = EntityState.Added;
+            _insertedEntities.Add((expando, product));
         }
 
         [AuthorizeRoles(new[] { ADMINS_ROLE })]

@@ -19,7 +19,10 @@ Two independent processes in one repository:
   - `RIAPP.DataService.Tests/` (xunit) — **not in `AngularTest.sln`**, so `dotnet test AngularTest.sln` runs nothing.
 - **Frontend** — Angular 17 workspace `ClientApp/` at the repo root, started on its own and talking to the
   backend over HTTP. Projects: `jriapp-lib` (library, `projects/jriapp-lib`) and `ClientApp` (app,
-  `projects/client-app`).
+  `projects/client-app`). The app is an NgModule app: `AppComponent` renders the header/Menubar shell;
+  `/db` is a tab shell (`app/db-sample/db-shell`) with the editable Products workspace
+  (`app/db-sample/products`) + `ProductEditorDialogComponent` and read-only Product Categories/Models views;
+  `/tree` and `/about` are the other pages.
 
 No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 
@@ -48,7 +51,7 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — app specs (currently `BindDirective`).
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — app specs (`BindDirective`, product editor dialog).
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
 ### Angular test notes
@@ -94,6 +97,12 @@ reverse-proxies `/api` to the backend.
 - `RIAPP.DataService/Utils/DynamicLinq/` is vendored `System.Linq.Dynamic.Core` source. Keep the
   `Compile Remove="Utils\DynamicLinq\bin\**"` / `obj\**` lines in `RIAPP.DataService.csproj` — without them
   its generated `AssemblyInfo` causes CS0579.
+- The `Product` DbSet is `Expando`-typed (dictionary-backed) while most demo sets use typed entities. Server
+  code that touches it must treat absent dictionary keys as null (`PropHolder` returns null for missing keys;
+  `ServiceOperationsHelper.EnsureExpandoKeys` fills them for submitted rows), and `ProductDM.AfterExecuteChangeSet`
+  copies DB-generated `ProductId`/`ModifiedDate`/`Rowguid` back into the expando so the save response carries the
+  new `serverKey`. New product rows default `SellStartDate` to `2000-01-01` because the metadata range is
+  2000-01-01..2025-01-01.
 
 ## Conventions
 

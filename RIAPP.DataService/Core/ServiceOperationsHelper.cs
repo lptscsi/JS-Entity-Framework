@@ -233,6 +233,14 @@ namespace RIAPP.DataService.Core
             ValuesList values = rowInfo.values;
             ApplyValues(entity, rowInfo, "", [.. values], isOriginal);
 
+            // Typed entities always expose every field (unset values are null). Dictionary-backed
+            // (Expando) entities only get keys for submitted changed values, so add missing keys
+            // to keep validation, serialization and property lookups consistent with typed entities.
+            if (PropHelper.IsExpando(entity.GetType()))
+            {
+                EnsureExpandoKeys(entity, dbSetInfo);
+            }
+
             if (!isOriginal && rowInfo.changeType == ChangeType.Added)
             {
                 foreach (ParentChildNode pn in rowInfo.GetChangeState().ParentRows)
@@ -242,6 +250,22 @@ namespace RIAPP.DataService.Core
                         throw new DomainServiceException(string.Format(ErrorStrings.ERR_CAN_NOT_SET_PARENT_FIELD,
                             pn.Association.childToParentName, dbSetInfo.GetEntityType().Name));
                     }
+                }
+            }
+        }
+
+        private static void EnsureExpandoKeys(object entity, DbSetInfo dbSetInfo)
+        {
+            IDictionary<string, object> expando = (IDictionary<string, object>)entity;
+            foreach (Field fieldInfo in dbSetInfo.fieldInfos)
+            {
+                if (fieldInfo.fieldType == FieldType.Object || !fieldInfo.GetIsIncludeInResult())
+                {
+                    continue;
+                }
+                if (!expando.ContainsKey(fieldInfo.fieldName))
+                {
+                    expando[fieldInfo.fieldName] = null;
                 }
             }
         }

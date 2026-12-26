@@ -1,0 +1,160 @@
+<p-dialog [visible]="visible"
+          (visibleChange)="onDialogVisibleChange($event)"
+          (onHide)="onHide()"
+          [modal]="true"
+          [draggable]="false"
+          [resizable]="false"
+          [style]="{ width: '700px' }"
+          [breakpoints]="{ '960px': '92vw' }"
+          styleClass="product-editor-dialog">
+  <ng-template pTemplate="header">
+    <div class="dialog-header">
+      <span class="dialog-title">{{ dialogTitle }}</span>
+      <p-tag *ngIf="statusLabel" [value]="statusLabel" [severity]="statusSeverity"></p-tag>
+    </div>
+  </ng-template>
+
+  <form *ngIf="item" [formGroup]="productForm" [datasource]="item" (ngSubmit)="save()" class="product-form" novalidate>
+    <button type="submit" class="hidden-submit" tabindex="-1" aria-hidden="true"></button>
+
+    <div *ngIf="itemError" class="form-error-summary p-error" role="alert">{{ itemError }}</div>
+
+    <p class="dialog-meta" *ngIf="mode === 'edit' && productId !== null">
+      Product ID {{ productId }}<span *ngIf="modifiedDate"> · Modified {{ modifiedDate | date: 'dd.MM.yyyy HH:mm' }}</span>
+    </p>
+
+    <div class="form-grid">
+      <div class="form-field col-12">
+        <label for="product-name" class="field-label">Name <span class="required" aria-hidden="true">*</span></label>
+        <input id="product-name" pInputText type="text" class="w-full" formControlName="Name" bind="Name" bindMode="TwoWay"
+               maxlength="50" autocomplete="off" autofocus
+               [class.p-invalid]="fieldErrors('Name').length > 0"
+               [attr.aria-invalid]="fieldErrors('Name').length > 0"
+               [attr.aria-describedby]="fieldErrors('Name').length ? 'product-name-error' : null" />
+        <small id="product-name-error" class="p-error field-error" *ngIf="fieldErrors('Name').length">{{ fieldErrors('Name').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-6">
+        <label for="product-number" class="field-label">Product number <span class="required" aria-hidden="true">*</span></label>
+        <input id="product-number" pInputText type="text" class="w-full" formControlName="ProductNumber" bind="ProductNumber" bindMode="TwoWay"
+               maxlength="25" autocomplete="off"
+               [class.p-invalid]="fieldErrors('ProductNumber').length > 0"
+               [attr.aria-invalid]="fieldErrors('ProductNumber').length > 0"
+               [attr.aria-describedby]="fieldErrors('ProductNumber').length ? 'product-number-error' : null" />
+        <small id="product-number-error" class="p-error field-error" *ngIf="fieldErrors('ProductNumber').length">{{ fieldErrors('ProductNumber').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-6">
+        <span class="field-label" id="product-category-label">Category</span>
+        <p-dropdown class="w-full" styleClass="w-full"
+                    ariaLabelledBy="product-category-label"
+                    [options]="categories" optionLabel="Name" optionValue="ProductCategoryId"
+                    placeholder="Select category" [showClear]="true"
+                    formControlName="ProductCategoryId" bind="ProductCategoryId" bindMode="TwoWay"
+                    [class.p-invalid]="fieldErrors('ProductCategoryId').length > 0"
+                    [attr.aria-invalid]="fieldErrors('ProductCategoryId').length > 0"></p-dropdown>
+        <small class="p-error field-error" *ngIf="fieldErrors('ProductCategoryId').length">{{ fieldErrors('ProductCategoryId').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-6">
+        <span class="field-label" id="product-model-label">Model</span>
+        <p-dropdown class="w-full" styleClass="w-full"
+                    ariaLabelledBy="product-model-label"
+                    [options]="productModels" optionLabel="Name" optionValue="ProductModelId"
+                    placeholder="Select model" [showClear]="true"
+                    formControlName="ProductModelId" bind="ProductModelId" bindMode="TwoWay"
+                    [class.p-invalid]="fieldErrors('ProductModelId').length > 0"
+                    [attr.aria-invalid]="fieldErrors('ProductModelId').length > 0"></p-dropdown>
+        <small class="p-error field-error" *ngIf="fieldErrors('ProductModelId').length">{{ fieldErrors('ProductModelId').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-6">
+        <label for="product-price" class="field-label">List price <span class="required" aria-hidden="true">*</span></label>
+        <input id="product-price" pInputText type="text" inputmode="decimal" class="w-full"
+               formControlName="ListPrice" bind="ListPrice" bindMode="TwoWay" [converter]="decimalConverter"
+               autocomplete="off"
+               [class.p-invalid]="fieldErrors('ListPrice').length > 0"
+               [attr.aria-invalid]="fieldErrors('ListPrice').length > 0"
+               [attr.aria-describedby]="fieldErrors('ListPrice').length ? 'product-price-error' : null" />
+        <small id="product-price-error" class="p-error field-error" *ngIf="fieldErrors('ListPrice').length">{{ fieldErrors('ListPrice').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-6">
+        <label for="product-cost" class="field-label">Standard cost <span class="required" aria-hidden="true">*</span></label>
+        <input id="product-cost" pInputText type="text" inputmode="decimal" class="w-full"
+               formControlName="StandardCost" bind="StandardCost" bindMode="TwoWay" [converter]="decimalConverter"
+               autocomplete="off"
+               [class.p-invalid]="fieldErrors('StandardCost').length > 0"
+               [attr.aria-invalid]="fieldErrors('StandardCost').length > 0"
+               [attr.aria-describedby]="fieldErrors('StandardCost').length ? 'product-cost-error' : null" />
+        <small id="product-cost-error" class="p-error field-error" *ngIf="fieldErrors('StandardCost').length">{{ fieldErrors('StandardCost').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-6">
+        <label for="product-sell-start" class="field-label">Sell start date <span class="required" aria-hidden="true">*</span></label>
+        <input id="product-sell-start" type="date" class="p-inputtext w-full"
+               formControlName="SellStartDate" bind="SellStartDate" bindMode="TwoWay" [converter]="dateConverter"
+               [class.p-invalid]="fieldErrors('SellStartDate').length > 0"
+               [attr.aria-invalid]="fieldErrors('SellStartDate').length > 0"
+               [attr.aria-describedby]="fieldErrors('SellStartDate').length ? 'product-sell-start-error' : null" />
+        <small id="product-sell-start-error" class="p-error field-error" *ngIf="fieldErrors('SellStartDate').length">{{ fieldErrors('SellStartDate').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-6">
+        <label for="product-sell-end" class="field-label">Sell end date</label>
+        <input id="product-sell-end" type="date" class="p-inputtext w-full"
+               formControlName="SellEndDate" bind="SellEndDate" bindMode="TwoWay" [converter]="dateConverter"
+               [class.p-invalid]="fieldErrors('SellEndDate').length > 0"
+               [attr.aria-invalid]="fieldErrors('SellEndDate').length > 0"
+               [attr.aria-describedby]="fieldErrors('SellEndDate').length ? 'product-sell-end-error' : null" />
+        <small id="product-sell-end-error" class="p-error field-error" *ngIf="fieldErrors('SellEndDate').length">{{ fieldErrors('SellEndDate').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-6">
+        <label for="product-discontinued" class="field-label">Discontinued date</label>
+        <input id="product-discontinued" type="date" class="p-inputtext w-full"
+               formControlName="DiscontinuedDate" bind="DiscontinuedDate" bindMode="TwoWay" [converter]="dateConverter"
+               [class.p-invalid]="fieldErrors('DiscontinuedDate').length > 0"
+               [attr.aria-invalid]="fieldErrors('DiscontinuedDate').length > 0"
+               [attr.aria-describedby]="fieldErrors('DiscontinuedDate').length ? 'product-discontinued-error' : null" />
+        <small id="product-discontinued-error" class="p-error field-error" *ngIf="fieldErrors('DiscontinuedDate').length">{{ fieldErrors('DiscontinuedDate').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-4">
+        <label for="product-color" class="field-label">Color</label>
+        <input id="product-color" pInputText type="text" class="w-full" formControlName="Color" bind="Color" bindMode="TwoWay"
+               maxlength="15" autocomplete="off"
+               [class.p-invalid]="fieldErrors('Color').length > 0"
+               [attr.aria-invalid]="fieldErrors('Color').length > 0"
+               [attr.aria-describedby]="fieldErrors('Color').length ? 'product-color-error' : null" />
+        <small id="product-color-error" class="p-error field-error" *ngIf="fieldErrors('Color').length">{{ fieldErrors('Color').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-4">
+        <label for="product-size" class="field-label">Size</label>
+        <input id="product-size" pInputText type="text" class="w-full" formControlName="Size" bind="Size" bindMode="TwoWay"
+               maxlength="5" autocomplete="off"
+               [class.p-invalid]="fieldErrors('Size').length > 0"
+               [attr.aria-invalid]="fieldErrors('Size').length > 0"
+               [attr.aria-describedby]="fieldErrors('Size').length ? 'product-size-error' : null" />
+        <small id="product-size-error" class="p-error field-error" *ngIf="fieldErrors('Size').length">{{ fieldErrors('Size').join(' ') }}</small>
+      </div>
+
+      <div class="form-field col-12 md:col-4">
+        <label for="product-weight" class="field-label">Weight</label>
+        <input id="product-weight" pInputText type="text" inputmode="decimal" class="w-full"
+               formControlName="Weight" bind="Weight" bindMode="TwoWay" [converter]="decimalConverter"
+               autocomplete="off"
+               [class.p-invalid]="fieldErrors('Weight').length > 0"
+               [attr.aria-invalid]="fieldErrors('Weight').length > 0"
+               [attr.aria-describedby]="fieldErrors('Weight').length ? 'product-weight-error' : null" />
+        <small id="product-weight-error" class="p-error field-error" *ngIf="fieldErrors('Weight').length">{{ fieldErrors('Weight').join(' ') }}</small>
+      </div>
+    </div>
+  </form>
+
+  <ng-template pTemplate="footer">
+    <button pButton pRipple type="button" icon="pi pi-times" label="Cancel" class="p-button-text" (click)="cancel()"></button>
+    <button pButton pRipple type="button" icon="pi pi-check" label="Save" (click)="save()" [disabled]="hasErrors"></button>
+  </ng-template>
+</p-dialog>

@@ -1,16 +1,22 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, Optional, SkipSelf } from '@angular/core';
+import { BehaviorSubject, Observable } from 'rxjs';
+import { MessageService } from 'primeng/api';
 import {
   BaseObject,
+  DataQuery,
   DataView,
   IColumn,
   IQueryResult,
   IRowData,
   Utils
 } from 'jriapp-lib';
-import { DbContext, KeyValDictionary, KeyValListItem, Product, ProductCategory } from "../db/adwDB";
+import { DbContext, KeyValDictionary, KeyValListItem, Product, ProductCategory, ProductModel } from "../db/adwDB";
 
 const utils = Utils;
+
+/** Default SellStartDate for new products: inside the metadata range 2000-01-01..2025-01-01. */
+export const DEFAULT_SELL_START_DATE = new Date(2000, 0, 1);
 
 export interface IOptions {
   service_url: string;
@@ -71,7 +77,6 @@ export class Filter extends BaseObject {
     // need to refresh it (because the dictionary was already filled, and the data is not changed)
     this._testDictVw.refreshSync();
 
-
     //filters top level product categories
     this._parentCategories = new DataView<ProductCategory>(
       {
@@ -129,9 +134,28 @@ export class AdwService {
   private _initPromise: Promise<any>;
   private _filter: Filter | null = null;
 
+  private _pageIndex = 0;
+  private _pageSize = 50;
+  private _sort: { field: string; order: number } | null = null;
+  private _searchTerm = '';
+  private _categoryIds: number[] | null = null;
+
+  private readonly _changeCountSubject = new BehaviorSubject<number>(0);
+  private readonly _isSubmittingSubject = new BehaviorSubject<boolean>(false);
+  private readonly _isBusySubject = new BehaviorSubject<boolean>(false);
+  private readonly _productsCountSubject = new BehaviorSubject<number>(0);
+  private readonly _loadedSubject = new BehaviorSubject<boolean>(false);
+
+  readonly changeCount$: Observable<number> = this._changeCountSubject.asObservable();
+  readonly isSubmitting$: Observable<boolean> = this._isSubmittingSubject.asObservable();
+  readonly isBusy$: Observable<boolean> = this._isBusySubject.asObservable();
+  readonly productsCount$: Observable<number> = this._productsCountSubject.asObservable();
+  readonly loaded$: Observable<boolean> = this._loadedSubject.asObservable();
+
   constructor(
     @Optional() @SkipSelf() existingService: AdwService,
-    private readonly http: HttpClient
+    private readonly http: HttpClient,
+    private readonly messageService: MessageService
   ) {
     if (existingService) {
       throw Error(
@@ -147,113 +171,220 @@ export class AdwService {
       serviceUrl: options.service_url,
       http: http
     }).then(() => {
-      this.dbSet.addOnEndEdit(function (args) {
-        // NOOP
-      }, self.uniqueID);
-
-      this.dbSet.addOnFill(function (args) {
-        // NOOP
-      }, self.uniqueID);
-
-      this.dbContext.objEvents.onProp('isHasChanges', function (args) {
-        // NOOP
-      }, self.uniqueID);
-
-      this.dbContext.addOnError(function (args) {
-        console.error(args.error);
-      }, self.uniqueID);
+      this._bindEvents();
     });
   }
 
-  async loadStaticData() {
+  private _bindEvents(): void {
+    const ctx = this.dbContext;
+    const dbSet = this.dbSet;
+
+    ctx.addOnError(args => {
+      this.notifyError(args.error);
+    }, this.uniqueID);
+
+    ctx.addOnSubmitError(args => {
+      args.isHandled = true;
+      this.notifyError(args.error);
+    }, this.uniqueID);
+
+    ctx.addOnSubmitted(() => {
+      this.messageService.add({
+        severity: 'success',
+        summary: 'Saved',
+        detail: 'Changes were saved.'
+      });
+    }, this.uniqueID);
+
+    ctx.objEvents.onProp('isHasChanges', () => this._refreshChangeCount(), this.uniqueID);
+    ctx.objEvents.onProp('isSubmiting', () => {
+      this._isSubmittingSubject.next(ctx.isSubmiting);
+      this._notifyBusy();
+    }, this.uniqueID);
+
+    dbSet.objEvents.onProp('isLoading', () => this._notifyBusy(), this.uniqueID);
+    dbSet.addOnTotalCountChanged(() => this._productsCountSubject.next(dbSet.totalCount), this.uniqueID);
+    dbSet.addOnStatusChanged(() => this._refreshChangeCount(), this.uniqueID);
+    dbSet.addOnCollChanged(() => {
+      this._refreshChangeCount();
+      this._productsCountSubject.next(dbSet.totalCount);
+    }, this.uniqueID);
+    dbSet.addOnLoaded(() => {
+      this._refreshChangeCount();
+      this._productsCountSubject.next(dbSet.totalCount);
+      this._loadedSubject.next(true);
+    }, this.uniqueID);
+  }
+
+  private _refreshChangeCount(): void {
+    let count = 0;
+    try {
+      count = this.dbSet._getInternal().getChanges().length;
+    } catch {
+      count = 0;
+    }
+    if (this._changeCountSubject.value !== count) {
+      this._changeCountSubject.next(count);
+    }
+  }
+
+  private _notifyBusy(): void {
+    const busy = this.isBusy;
+    if (this._isBusySubject.value !== busy) {
+      this._isBusySubject.next(busy);
+    }
+  }
+
+  private _errorText(error: unknown): string {
+    if (error instanceof Error) {
+      return error.message || error.name;
+    }
+    if (error && typeof error === 'object' && 'message' in error) {
+      return String((error as { message: unknown }).message);
+    }
+    return String(error);
+  }
+
+  private notifyError(error: unknown): void {
+    this.messageService.add({
+      severity: 'error',
+      summary: 'Operation failed',
+      detail: this._errorText(error),
+      life: 8000
+    });
+  }
+
+  async loadStaticData(): Promise<void> {
+    if (this._filter) {
+      return;
+    }
     this._filter = new Filter(this.dbContext);
 
-    console.log("dictionary", this.filter!.testDict.items);
-    console.log("dataview", this.filter!.testDictVw.items);
-
-
     const url = this.dbContext.getUrl('static');
-    const promise = new Promise<IStaticData>((resolve, reject) => {
-      this.http.get(url).subscribe(
-        (res) => resolve(res as unknown as IStaticData), // success path
-        err => reject(err) // error path
-      );
+    const staticData = await new Promise<IStaticData>((resolve, reject) => {
+      this.http.get(url).subscribe({
+        next: res => resolve(res as unknown as IStaticData),
+        error: err => reject(err)
+      });
     });
-    const staticData = await promise;
-
-    // subscribe to the dataview refreshed event
-    this.filter!.parentCategories.addOnViewRefreshed((args) => {
-      if (this.filter!.parentCategories.moveFirst()) {
-        do {
-          const parentItem = this.filter!.parentCategories.currentItem;
-          this.filter!.parentCategoryId = parentItem?.ProductCategoryId ?? null;
-
-          console.log(`parentCategory: ${this.filter!.parentCategoryId}) ${parentItem?.Name}`, this.filter!.childCategories.items);
-        } while (this.filter!.parentCategories.moveNext());
-      }
-
-    }, this.uniqueID);
 
     this.dbContext.dbSets.ProductModel.fillData(staticData.ProductModelData);
     // when we fill the data (when data changed), the dataview based on this dataset is automatically refreshed
     this.dbContext.dbSets.ProductCategory.fillData(staticData.ProductCategoryData);
   }
 
-  load(pageIndex: number = 0, pageSize: number): Promise<IQueryResult<Product>> {
-    const self = this, query = self.dbSet.createReadProductQuery({ param1: [0], param2: "test" });
-    query.isClearPrevData = true;
-    query.isPagingEnabled = true;
-    query.loadPageCount = 1;
-    query.pageIndex = pageIndex;
-    query.pageSize = pageSize;
-    query
-      .orderBy('Name')
-      .thenBy('SellStartDate', 'DESC');
-    let promise = query.load();
-    return promise;
-  }
-
-  pageChanged(pageIndex: number = 0, pageSize: number) {
-    const self = this;
-    self.dbSet.pageSize = pageSize;
-    self.dbSet.pageIndex = pageIndex;
-  }
-
-  sortChanged(field: string, order: number): Promise<IQueryResult<Product>> {
-    const self = this, query = self.dbSet.query;
-    if (!!field) {
-      query.clearSort();
-      query.pageIndex = 0;
-      query.orderBy(field, order > 0 ? 'DESC' : 'ASC');
-      // console.log(query.sortInfo);
+  private _createProductQuery(): DataQuery<Product> {
+    const query = this.dbSet.createReadProductQuery({ param1: [0], param2: "test" });
+    if (this._sort) {
+      query.orderBy(this._sort.field, this._sort.order > 0 ? 'ASC' : 'DESC');
     }
     else {
       query
         .orderBy('Name')
         .thenBy('SellStartDate', 'DESC');
     }
+    if (this._searchTerm) {
+      query.where('Name', 'Contains', this._searchTerm);
+    }
+    if (this._categoryIds && this._categoryIds.length) {
+      query.where('ProductCategoryId', 'Equals', this._categoryIds);
+    }
+    return query;
+  }
+
+  load(pageIndex: number = 0, pageSize?: number): Promise<IQueryResult<Product>> {
+    const size = pageSize ?? this._pageSize;
+    this._pageIndex = pageIndex;
+    this._pageSize = size;
+    const query = this._createProductQuery();
+    query.isClearPrevData = true;
+    query.isPagingEnabled = true;
+    query.loadPageCount = 1;
+    query.pageIndex = pageIndex;
+    query.pageSize = size;
     return query.load();
   }
 
-  submit(): Promise<any> {
-    const self = this;
-    return self.dbContext.submitChanges();
+  pageChanged(pageIndex: number = 0, pageSize?: number): void {
+    const size = pageSize ?? this._pageSize;
+    this._pageIndex = pageIndex;
+    this._pageSize = size;
+    this.dbSet.pageSize = size;
+    this.dbSet.pageIndex = pageIndex;
   }
-  get initPromise() {
+
+  sortChanged(field: string, order: number): Promise<IQueryResult<Product>> {
+    this._sort = field ? { field, order } : null;
+    return this.load(0, this._pageSize);
+  }
+
+  refreshCurrentPage(): Promise<IQueryResult<Product>> {
+    return this.load(this._pageIndex, this._pageSize);
+  }
+
+  setSearch(term: string): void {
+    this._searchTerm = (term ?? '').trim();
+  }
+
+  setCategoryFilter(categoryIds: number[] | null): void {
+    this._categoryIds = categoryIds && categoryIds.length ? categoryIds : null;
+  }
+
+  clearProductFilters(): void {
+    this._searchTerm = '';
+    this._categoryIds = null;
+  }
+
+  newProduct(): Product {
+    const item = this.dbSet.addNew() as Product;
+    item.ListPrice = 0;
+    item.StandardCost = 0;
+    item.SellStartDate = new Date(DEFAULT_SELL_START_DATE.getTime());
+    return item;
+  }
+
+  deleteProduct(item: Product): boolean {
+    return item._aspect.deleteItem();
+  }
+
+  submit(): Promise<void> {
+    return this.dbContext.submitChanges();
+  }
+
+  reject(): void {
+    this.dbContext.rejectChanges();
+  }
+
+  get initPromise(): Promise<any> {
     return this._initPromise;
   }
-  get dbContext() { return this._dbContext; }
+  get dbContext(): DbContext { return this._dbContext; }
   get dbSet() { return this._dbContext.dbSets.Product; }
   get currentItem(): Product | null {
     return this.dbSet.currentItem;
   }
-  get isHasChanges() {
+  get isHasChanges(): boolean {
     return this.dbContext.isHasChanges;
   }
-  get uniqueID() {
+  get isSubmitting(): boolean {
+    return this.dbContext.isSubmiting;
+  }
+  get isBusy(): boolean {
+    return this.dbSet.isLoading || this.dbContext.isBusy;
+  }
+  get uniqueID(): string {
     return this._uniqueID;
   }
-  get filter() {
+  get filter(): Filter | null {
     return this._filter;
+  }
+  get categories(): ProductCategory[] {
+    return this.dbContext.dbSets.ProductCategory.items as ProductCategory[];
+  }
+  get productModels(): ProductModel[] {
+    return this.dbContext.dbSets.ProductModel.items as ProductModel[];
+  }
+  get pageSize(): number {
+    return this._pageSize;
   }
 }

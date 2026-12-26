@@ -113,12 +113,9 @@ namespace RIAPP.DataService.Utils
         {
             string[] parts = propertyName.Split('.');
 
+            // Dictionary-backed (Expando) entities treat an absent key as a null value;
+            // only the submitted fields exist in the dictionary (e.g. auto-generated keys are absent).
             bool isOk = obj.TryGetValue(propertyName, out object propValue);
-
-            if (!isOk && throwErrors)
-            {
-                throw new Exception(string.Format(ErrorStrings.ERR_PROPERTY_IS_MISSING, obj.GetType().Name, propertyName));
-            }
 
             if (!isOk)
             {
