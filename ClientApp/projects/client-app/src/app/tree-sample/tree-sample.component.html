@@ -1,23 +1,128 @@
-<div class="content" *ngIf="initialized$ | async as ok; else loading">
-  <div>
-    <div style="padding: 5px; background-color:aqua;">
-      folders count: {{count$ | async}}
+<div class="tree-page">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">Folder tree</h1>
+      <p class="page-subtitle">Read-only view of the backend content root</p>
+      <p class="page-subtitle counts" *ngIf="initialized">
+        {{ rootCount }} root {{ rootCount === 1 ? 'item' : 'items' }} ·
+        {{ loadedCount }} {{ loadedCount === 1 ? 'node' : 'nodes' }} loaded
+      </p>
     </div>
-    <ul>
-      <li *ngFor='let item of  items$ | async'>
-        <span [ngClass]="{ 'hasSubDirs' : item.HasSubDirs }" (click)="onItemClicked($event, item)">{{item.Name}}</span>
-        <ul>
-          <li *ngFor='let child of item.exProp.items$ | async'>
-            <span (click)="onItemClicked($event, child)">{{child.Name}}</span>
-          </li>
-        </ul>
-      </li>
-    </ul>
+  </header>
+
+  <div *ngIf="!initialized; else ready" class="loading-block">
+    <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+    <span>Loading folder tree...</span>
   </div>
-</div>
-  
-  <ng-template #loading>
-    <div class="content" role="main">
-      Loading stuff...
+
+  <ng-template #ready>
+    <p-toolbar styleClass="tree-toolbar">
+      <ng-template pTemplate="start">
+        <div class="toolbar-filters">
+          <span class="p-input-icon-left filter-box">
+            <i class="pi pi-search" aria-hidden="true"></i>
+            <input pInputText id="tree-filter" name="tree-filter" type="text"
+                   placeholder="Filter loaded nodes"
+                   [ngModel]="filterTerm" (ngModelChange)="onFilterChange($event)"
+                   [disabled]="isLoading"
+                   aria-label="Filter loaded folders and files by name" />
+          </span>
+          <button *ngIf="filterTerm" pButton pRipple type="button" icon="pi pi-times"
+                  class="p-button-rounded p-button-text p-button-sm"
+                  aria-label="Clear filter" pTooltip="Clear filter"
+                  (click)="clearFilter()" [disabled]="isLoading"></button>
+          <div class="show-files">
+            <p-inputSwitch inputId="tree-show-files" name="tree-show-files"
+                           [ngModel]="includeFiles" (ngModelChange)="onIncludeFilesChange($event)"
+                           [disabled]="isLoading"></p-inputSwitch>
+            <label for="tree-show-files">Show files</label>
+          </div>
+        </div>
+      </ng-template>
+      <ng-template pTemplate="end">
+        <div class="toolbar-actions">
+          <button pButton pRipple type="button" icon="pi pi-refresh" label="Refresh"
+                  (click)="onRefresh()" [disabled]="isLoading"
+                  pTooltip="Reload the root folders"></button>
+          <button pButton pRipple type="button" icon="pi pi-angle-double-down" label="Expand all"
+                  (click)="onExpandAll()" [disabled]="isLoading || nodes.length === 0"
+                  pTooltip="Load and expand the whole tree"></button>
+          <button pButton pRipple type="button" icon="pi pi-angle-double-up" label="Collapse all"
+                  (click)="onCollapseAll()" [disabled]="isLoading || nodes.length === 0"
+                  pTooltip="Collapse all expanded branches"></button>
+        </div>
+      </ng-template>
+    </p-toolbar>
+
+    <div class="tree-layout">
+      <section class="surface-card tree-card" aria-label="Folder tree">
+        <div class="card-header">
+          <h2 class="card-title">Folders</h2>
+          <span class="tree-hint" *ngIf="filterTerm">Filtering loaded nodes: "{{ filterTerm }}"</span>
+        </div>
+        <p-tree
+          [value]="visibleNodes"
+          selectionMode="single"
+          [selection]="selectedNode"
+          (selectionChange)="onSelectionChange($event)"
+          [metaKeySelection]="true"
+          [loading]="isLoading"
+          scrollHeight="480px"
+          styleClass="folder-tree"
+          ariaLabel="Folder tree"
+          (onNodeExpand)="onNodeExpand($event)"
+          (onNodeCollapse)="onNodeCollapse($event)">
+          <ng-template pTemplate="default" let-node>
+            <span class="node-label" [class.node-file]="node.data && !node.data.isFolder"
+                  (dblclick)="onNodeDblClick(node, $event)">
+              <span class="node-name">{{ node.label }}</span>
+              <i *ngIf="node.loading" class="pi pi-spin pi-spinner node-spinner"
+                 aria-label="Loading children" title="Loading..."></i>
+            </span>
+          </ng-template>
+          <ng-template pTemplate="empty">
+            <div class="tree-empty">
+              <i [class]="filterTerm ? 'pi pi-search' : 'pi pi-folder-open'" aria-hidden="true"></i>
+              <span>{{ filterTerm ? 'No matching folders.' : 'No folders found in the content root.' }}</span>
+            </div>
+          </ng-template>
+        </p-tree>
+      </section>
+
+      <section class="surface-card details-card" aria-label="Selected item details">
+        <div class="card-header">
+          <h2 class="card-title">Details</h2>
+        </div>
+        <ng-container *ngIf="selectedData; else noSelection">
+          <div class="details-heading">
+            <i [class]="selectedData.isFolder ? 'pi pi-folder' : 'pi pi-file'" aria-hidden="true"></i>
+            <h3>{{ selectedData.name }}</h3>
+          </div>
+          <nav class="breadcrumb" *ngIf="breadcrumbParts.length > 0" aria-label="Full path">
+            <ng-container *ngFor="let part of breadcrumbParts; let last = last">
+              <span class="crumb" [class.crumb-last]="last">{{ part }}</span>
+              <i *ngIf="!last" class="pi pi-angle-right crumb-sep" aria-hidden="true"></i>
+            </ng-container>
+          </nav>
+          <dl class="details-list">
+            <dt>Type</dt>
+            <dd>{{ selectedData.isFolder ? 'Folder' : 'File' }}</dd>
+            <dt>Full path</dt>
+            <dd class="mono">{{ selectedData.fullPath }}</dd>
+            <dt>Level</dt>
+            <dd>{{ selectedData.level }}</dd>
+            <dt>Has subfolders</dt>
+            <dd>{{ selectedData.hasSubDirs ? 'Yes' : 'No' }}</dd>
+            <ng-container *ngIf="selectedData.isFolder">
+              <dt>Loaded children</dt>
+              <dd>{{ selectedChildCount === null ? 'Not loaded' : selectedChildCount }}</dd>
+            </ng-container>
+          </dl>
+        </ng-container>
+        <ng-template #noSelection>
+          <p class="empty-hint">Select a folder to see details.</p>
+        </ng-template>
+      </section>
     </div>
   </ng-template>
+</div>

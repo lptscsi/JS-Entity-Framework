@@ -30,6 +30,8 @@ import { TooltipModule } from 'primeng/tooltip';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TabMenuModule } from 'primeng/tabmenu';
 import { DropdownModule } from 'primeng/dropdown';
+import { TreeModule } from 'primeng/tree';
+import { InputSwitchModule } from 'primeng/inputswitch';
 import { MessageService, ConfirmationService } from 'primeng/api';
 
 import { AppRoutingModule } from './app-routing.module';
@@ -80,7 +82,9 @@ import {
     TooltipModule,
     ProgressSpinnerModule,
     TabMenuModule,
-    DropdownModule
+    DropdownModule,
+    TreeModule,
+    InputSwitchModule
   ],
   providers: [MessageService, ConfirmationService],
   bootstrap: [AppComponent]

@@ -1,40 +1,122 @@
 import { Injectable, Optional, SkipSelf } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
-import { DataView, Utils } from "jriapp-lib";
-import * as FOLDER_DB from "../db/folderDB";
-import { ExProps } from "../db/ExProps";
+import { MessageService, TreeNode } from 'primeng/api';
 import { HttpClient } from '@angular/common/http';
+import * as FOLDER_DB from "../db/folderDB";
+import { ExProps, infoType } from "../db/ExProps";
 
-const utils = Utils;
+export interface FolderNodeData {
+  item: FOLDER_DB.FileSystemObject;
+  name: string;
+  fullPath: string;
+  level: number;
+  isFolder: boolean;
+  hasSubDirs: boolean;
+  parentKey: string | null;
+}
 
-export interface IFileSystemObject extends FOLDER_DB.FileSystemObject {
-  readonly exProp: ExProps;
+export function toFolderNodeData(item: FOLDER_DB.FileSystemObject): FolderNodeData {
+  let fullPath: string;
+  try {
+    fullPath = item.fullPath ?? item.Name;
+  }
+  catch {
+    fullPath = item.Name;
+  }
+  return {
+    item,
+    name: item.Name,
+    fullPath,
+    level: item.Level,
+    isFolder: !!item.IsFolder,
+    hasSubDirs: !!item.HasSubDirs,
+    parentKey: item.ParentKey ?? null
+  };
+}
+
+export function toFolderTreeNode(item: FOLDER_DB.FileSystemObject): TreeNode<FolderNodeData> {
+  const data = toFolderNodeData(item);
+  const isBranch = data.isFolder && data.hasSubDirs;
+  return {
+    key: item.Key,
+    label: data.name,
+    data,
+    icon: data.isFolder ? undefined : 'pi pi-file',
+    collapsedIcon: data.isFolder ? 'pi pi-folder' : undefined,
+    expandedIcon: data.isFolder ? 'pi pi-folder-open' : undefined,
+    leaf: !isBranch,
+    expanded: false,
+    selectable: true
+  };
+}
+
+export function mapFolderItemsToNodes(items: FOLDER_DB.FileSystemObject[]): TreeNode<FolderNodeData>[] {
+  return (items ?? []).map(item => toFolderTreeNode(item));
+}
+
+/**
+ * Builds a nested tree from a single ReadAll response using ParentKey -> Key links.
+ * All keys in one response are consistent, so the whole tree can be expanded safely.
+ */
+export function buildFolderTree(items: FOLDER_DB.FileSystemObject[], expanded = true): TreeNode<FolderNodeData>[] {
+  const list = items ?? [];
+  const nodeByKey = new Map<string, TreeNode<FolderNodeData>>();
+  for (const item of list) {
+    nodeByKey.set(item.Key, toFolderTreeNode(item));
+  }
+
+  const roots: TreeNode<FolderNodeData>[] = [];
+  for (const item of list) {
+    const node = nodeByKey.get(item.Key)!;
+    const parent = item.ParentKey ? nodeByKey.get(item.ParentKey) : undefined;
+    if (parent) {
+      if (!parent.children) {
+        parent.children = [];
+      }
+      parent.children.push(node);
+      parent.leaf = false;
+    }
+    else {
+      roots.push(node);
+    }
+  }
+
+  if (expanded) {
+    const expandAll = (nodes: TreeNode<FolderNodeData>[]) => {
+      for (const node of nodes) {
+        if (node.children && node.children.length > 0) {
+          node.expanded = true;
+          expandAll(node.children);
+        }
+      }
+    };
+    expandAll(roots);
+  }
+  return roots;
 }
 
 export interface IOptions {
   service_url: string;
 }
 
-class RootDataView extends DataView<FOLDER_DB.FileSystemObject> {
-}
-
 @Injectable({
   providedIn: 'root',
 })
 export class FolderService {
-  private count: BehaviorSubject<number> = new BehaviorSubject<number>(0);
-  private items: BehaviorSubject<IFileSystemObject[]> = new BehaviorSubject<IFileSystemObject[]>([]);
+  private readonly _isLoading = new BehaviorSubject<boolean>(false);
+  private readonly _error = new BehaviorSubject<string | null>(null);
   private _dbSet: FOLDER_DB.FileSystemObjectDb | null = null;
   private _dbContext: FOLDER_DB.DbContext;
-  private _rootView: DataView<FOLDER_DB.FileSystemObject> | null = null;
-  private _initPromise: Promise<any>;
+  private _initPromise: Promise<void>;
+  private pendingLoads = 0;
 
-  count$: Observable<number> = this.count.asObservable();
-  items$: Observable<IFileSystemObject[]> = this.items.asObservable();
+  readonly isLoading$: Observable<boolean> = this._isLoading.asObservable();
+  readonly error$: Observable<string | null> = this._error.asObservable();
 
   constructor(
     @Optional() @SkipSelf() existingService: FolderService,
-    private readonly http: HttpClient) {
+    private readonly http: HttpClient,
+    private readonly messageService: MessageService) {
     if (existingService) {
       throw Error(
         'The service has already been provided in the app. Avoid providing it again in child modules'
@@ -43,111 +125,159 @@ export class FolderService {
     const self = this, options: IOptions = { service_url: "/api/folders" };
 
     this._dbContext = new FOLDER_DB.DbContext();
-    this._initPromise = self.dbContext!.initialize({
+    this._initPromise = this._dbContext.initialize({
       serviceUrl: options.service_url,
       http: http
     }).then(() => {
-      self._dbSet = self.dbContext!.dbSets.FileSystemObject;
+      self._dbSet = self._dbContext.dbSets.FileSystemObject;
 
-      self._dbContext!.dbSets.FileSystemObject.defineFullPathField(function (item) {
+      self._dbSet.defineFullPathField(function (item) {
         return self.getFullPath(item);
       });
 
-      self._dbContext!.dbSets.FileSystemObject.defineExtraPropsField(function (item) {
+      self._dbSet.defineExtraPropsField(function (item) {
         let res = <ExProps>item._aspect.getCustomVal("exprop");
         if (!res) {
-          res = new ExProps(item, self.dbContext!);
+          res = new ExProps(item, self._dbContext);
           item._aspect.setCustomVal("exprop", res);
-          res.addOnClicked((args) => {
-            console.log("clicked", args.item.Name);
-          });
-          res.addOnDblClicked((args) => {
-            console.log("double clicked", args.item.Name);
-          });
         }
-
         return res;
       });
-
-      this._rootView = this.createDataView();
+    }).catch(err => {
+      this.notifyError(err);
+      throw err;
     });
   }
-  private createDataView() {
-    const self = this;
-    let res = new RootDataView(
-      {
-        dataSource: self._dbSet!,
-        fn_filter: (item) => {
-          return item.Level == 0;
-        }
-      });
-    return res;
-  }
+
   private _getFullPath(item: FOLDER_DB.FileSystemObject, path: string | null): string {
-    const self = this;
     let part: string;
-    if (utils.check.isNt(path))
-      path = '';
-    if (!path)
+    if (!path) {
       part = '';
-    else
+    }
+    else {
       part = '\\' + path;
-    let parent = <FOLDER_DB.FileSystemObject>self.dbContext!.associations.getChildToParent().getParentItem(item);
+    }
+    const parent = <FOLDER_DB.FileSystemObject>this._dbContext.associations.getChildToParent().getParentItem(item);
     if (!parent) {
       return item.Name + part;
     }
     else {
-      return self._getFullPath(parent, item.Name + part);
+      return this._getFullPath(parent, item.Name + part);
     }
   }
-  getFullPath(item: FOLDER_DB.FileSystemObject) {
+
+  getFullPath(item: FOLDER_DB.FileSystemObject): string {
     return this._getFullPath(item, null);
   }
-  async loadRootFolder() {
-    const self = this, query = self._dbSet!.createReadRootQuery({ includeFiles: false, infoType: "BASE_ROOT" });
-    query.isClearPrevData = true;
-    let res = await query.load();
-    console.log("ROOT LOADED: ", res.items.length);
-    setTimeout(() => {
-      self._onLoaded();
+
+  private requireDbSet(): FOLDER_DB.FileSystemObjectDb {
+    if (!this._dbSet) {
+      throw new Error('Folder service is not initialized');
+    }
+    return this._dbSet;
+  }
+
+  private beginLoad(): void {
+    this.pendingLoads += 1;
+    if (!this._isLoading.value) {
+      this._isLoading.next(true);
+    }
+  }
+
+  private endLoad(): void {
+    this.pendingLoads = Math.max(0, this.pendingLoads - 1);
+    if (this.pendingLoads === 0) {
+      this._isLoading.next(false);
+    }
+  }
+
+  async loadRoot(includeFiles: boolean): Promise<TreeNode<FolderNodeData>[]> {
+    const dbSet = this.requireDbSet();
+    this.beginLoad();
+    try {
+      const query = dbSet.createReadRootQuery({ includeFiles, infoType });
+      query.isClearPrevData = true;
+      const res = await query.load();
+      this._error.next(null);
+      return mapFolderItemsToNodes(res.items ?? []);
+    }
+    catch (err) {
+      this.notifyError(err);
+      throw err;
+    }
+    finally {
+      this.endLoad();
+    }
+  }
+
+  async loadChildren(parentItem: FOLDER_DB.FileSystemObject, includeFiles: boolean): Promise<TreeNode<FolderNodeData>[]> {
+    const dbSet = this.requireDbSet();
+    this.beginLoad();
+    try {
+      const query = dbSet.createReadChildrenQuery({
+        parentKey: parentItem.Key,
+        level: parentItem.Level + 1,
+        path: parentItem.fullPath ?? '',
+        includeFiles,
+        infoType
+      });
+      query.isClearPrevData = false;
+      const res = await query.load();
+      this._error.next(null);
+      return mapFolderItemsToNodes(res.items ?? []);
+    }
+    catch (err) {
+      this.notifyError(err);
+      throw err;
+    }
+    finally {
+      this.endLoad();
+    }
+  }
+
+  async loadAll(includeFiles: boolean): Promise<TreeNode<FolderNodeData>[]> {
+    const dbSet = this.requireDbSet();
+    this.beginLoad();
+    try {
+      const query = dbSet.createReadAllQuery({ includeFiles, infoType });
+      query.isClearPrevData = true;
+      const res = await query.load();
+      this._error.next(null);
+      return buildFolderTree(res.items ?? []);
+    }
+    catch (err) {
+      this.notifyError(err);
+      throw err;
+    }
+    finally {
+      this.endLoad();
+    }
+  }
+
+  private errorText(error: unknown): string {
+    if (error instanceof Error) {
+      return error.message || error.name;
+    }
+    if (error && typeof error === 'object' && 'message' in error) {
+      return String((error as { message: unknown }).message);
+    }
+    return String(error);
+  }
+
+  private notifyError(error: unknown): void {
+    const detail = this.errorText(error);
+    this._error.next(detail);
+    this.messageService.add({
+      severity: 'error',
+      summary: 'Folder request failed',
+      detail,
+      life: 8000
     });
   }
-  loadAll() {
-    const self = this, query = self._dbSet!.createReadAllQuery({ includeFiles: false, infoType: "BASE_ROOT" });
-    query.isClearPrevData = true;
-    let promise = query.load();
-    return promise;
-  }
-  private _onLoaded() {
-    try {
-      const topLevel = this.rootView!.items.map(item => {
-        let vals = item._aspect.vals;
-        try {
-          utils.sys.setProp(vals, "exProp", item.ExtraProps);
-        }
-        catch (err) {
-          console.log(err);
-          throw err;
-        }
-        return <IFileSystemObject>vals;
-      });
 
-      this.items.next(topLevel);
-      this.setCount(topLevel.length);
-    }
-    catch (ex) {
-      throw ex;
-    }
-  }
-
-  setCount(countVal: number) {
-    this.count.next(countVal);
-  }
-
-  get initPromise() {
+  get initPromise(): Promise<void> {
     return this._initPromise;
   }
   get dbContext() { return this._dbContext; }
   get dbSet() { return this._dbSet; }
-  get rootView() { return this._rootView; }
 }

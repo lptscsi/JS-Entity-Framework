@@ -22,7 +22,9 @@ Two independent processes in one repository:
   `projects/client-app`). The app is an NgModule app: `AppComponent` renders the header/Menubar shell;
   `/db` is a tab shell (`app/db-sample/db-shell`) with the editable Products workspace
   (`app/db-sample/products`) + `ProductEditorDialogComponent` and read-only Product Categories/Models views;
-  `/tree` and `/about` are the other pages.
+  `/tree` is a read-only PrimeNG folder tree (`app/tree-sample`) over the backend content root, backed by
+  `FolderService` (`services/folder.service.ts`) and `/api/folders` (`FolderBrowserService`); `/about` is the
+  other page.
 
 No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 
@@ -51,7 +53,8 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — app specs (`BindDirective`, product editor dialog).
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 21 app specs (`BindDirective`, 5
+  `ProductEditorDialogComponent`, 10 `TreeSampleComponent`, 5 `FolderService` tree-mapping helpers).
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
 ### Angular test notes
@@ -103,6 +106,16 @@ reverse-proxies `/api` to the backend.
   copies DB-generated `ProductId`/`ModifiedDate`/`Rowguid` back into the expando so the save response carries the
   new `serverKey`. New product rows default `SellStartDate` to `2000-01-01` because the metadata range is
   2000-01-01..2025-01-01.
+
+- The folder tree demo (`/tree`) is **read-only**: `FolderBrowserService.ExecuteChangeSet` and
+  `DeleteFileSystemObject` throw `NotImplementedException`; `FolderItem` has only `Key`, `ParentKey`, `Name`,
+  `Level`, `HasSubDirs`, `IsFolder`. Each `ReadRoot`/`ReadChildren`/`ReadAll` response generates fresh GUID
+  `Key`s, so keys are not stable across reloads: the tree rebuilds on Refresh / Show-files / Expand-all
+  (`ReadAll` returns the whole tree with internally consistent keys) and keeps loaded children cached on
+  collapse instead of deleting/re-fetching them. `ExProps` is still exported (referenced by the generated
+  `folderDB.ts` and `FolderBrowser.xml` `dataTypeName="ExProps"`) but is a minimal item wrapper; the tree uses
+  its own `FolderNodeData`/`TreeNode` mapping in `services/folder.service.ts`. `p-tree` node loading uses a
+  custom template spinner; root loading uses `p-tree` `[loading]` mask mode.
 
 ## Conventions
 
