@@ -1,0 +1,192 @@
+<p-dialog [visible]="visible"
+          (visibleChange)="onDialogVisibleChange($event)"
+          (onHide)="onHide()"
+          [modal]="true"
+          [draggable]="false"
+          [resizable]="false"
+          [style]="{ width: '780px' }"
+          [breakpoints]="{ '960px': '94vw' }"
+          styleClass="customer-editor-dialog">
+  <ng-template pTemplate="header">
+    <div class="dialog-header">
+      <span class="dialog-title">{{ dialogTitle }}</span>
+      <p-tag *ngIf="statusLabel" [value]="statusLabel" [severity]="statusSeverity"></p-tag>
+    </div>
+  </ng-template>
+
+  <form *ngIf="item" [formGroup]="customerForm" [datasource]="item" (ngSubmit)="save()" class="customer-form" novalidate>
+    <button type="submit" class="hidden-submit" tabindex="-1" aria-hidden="true"></button>
+
+    <div *ngIf="itemError" class="form-error-summary p-error" role="alert">{{ itemError }}</div>
+
+    <p class="dialog-meta" *ngIf="mode === 'edit' && customerId !== null">
+      Customer ID {{ customerId }}<span *ngIf="modifiedDate"> - Modified {{ modifiedDate | date: 'dd.MM.yyyy HH:mm' }}</span>
+    </p>
+
+    <section class="complex-preview-card" aria-label="CustomerName complex property preview">
+      <div class="complex-preview-header">
+        <h3 class="complex-preview-title">CustomerName <span class="complex-kind">complex property</span></h3>
+        <span class="complex-name">{{ computedName || '(no name)' }}</span>
+      </div>
+      <div class="complex-preview-grid">
+        <div><span class="preview-label">FirstName</span><span class="preview-value">{{ item.CustomerName.FirstName || '-' }}</span></div>
+        <div><span class="preview-label">MiddleName</span><span class="preview-value">{{ item.CustomerName.MiddleName || '-' }}</span></div>
+        <div><span class="preview-label">LastName</span><span class="preview-value">{{ item.CustomerName.LastName || '-' }}</span></div>
+        <div><span class="preview-label">Contact.EmailAddress</span><span class="preview-value">{{ item.CustomerName.Contact.EmailAddress || '-' }}</span></div>
+        <div><span class="preview-label">Contact.Phone</span><span class="preview-value">{{ item.CustomerName.Contact.Phone || '-' }}</span></div>
+        <div><span class="preview-label">Name (calculated)</span><span class="preview-value">{{ computedName || '-' }}</span></div>
+      </div>
+      <p class="complex-hint">
+        Bound by nested paths: <code>CustomerName.FirstName</code>, <code>CustomerName.MiddleName</code>,
+        <code>CustomerName.LastName</code>, <code>CustomerName.Contact.EmailAddress</code>,
+        <code>CustomerName.Contact.Phone</code>; <code>CustomerName.Name</code> is calculated.
+      </p>
+      <details class="complex-json">
+        <summary>Show CustomerName values / validation paths</summary>
+        <pre>{{ complexPropertyJson }}</pre>
+      </details>
+    </section>
+
+    <fieldset class="form-section">
+      <legend class="section-title">Customer name <span class="complex-kind">CustomerName</span></legend>
+      <div class="form-grid">
+        <div class="form-field col-12 md:col-4">
+          <label for="customer-first-name" class="field-label">First name <span class="required" aria-hidden="true">*</span></label>
+          <input id="customer-first-name" pInputText type="text" class="w-full" formControlName="FirstName"
+                 bind="CustomerName.FirstName" bindMode="TwoWay"
+                 maxlength="50" autocomplete="off" autofocus
+                 [class.p-invalid]="fieldErrors('CustomerName.FirstName').length > 0"
+                 [attr.aria-invalid]="fieldErrors('CustomerName.FirstName').length > 0"
+                 [attr.aria-describedby]="fieldErrors('CustomerName.FirstName').length ? 'customer-first-name-error' : null" />
+          <small id="customer-first-name-error" class="p-error field-error"
+                 *ngIf="fieldErrors('CustomerName.FirstName').length">{{ fieldErrors('CustomerName.FirstName').join(' ') }}</small>
+        </div>
+
+        <div class="form-field col-12 md:col-4">
+          <label for="customer-middle-name" class="field-label">Middle name</label>
+          <input id="customer-middle-name" pInputText type="text" class="w-full" formControlName="MiddleName"
+                 bind="CustomerName.MiddleName" bindMode="TwoWay"
+                 maxlength="50" autocomplete="off"
+                 [class.p-invalid]="fieldErrors('CustomerName.MiddleName').length > 0"
+                 [attr.aria-invalid]="fieldErrors('CustomerName.MiddleName').length > 0"
+                 [attr.aria-describedby]="fieldErrors('CustomerName.MiddleName').length ? 'customer-middle-name-error' : null" />
+          <small id="customer-middle-name-error" class="p-error field-error"
+                 *ngIf="fieldErrors('CustomerName.MiddleName').length">{{ fieldErrors('CustomerName.MiddleName').join(' ') }}</small>
+        </div>
+
+        <div class="form-field col-12 md:col-4">
+          <label for="customer-last-name" class="field-label">Last name <span class="required" aria-hidden="true">*</span></label>
+          <input id="customer-last-name" pInputText type="text" class="w-full" formControlName="LastName"
+                 bind="CustomerName.LastName" bindMode="TwoWay"
+                 maxlength="50" autocomplete="off"
+                 [class.p-invalid]="fieldErrors('CustomerName.LastName').length > 0"
+                 [attr.aria-invalid]="fieldErrors('CustomerName.LastName').length > 0"
+                 [attr.aria-describedby]="fieldErrors('CustomerName.LastName').length ? 'customer-last-name-error' : null" />
+          <small id="customer-last-name-error" class="p-error field-error"
+                 *ngIf="fieldErrors('CustomerName.LastName').length">{{ fieldErrors('CustomerName.LastName').join(' ') }}</small>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="form-section">
+      <legend class="section-title">Contact <span class="complex-kind">CustomerName.Contact</span></legend>
+      <div class="form-grid">
+        <div class="form-field col-12 md:col-6">
+          <label for="customer-email" class="field-label">Email address</label>
+          <input id="customer-email" pInputText type="text" inputmode="email" class="w-full" formControlName="EmailAddress"
+                 bind="CustomerName.Contact.EmailAddress" bindMode="TwoWay"
+                 maxlength="50" autocomplete="email"
+                 [class.p-invalid]="fieldErrors('CustomerName.Contact.EmailAddress').length > 0"
+                 [attr.aria-invalid]="fieldErrors('CustomerName.Contact.EmailAddress').length > 0"
+                 [attr.aria-describedby]="fieldErrors('CustomerName.Contact.EmailAddress').length ? 'customer-email-error' : null" />
+          <small id="customer-email-error" class="p-error field-error"
+                 *ngIf="fieldErrors('CustomerName.Contact.EmailAddress').length">{{ fieldErrors('CustomerName.Contact.EmailAddress').join(' ') }}</small>
+        </div>
+
+        <div class="form-field col-12 md:col-6">
+          <label for="customer-phone" class="field-label">Phone</label>
+          <input id="customer-phone" pInputText type="tel" class="w-full" formControlName="Phone"
+                 bind="CustomerName.Contact.Phone" bindMode="TwoWay"
+                 maxlength="25" autocomplete="tel"
+                 [class.p-invalid]="fieldErrors('CustomerName.Contact.Phone').length > 0"
+                 [attr.aria-invalid]="fieldErrors('CustomerName.Contact.Phone').length > 0"
+                 [attr.aria-describedby]="fieldErrors('CustomerName.Contact.Phone').length ? 'customer-phone-error' : null" />
+          <small id="customer-phone-error" class="p-error field-error"
+                 *ngIf="fieldErrors('CustomerName.Contact.Phone').length">{{ fieldErrors('CustomerName.Contact.Phone').join(' ') }}</small>
+          <small class="field-hint">Must not start with 000 (server validation).</small>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="form-section">
+      <legend class="section-title">Customer details</legend>
+      <div class="form-grid">
+        <div class="form-field col-12 md:col-6">
+          <label for="customer-company" class="field-label">Company</label>
+          <input id="customer-company" pInputText type="text" class="w-full" formControlName="CompanyName"
+                 bind="CompanyName" bindMode="TwoWay"
+                 maxlength="128" autocomplete="off"
+                 [class.p-invalid]="fieldErrors('CompanyName').length > 0"
+                 [attr.aria-invalid]="fieldErrors('CompanyName').length > 0"
+                 [attr.aria-describedby]="fieldErrors('CompanyName').length ? 'customer-company-error' : null" />
+          <small id="customer-company-error" class="p-error field-error"
+                 *ngIf="fieldErrors('CompanyName').length">{{ fieldErrors('CompanyName').join(' ') }}</small>
+        </div>
+
+        <div class="form-field col-12 md:col-6">
+          <label for="customer-sales-person" class="field-label">Sales person</label>
+          <input id="customer-sales-person" pInputText type="text" class="w-full" formControlName="SalesPerson"
+                 bind="SalesPerson" bindMode="TwoWay"
+                 maxlength="256" autocomplete="off"
+                 [class.p-invalid]="fieldErrors('SalesPerson').length > 0"
+                 [attr.aria-invalid]="fieldErrors('SalesPerson').length > 0"
+                 [attr.aria-describedby]="fieldErrors('SalesPerson').length ? 'customer-sales-person-error' : null" />
+          <small id="customer-sales-person-error" class="p-error field-error"
+                 *ngIf="fieldErrors('SalesPerson').length">{{ fieldErrors('SalesPerson').join(' ') }}</small>
+        </div>
+
+        <div class="form-field col-12 md:col-3">
+          <label for="customer-title" class="field-label">Title</label>
+          <input id="customer-title" pInputText type="text" class="w-full" formControlName="Title"
+                 bind="Title" bindMode="TwoWay"
+                 maxlength="8" autocomplete="off"
+                 [class.p-invalid]="fieldErrors('Title').length > 0"
+                 [attr.aria-invalid]="fieldErrors('Title').length > 0"
+                 [attr.aria-describedby]="fieldErrors('Title').length ? 'customer-title-error' : null" />
+          <small id="customer-title-error" class="p-error field-error"
+                 *ngIf="fieldErrors('Title').length">{{ fieldErrors('Title').join(' ') }}</small>
+        </div>
+
+        <div class="form-field col-12 md:col-3">
+          <label for="customer-suffix" class="field-label">Suffix</label>
+          <input id="customer-suffix" pInputText type="text" class="w-full" formControlName="Suffix"
+                 bind="Suffix" bindMode="TwoWay"
+                 maxlength="10" autocomplete="off"
+                 [class.p-invalid]="fieldErrors('Suffix').length > 0"
+                 [attr.aria-invalid]="fieldErrors('Suffix').length > 0"
+                 [attr.aria-describedby]="fieldErrors('Suffix').length ? 'customer-suffix-error' : null" />
+          <small id="customer-suffix-error" class="p-error field-error"
+                 *ngIf="fieldErrors('Suffix').length">{{ fieldErrors('Suffix').join(' ') }}</small>
+        </div>
+
+        <div class="form-field col-12 md:col-6">
+          <span class="field-label" id="customer-name-style-label">NameStyle</span>
+          <div class="switch-row">
+            <p-inputSwitch inputId="customer-name-style" name="customer-name-style"
+                           formControlName="NameStyle" bind="NameStyle" bindMode="TwoWay"
+                           ariaLabelledBy="customer-name-style-label"></p-inputSwitch>
+            <span class="field-hint">AdventureWorks NameStyle flag (boolean)</span>
+          </div>
+          <small class="p-error field-error" *ngIf="fieldErrors('NameStyle').length">{{ fieldErrors('NameStyle').join(' ') }}</small>
+        </div>
+      </div>
+    </fieldset>
+  </form>
+
+  <ng-template pTemplate="footer">
+    <button *ngIf="canDelete" pButton pRipple type="button" icon="pi pi-trash" label="Delete"
+            severity="danger" [outlined]="true" class="delete-button" (click)="requestDelete()"></button>
+    <button pButton pRipple type="button" icon="pi pi-times" label="Cancel" class="p-button-text" (click)="cancel()"></button>
+    <button pButton pRipple type="button" icon="pi pi-check" label="Save" (click)="save()" [disabled]="hasErrors"></button>
+  </ng-template>
+</p-dialog>

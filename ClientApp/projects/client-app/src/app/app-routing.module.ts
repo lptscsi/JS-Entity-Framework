@@ -3,6 +3,7 @@ import { RouterModule, Routes } from '@angular/router';
 import { AboutComponent } from './about/about.component';
 import { DbShellComponent } from './db-sample/db-shell.component';
 import { ProductsComponent } from './db-sample/products/products.component';
+import { CustomersComponent } from './db-sample/customers/customers.component';
 import { ReadOnlyEntityComponent } from './db-sample/readonly-entity/readonly-entity.component';
 import { PageNotFoundComponent } from './page-not-found/page-not-found.component';
 import { TreeSampleComponent } from './tree-sample/tree-sample.component';
@@ -28,6 +29,11 @@ const routes: Routes = [
         path: "products",
         component: ProductsComponent,
         data: { title: "Products" }
+      },
+      {
+        path: "customers",
+        component: CustomersComponent,
+        data: { title: "Customers" }
       },
       {
         path: "product-categories",

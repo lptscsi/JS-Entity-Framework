@@ -9,6 +9,8 @@ import { PageNotFoundComponent } from './page-not-found/page-not-found.component
 import { DbShellComponent } from './db-sample/db-shell.component';
 import { ProductsComponent } from './db-sample/products/products.component';
 import { ProductEditorDialogComponent } from './db-sample/products/product-editor-dialog/product-editor-dialog.component';
+import { CustomersComponent } from './db-sample/customers/customers.component';
+import { CustomerEditorDialogComponent } from './db-sample/customers/customer-editor-dialog/customer-editor-dialog.component';
 import { ReadOnlyEntityComponent } from './db-sample/readonly-entity/readonly-entity.component';
 import { TreeSampleComponent } from './tree-sample/tree-sample.component';
 import { AboutComponent } from './about/about.component';
@@ -54,6 +56,8 @@ import {
     DbShellComponent,
     ProductsComponent,
     ProductEditorDialogComponent,
+    CustomersComponent,
+    CustomerEditorDialogComponent,
     ReadOnlyEntityComponent,
     TreeSampleComponent,
     AboutComponent

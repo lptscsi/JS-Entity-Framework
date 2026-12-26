@@ -53,15 +53,22 @@ p {
   flex: 1;
 }
 
-a,
-a:visited,
-a:hover {
+a:not(.p-button),
+a:not(.p-button):visited,
+a:not(.p-button):hover {
   color: #1976d2;
   text-decoration: none;
 }
 
-a:hover {
+a:not(.p-button):hover {
   color: #125699;
+}
+
+a.p-button,
+a.p-button:visited,
+a.p-button:hover {
+  color: var(--primary-color-text, #ffffff);
+  text-decoration: none;
 }
 
 /* shared page layout helpers */

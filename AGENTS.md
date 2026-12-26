@@ -21,7 +21,9 @@ Two independent processes in one repository:
   backend over HTTP. Projects: `jriapp-lib` (library, `projects/jriapp-lib`) and `ClientApp` (app,
   `projects/client-app`). The app is an NgModule app: `AppComponent` renders the header/Menubar shell;
   `/db` is a tab shell (`app/db-sample/db-shell`) with the editable Products workspace
-  (`app/db-sample/products`) + `ProductEditorDialogComponent` and read-only Product Categories/Models views;
+  (`app/db-sample/products`) + `ProductEditorDialogComponent`, the editable Customers workspace
+  (`app/db-sample/customers`) + `CustomerEditorDialogComponent` (showing/editing the owned `CustomerName`/`Contact`
+  complex property), and read-only Product Categories/Models views;
   `/tree` is a read-only PrimeNG folder tree (`app/tree-sample`) over the backend content root, backed by
   `FolderService` (`services/folder.service.ts`) and `/api/folders` (`FolderBrowserService`); `/about` is the
   other page.
@@ -53,8 +55,9 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 21 app specs (`BindDirective`, 5
-  `ProductEditorDialogComponent`, 10 `TreeSampleComponent`, 5 `FolderService` tree-mapping helpers).
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 40 app specs (`BindDirective`, 5
+  `ProductEditorDialogComponent`, 10 `TreeSampleComponent`, 5 `FolderService` tree-mapping helpers,
+  5 `CustomerService` helpers, 7 `CustomerEditorDialogComponent`, 7 `CustomersComponent`).
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
 ### Angular test notes
@@ -116,6 +119,18 @@ reverse-proxies `/api` to the backend.
   `folderDB.ts` and `FolderBrowser.xml` `dataTypeName="ExProps"`) but is a minimal item wrapper; the tree uses
   its own `FolderNodeData`/`TreeNode` mapping in `services/folder.service.ts`. `p-tree` node loading uses a
   custom template spinner; root loading uses `p-tree` `[loading]` mask mode.
+
+- The Customers workspace (`/db/customers`) owns `CustomerService` (`services/customer.service.ts`) with its own
+  `/api/demo` `DbContext` (isolated from Products). `CustomerName` is an EF owned complex property (`CustomerName.Contact`
+  nested); `CustomerName.Name` is client-calculated and must be registered via `dbSet.defineCustomerName_NameField(...)`
+  after `DbContext.initialize` (the server has no `Name` property, so never filter/sort by `CustomerName.Name`). Server-side
+  `where`/`orderBy` on nested stored paths (`CustomerName.LastName`, `CustomerName.Contact.Phone`, ...) works; `Name` sorting
+  maps to `CustomerName.LastName` then `CustomerName.FirstName`. `ReadCustomer(includeNav=true)` returns `AddressCount` plus
+  `CustomerAddress`/`Address` subsets. `CustomerValidator` reports the Phone `000` error with the nested path
+  `CustomerName.Contact.Phone`. New rows need client-side placeholder `PasswordHash`/`PasswordSalt` for `endEdit` validation
+  (`setNewCustomerDefaults`); `CustomerDM.Insert` overwrites them server-side. Paging gotcha: `DbSet._beforeLoad` resets
+  `query.pageIndex` to 0 when a *new* `DataQuery` is loaded; `CustomerService` reuses the query for same-criteria page changes.
+  AdventureWorksLT baseline is **440 customers**; clean up test customers after UI probes.
 
 ## Conventions
 

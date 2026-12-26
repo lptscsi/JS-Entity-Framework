@@ -1,0 +1,251 @@
+import { ChangeDetectorRef } from '@angular/core';
+import { BehaviorSubject } from 'rxjs';
+import { fakeAsync, flush, tick } from '@angular/core/testing';
+import { CustomersComponent } from './customers.component';
+import { CustomerService } from '../../../services/customer.service';
+
+function makeCustomer(name: string, overrides: any = {}) {
+  const parts = name.split(' ');
+  const first = parts[0] ?? '';
+  const last = parts.length > 1 ? parts[parts.length - 1] : '';
+  const aspect: any = {
+    status: 'None',
+    isEditing: false,
+    isNew: false,
+    isDeleted: false,
+    isDetached: false,
+    beginEdit: jasmine.createSpy('beginEdit').and.returnValue(true),
+    cancelEdit: jasmine.createSpy('cancelEdit').and.returnValue(true),
+    deleteItem: jasmine.createSpy('deleteItem').and.returnValue(true)
+  };
+  const customer: any = {
+    _aspect: aspect,
+    CustomerId: 1,
+    CompanyName: 'Company',
+    AddressCount: 1,
+    NameStyle: false,
+    ModifiedDate: new Date(2026, 0, 1),
+    CustomerName: {
+      FirstName: first,
+      MiddleName: '',
+      LastName: last,
+      get Name() { return `${this.FirstName} ${this.LastName}`.trim(); },
+      Contact: {
+        EmailAddress: 'a@example.com',
+        Phone: '555-0100'
+      }
+    }
+  };
+  Object.keys(overrides).forEach(key => {
+    if (key === 'aspect') {
+      Object.assign(aspect, overrides[key]);
+    }
+    else {
+      customer[key] = overrides[key];
+    }
+  });
+  return customer;
+}
+
+function createComponent(hasChanges = false) {
+  const changeCount$ = new BehaviorSubject<number>(hasChanges ? 1 : 0);
+  const isSubmitting$ = new BehaviorSubject<boolean>(false);
+  const isBusy$ = new BehaviorSubject<boolean>(false);
+  const customersCount$ = new BehaviorSubject<number>(440);
+  const load = jasmine.createSpy('load').and.returnValue(Promise.resolve({ items: [] }));
+  const newCustomer = jasmine.createSpy('newCustomer').and.callFake(() => makeCustomer('New Customer'));
+  const deleteCustomer = jasmine.createSpy('deleteCustomer').and.returnValue(true);
+  const submit = jasmine.createSpy('submit').and.returnValue(Promise.resolve());
+  const reject = jasmine.createSpy('reject');
+  const sortChanged = jasmine.createSpy('sortChanged').and.returnValue(Promise.resolve({ items: [] }));
+  const refreshCurrentPage = jasmine.createSpy('refreshCurrentPage').and.returnValue(Promise.resolve({ items: [] }));
+  const dbSet: any = {
+    errors: {
+      getErrors: (item: any) => item._errors,
+      getItemsWithErrors: () => []
+    },
+    objEvents: { offNS: () => undefined },
+    addOnErrorsChanged: () => undefined,
+    addOnStatusChanged: () => undefined,
+    addOnCollChanged: () => undefined,
+    addOnLoaded: () => undefined
+  };
+  const stub: any = {
+    initPromise: Promise.resolve(),
+    dbSet,
+    changeCount$: changeCount$.asObservable(),
+    isSubmitting$: isSubmitting$.asObservable(),
+    isBusy$: isBusy$.asObservable(),
+    customersCount$: customersCount$.asObservable(),
+    load,
+    sortChanged,
+    refreshCurrentPage,
+    newCustomer,
+    deleteCustomer,
+    submit,
+    reject,
+    searchTerm: '',
+    isHasChanges: hasChanges,
+    setSearch(term: string) {
+      this.searchTerm = (term ?? '').trim();
+    },
+    setSearchField(field: string) {
+      return field;
+    }
+  };
+  const confirmService: any = {
+    confirm: jasmine.createSpy('confirm').and.callFake((options: any) => {
+      confirmService.lastConfirm = options;
+    })
+  };
+  const messageService: any = {
+    add: jasmine.createSpy('add')
+  };
+  const cdr = {
+    markForCheck: () => undefined,
+    detectChanges: () => undefined
+  } as unknown as ChangeDetectorRef;
+  const component = new CustomersComponent(
+    stub as CustomerService,
+    confirmService,
+    messageService,
+    cdr
+  );
+  return { component, stub, confirmService, messageService, changeCount$, isSubmitting$ };
+}
+
+describe('CustomersComponent', () => {
+  it('loads the first page on init and maps complex property display names', async () => {
+    const { component, stub } = createComponent();
+    await component.ngOnInit();
+
+    expect(stub.load).toHaveBeenCalledWith(0, 50);
+    expect(component.customersCount).toBe(440);
+    expect(component.displayName(makeCustomer('Ada Lovelace'))).toBe('Ada Lovelace');
+
+    const saved = component.displayName(makeCustomer('Ada Lovelace')) ? makeCustomer('Ada Lovelace') : null;
+    expect(saved?.CustomerName.Name).toBe('Ada Lovelace');
+    component.ngOnDestroy();
+  });
+
+  it('opens create and edit dialogs from the workspace', async () => {
+    const { component, stub } = createComponent();
+    await component.ngOnInit();
+
+    component.onNewCustomer();
+    expect(stub.newCustomer).toHaveBeenCalled();
+    expect(component.dialogVisible).toBeTrue();
+    expect(component.dialogMode).toBe('create');
+
+    const existing = makeCustomer('Grace Hopper');
+    component.onEditCustomer(existing);
+    expect(existing._aspect.beginEdit).toHaveBeenCalled();
+    expect(component.editItem).toBe(existing);
+    expect(component.dialogMode).toBe('edit');
+    component.ngOnDestroy();
+  });
+
+  it('asks confirmation before deleting and submits/rejects changes', async () => {
+    const { component, stub, confirmService, messageService } = createComponent(true);
+    await component.ngOnInit();
+    const customer = makeCustomer('Grace Hopper');
+
+    component.onDeleteCustomer(customer);
+    expect(confirmService.confirm).toHaveBeenCalled();
+    confirmService.lastConfirm.accept();
+    expect(stub.deleteCustomer).toHaveBeenCalledWith(customer);
+
+    component.onSubmit();
+    confirmService.lastConfirm.accept();
+    expect(stub.submit).toHaveBeenCalled();
+
+    component.dialogVisible = true;
+    component.onReject();
+    confirmService.lastConfirm.accept();
+    expect(stub.reject).toHaveBeenCalled();
+    expect(component.dialogVisible).toBeFalse();
+    expect(messageService.add).toHaveBeenCalled();
+    component.ngOnDestroy();
+  });
+
+  it('deletes the customer from the editor dialog confirmation and closes the dialog', async () => {
+    const { component, stub, confirmService, messageService } = createComponent();
+    await component.ngOnInit();
+    const customer = makeCustomer('Grace Hopper', { aspect: { isEditing: true } });
+    component.dialogVisible = true;
+    component.editItem = customer;
+
+    component.onDialogDelete(customer);
+    expect(confirmService.confirm).toHaveBeenCalled();
+    confirmService.lastConfirm.accept();
+
+    expect(component.dialogVisible).toBeFalse();
+    expect(customer._aspect.cancelEdit).toHaveBeenCalled();
+    expect(stub.deleteCustomer).toHaveBeenCalledWith(customer);
+    expect(messageService.add).toHaveBeenCalled();
+    component.ngOnDestroy();
+  });
+
+  it('debounces search and lets clear apply immediately without a duplicate reload', fakeAsync(() => {
+    const { component, stub } = createComponent();
+    void component.ngOnInit();
+    flush();
+    stub.load.calls.reset();
+
+    component.onSearchChange('Ada');
+    tick(300);
+    expect(stub.searchTerm).toBe('Ada');
+    expect(stub.load).toHaveBeenCalledWith(0, 50);
+    stub.load.calls.reset();
+
+    component.clearSearch();
+    expect(stub.searchTerm).toBe('');
+    expect(stub.load).toHaveBeenCalledTimes(1);
+    tick(300);
+    expect(stub.load).toHaveBeenCalledTimes(1);
+    component.ngOnDestroy();
+    flush();
+  }));
+
+  it('confirms before changing page with pending changes and restores on dismissal', async () => {
+    const { component, stub, confirmService, changeCount$ } = createComponent(true);
+    await component.ngOnInit();
+    stub.load.calls.reset();
+
+    component.onPageChange({ first: 50, rows: 50, page: 1 } as any);
+    expect(confirmService.confirm).toHaveBeenCalled();
+    confirmService.lastConfirm.reject();
+    expect(stub.load).not.toHaveBeenCalled();
+
+    component.onPageChange({ first: 50, rows: 50, page: 1 } as any);
+    confirmService.lastConfirm.accept();
+    expect(stub.reject).toHaveBeenCalled();
+    expect(stub.load).toHaveBeenCalledWith(1, 50);
+    changeCount$.next(0);
+    component.ngOnDestroy();
+  });
+
+  it('maps customer status labels/severities and row error text', () => {
+    const { component } = createComponent();
+    const added = makeCustomer('New Person', { aspect: { status: 'Added' } });
+    const updated = makeCustomer('Edit Person', { aspect: { status: 'Updated' } });
+    const deleted = makeCustomer('Gone Person', { aspect: { status: 'Deleted' } });
+    expect(component.statusLabel(added)).toBe('New');
+    expect(component.statusSeverity(added)).toBe('success');
+    expect(component.statusLabel(updated)).toBe('Edited');
+    expect(component.statusSeverity(updated)).toBe('info');
+    expect(component.statusLabel(deleted)).toBe('Deleted');
+    expect(component.statusSeverity(deleted)).toBe('danger');
+
+    const errCustomer = makeCustomer('Err Person', {
+      _errors: {
+        'CustomerName.Contact.Phone': ['Phone number must not start with 000!'],
+        '*': ['Item invalid']
+      }
+    });
+    expect(component.hasRowErrors(errCustomer)).toBeTrue();
+    expect(component.rowErrorText(errCustomer)).toContain('CustomerName.Contact.Phone');
+    expect(component.rowErrorText(errCustomer)).toContain('Item invalid');
+    component.ngOnDestroy();
+  });
+});

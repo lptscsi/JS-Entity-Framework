@@ -20,7 +20,7 @@ namespace RIAppDemo.BLL.Validators
             {
                 errors.AddLast(new ValidationErrorInfo
                 {
-                    fieldName = "CustomerContact.Phone",
+                    fieldName = "CustomerName.Contact.Phone",
                     message = "Phone number must not start with 000!"
                 });
             }
