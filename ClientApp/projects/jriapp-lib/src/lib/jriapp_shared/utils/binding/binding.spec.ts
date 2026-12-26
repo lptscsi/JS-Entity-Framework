@@ -1,7 +1,3 @@
-import { Component } from "@angular/core";
-import { TestBed } from "@angular/core/testing";
-import { FormControl, ReactiveFormsModule } from "@angular/forms";
-import { BindDirective } from "../../../directives/bind.directive";
 import { IConverter, IValidationInfo } from "../../int";
 import { BaseObject } from "../../object";
 import { Binding, getBindingOptions } from "./binding";
@@ -40,18 +36,6 @@ const scale: IConverter = {
   convertToTarget: (value: number, factor: number) => value * factor,
   convertToSource: (value: number, factor: number) => value / factor
 };
-
-@Component({
-  imports: [ReactiveFormsModule, BindDirective],
-  template: `<input [formControl]="control" [bind]="model" bindPath="value"
-    bindMode="TwoWay" [converter]="converter" [converterParam]="factor">`
-})
-class Host {
-  readonly control = new FormControl(0);
-  readonly model = new Box(3);
-  readonly converter = scale;
-  factor = 2;
-}
 
 describe("Binding", () => {
   let source: Box;
@@ -219,19 +203,5 @@ describe("Binding", () => {
     expect(target.value).toBe(3);
     binding.converter = { ...scale, convertToTarget: () => null };
     expect(target.value).toBeNull();
-  });
-
-  it("updates Angular form controls without clearing them on destruction", () => {
-    const fixture = TestBed.createComponent(Host);
-    fixture.detectChanges();
-    const host = fixture.componentInstance;
-    expect(host.control.value).toBe(6);
-    host.factor = 4;
-    fixture.detectChanges();
-    expect(host.control.value).toBe(12);
-    host.control.setValue(20);
-    expect(host.model.value).toBe(5);
-    fixture.destroy();
-    expect(host.control.value).toBe(20);
   });
 });

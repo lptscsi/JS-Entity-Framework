@@ -28,8 +28,10 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 ### .NET — repo root
 
 - `dotnet build AngularTest.sln` — clean apart from 5 nullable warnings in `RIAppDemo.BLL`.
-- `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — baseline **40 passed, 2 failed,
-  1 skipped** (see Known breakage).
+- `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — **42 passed, 1 skipped**
+  (`PostgresTests`). `ComplexTypeTests` compares generated TypeScript against the snapshots in
+  `ClientApp/projects/jriapp-lib/src/lib/jriapp_db/*.fixture.ts` (linked into the test project) and writes
+  its actual output to the test output folder — copy from there after an intentional generator change.
 - One class or test: add `--filter "FullyQualifiedName~MetadataTests"`.
 - Tests need no database; they reference the Npgsql provider only to build EF models. The exception,
   `PostgresTests`, is skipped unless `JRIAPP_TEST_POSTGRES` is a connection string to a **local** PostgreSQL
@@ -44,7 +46,20 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - `ng build ClientApp` (`--configuration production` for the optimized build). Always name the project: bare
   `ng build` (what `npm run build` runs) fails with "Cannot determine project".
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
-- Not usable: `ng lint` (no lint target; the `tslint.json` files are leftovers) and `ng test` (see Known breakage).
+- `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
+  `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — app specs (currently `BindDirective`).
+- `ng lint` has no target; the `tslint.json` files are leftovers.
+
+### Angular test notes
+
+- Specs use `fakeAsync`. Anything deferred through `Utils.queue.enque` (HTTP requests, submits) runs on a
+  `setTimeout(0)`, so call `tick()` before asserting (`http.expectOne(...)`). A spec that ends with pending
+  timers fails with "N timer(s) still in the queue": drain with `tick()`/`flush()` (or dispose the object
+  that owns the debounce). `src/test.ts` resets the shared `Utils.queue` after each spec so one unflushed
+  timer cannot wedge later specs.
+- The library's `projects/jriapp-lib/src/test.ts` imports `zone.js` itself: that project's test target has
+  no `polyfills` entry (the app project loads it in `polyfills.ts`).
 
 ## Running
 
@@ -59,8 +74,8 @@ Backend and frontend are started separately; both must be up for the app to work
    (`proxy.conf.json`), which is why the client's relative URLs (`/api/demo`, `/api/folders`) work unchanged.
 
 The `ng serve` host and the proxy target are pinned to `127.0.0.1` on purpose: Node resolves `localhost` to
-`[::1]` first, and IPv6 loopback connections are blocked on the dev machine (`SocketException: AccessDenied`).
-Don't switch them back to `localhost`.
+`[::1]` first, and connections to `[::1]` fail with `AccessDenied` from the agent's shell (curl, PowerShell,
+.NET). Don't switch them back to `localhost`.
 
 A production frontend build is not hosted by the backend — serve `dist/ClientApp` from a static host that also
 reverse-proxies `/api` to the backend.
@@ -79,16 +94,6 @@ reverse-proxies `/api` to the backend.
 - `RIAPP.DataService/Utils/DynamicLinq/` is vendored `System.Linq.Dynamic.Core` source. Keep the
   `Compile Remove="Utils\DynamicLinq\bin\**"` / `obj\**` lines in `RIAPP.DataService.csproj` — without them
   its generated `AssemblyInfo` causes CS0579.
-
-## Known breakage (pre-existing)
-
-- `ComplexTypeTests.GeneratesTypedGroups` (2 cases) fails with `DirectoryNotFoundException`: the test project
-  links its fixtures from `../../../ElarHSM.Api/...`, a path outside this repo. The real fixtures are
-  `ClientApp/projects/jriapp-lib/src/lib/jriapp_db/{legacy,proxy}.fixture.ts`; with them in the test output's
-  `Fixtures/` folder all 42 tests pass. The test writes its actual output next to that folder — after an
-  intentional generator change, update the snapshots by copying from there.
-- `ng test jriapp-lib` never runs: `angular.json` points at a missing `projects/jriapp-lib/src/test.ts`, and
-  `dbset.spec.ts` / `binding.spec.ts` no longer compile (the latter imports a directive from the app project).
 
 ## Conventions
 

@@ -13,6 +13,8 @@ export interface IQueue {
     cancel: (taskId: number) => void;
     /** Schedules work for a later batch and returns its cancellation identifier. */
     enque: (func: () => any) => number;
+    /** Cancels the pending timer and discards the queued tasks without running them. */
+    reset: () => void;
 }
 
 /** Shared scheduling contract for framework callbacks. */
@@ -21,6 +23,8 @@ export interface ITaskQueue {
     enque(task: () => void): number;
     /** Prevents the identified pending task from running. */
     cancel(taskId: number): void;
+    /** Cancels the pending timer and discards the queued tasks without running them. */
+    reset(): void;
 }
 
 interface ITask {
@@ -81,6 +85,14 @@ export function createQueue(interval: number = 0): IQueue {
             }
 
             return taskId;
+        },
+        reset: function (): void {
+            if (!!_timer) {
+                clearTimeout(_timer);
+                _timer = null;
+            }
+            _tasks = [];
+            _taskMap = Indexer();
         }
     };
 
@@ -112,6 +124,11 @@ class TaskQueue implements ITaskQueue {
     /** Prevents a pending callback from running. */
     cancel(taskId: number): void {
         this._queue.cancel(taskId);
+    }
+
+    /** Cancels the pending timer and discards the queued tasks without running them. */
+    reset(): void {
+        this._queue.reset();
     }
 }
 

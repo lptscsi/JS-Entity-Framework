@@ -16,7 +16,7 @@ export interface IConfig {
 
 // get global config variable
 /** Settings from the global JRIApp configuration, or an empty object when absent. */
-export const Config: IConfig = jriapp_config || {};
+export const Config: IConfig = typeof jriapp_config !== "undefined" ? jriapp_config : {};
 /** Current diagnostic level used by the framework. */
 export let DebugLevel = (!Config.debugLevel) ? DEBUG_LEVEL.NONE : Config.debugLevel;
 

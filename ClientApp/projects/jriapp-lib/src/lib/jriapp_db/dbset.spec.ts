@@ -108,11 +108,13 @@ describe("JRIApp DbSet", () => {
     expect(events).toEqual(["count", "loaded:3", "Add:1", "fill:3"]);
     expect(items.fillData(rows("a"), true).fetchedItems![0]).toBe(children[0]);
     expect(children[0].part).toBe("fresh");
-    expect(items.fillData(rows("e")).items[0]).toBe(items.currentItem);
+    const current = items.fillData(rows("e")).items[0];
+    expect(items.currentItem).toBe(current);
     expect(items.fillItems([]).items).toEqual([]);
     expect(items.currentItem).toBeNull();
     expect(() => items.fillData(rows(""))).toThrow();
     expect(() => items.fillItems([{}])).toThrow();
+    tick();
   }));
 
   it("retains the public semicolon key format for ambiguous composite keys", fakeAsync(() => {
@@ -120,6 +122,7 @@ describe("JRIApp DbSet", () => {
     const result = items.fillItems([{ id: "a;b", part: "c" }, { id: "a", part: "b;c" }]);
     expect(result.items[0]).toBe(items.getItemByKey("a;b;c"));
     expect(result.items[1]).toBe(result.items[0]);
+    tick();
   }));
 
   function load(items: ReturnType<typeof family>["items"], pages = 1) {
@@ -161,6 +164,7 @@ describe("JRIApp DbSet", () => {
     expect(items.totalCount).toBe(4);
     items.fillData(rows("d", "d"));
     expect(items.totalCount).toBe(1);
+    tick();
   }));
 
   it("changes pages before loading and after clearing", fakeAsync(() => {
@@ -212,6 +216,7 @@ describe("JRIApp DbSet", () => {
     expect(items._getInternal().getTrackAssocInfo()).toEqual([]);
     child._aspect.rejectChanges();
     expect(child.parentId).toBe("10");
+    tick();
   }));
 
   it("restores only the failed deletion and keeps edits across sets", fakeAsync(() => {

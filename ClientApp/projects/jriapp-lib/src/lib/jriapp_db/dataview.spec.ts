@@ -506,6 +506,7 @@ describe("JRIApp ChildDataView", () => {
     expect(view.totalCount).toBe(0);
     view.dispose();
     context.dispose();
+    tick();
   }));
 
   it("releases the view when the association is disposed during startup", fakeAsync(() => {
@@ -517,6 +518,7 @@ describe("JRIApp ChildDataView", () => {
     expect(view.parentItem).toBeNull();
     expect(view.count).toBe(0);
     context.dispose();
+    tick();
   }));
 
   it("keeps a pending edit on the source when switching parents", fakeAsync(() => {
@@ -537,6 +539,7 @@ describe("JRIApp ChildDataView", () => {
     items.cancelEdit();
     view.dispose();
     context.dispose();
+    tick();
   }));
 
   it("requires a live parent from the associated set", fakeAsync(() => {
@@ -553,6 +556,7 @@ describe("JRIApp ChildDataView", () => {
     expect(() => view.parentItem = one).toThrow();
     view.dispose();
     context.dispose();
+    tick();
   }));
 
   it("coalesces startup with rapid changes and releases the parent on disposal", fakeAsync(() => {
@@ -571,6 +575,7 @@ describe("JRIApp ChildDataView", () => {
     expect(view.parentItem).toBeNull();
     expect(view.association).toBeNull();
     context.dispose();
+    tick();
   }));
 
   it("keeps association constraints after replacing providers and filters", fakeAsync(() => {
@@ -586,6 +591,7 @@ describe("JRIApp ChildDataView", () => {
     expect(view.items).toEqual([children[0]]);
     view.dispose();
     context.dispose();
+    tick();
   }));
 
   it("tracks reparenting, filtering and debounced parent switches without sorting the live group", fakeAsync(() => {
@@ -620,5 +626,6 @@ describe("JRIApp ChildDataView", () => {
     tick(350);
     expect(view.count).toBe(0);
     context.dispose();
+    tick();
   }));
 });
