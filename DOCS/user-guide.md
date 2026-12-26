@@ -127,7 +127,7 @@ npx ng build ClientApp --configuration production
 
 The optimized output is written to `ClientApp/dist/ClientApp`. The backend does not serve it; host it from a
 static server that reverse-proxies `/api` to the backend. The current production build passes with a non-fatal
-budget warning (2.03 MB initial bundle vs the 2.00 MB budget; exit code 0).
+budget warning (2.06 MB initial bundle vs the 2.00 MB budget; exit code 0).
 
 ### Useful commands
 
@@ -137,9 +137,9 @@ budget warning (2.03 MB initial bundle vs the 2.00 MB budget; exit code 0).
 | Build app (dev) | `cd ClientApp; npx ng build ClientApp` |
 | Build app (production) | `cd ClientApp; npx ng build ClientApp --configuration production` |
 | Library tests | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` (341 specs) |
-| App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` (67 specs) |
+| App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` (99 specs) |
 | Backend build | `dotnet build AngularTest.sln` |
-| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` (49 passed, 1 skipped) |
+| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` (52 passed, 1 skipped) |
 
 `ng lint` has no configured target; the `tslint.json` files are leftovers.
 
@@ -797,6 +797,95 @@ load(pageIndex = 0, pageSize = this._pageSize): Promise<IQueryResult<Customer>> 
 - `DataQuery` exposes `filterInfo`, `sortInfo`, `params`, `isCacheValid`, `queryName`, `dbSetName`, and `dispose()`
   (aborts queued loads and clears cached pages). The set disposes the previous query when a new one replaces it.
 
+#### Detail rows, child queries and caching
+
+A common pattern is a master list where expanding one row lazily loads its child rows and shows them in a nested
+read-only table. The child rows live in the shared child `DbSet`; one `ChildDataView` per parent projects only that
+parent's slice. The Customers sales-order detail subgrid and the Dynamic demo's `DynamicItemDetail` subgrid both use
+this pattern:
+
+```ts
+import { ChildDataView } from 'jriapp-lib';
+import { DbContext, SalesOrderDetail, SalesOrderHeader } from '../db/adwDB';
+
+interface LoadedDetail {
+  view: ChildDataView<SalesOrderDetail>;
+  request: Promise<void> | null;
+  loaded: boolean;
+}
+
+const ctx = new DbContext();
+await ctx.initialize({ serviceUrl: '/api/demo', http });
+
+const detailState = new Map<number, LoadedDetail>();
+
+function getDetailView(header: SalesOrderHeader): ChildDataView<SalesOrderDetail> {
+  const id = header.SalesOrderId;
+  let state = detailState.get(id);
+  if (!state) {
+    const view = new ChildDataView<SalesOrderDetail>({
+      association: ctx.associations.getSalesOrderDetail_SalesOrder(),
+      fn_sort: (a, b) => (a.SalesOrderDetailId ?? 0) - (b.SalesOrderDetailId ?? 0),
+      refreshTimeout: 0,      // update immediately when rows arrive
+      explicitRefresh: true   // do not refresh in the constructor before parentItem is set
+    });
+    view.parentItem = header;
+    state = { view, request: null, loaded: false };
+    detailState.set(id, state);
+  }
+  else if (state.view.parentItem !== header) {
+    state.view.parentItem = header;
+  }
+  return state.view;
+}
+
+async function loadDetails(header: SalesOrderHeader): Promise<void> {
+  const id = header.SalesOrderId;
+  getDetailView(header);
+  const state = detailState.get(id)!;
+  if (state.loaded || state.request) {
+    return state.request ?? Promise.resolve();
+  }
+
+  const query = ctx.dbSets.SalesOrderDetail.createReadSalesOrderDetailQuery();
+  query.isClearPrevData = false;     // keep rows of other expanded parents in the shared DbSet
+  query.isPagingEnabled = false;     // detail query is not paged
+  query.isIncludeTotalCount = false; // avoid an unnecessary count
+  query.pageIndex = -1;              // negative pageIndex = no paging
+  query.where('SalesOrderId', 'Equals', id);
+  query.orderBy('SalesOrderDetailId', 'ASC');
+
+  state.request = query.load().then(() => {
+    state.loaded = true;
+    state.view.refreshSync();        // ChildDataView projects only this parent's rows
+    state.request = null;
+  }, err => {
+    state.request = null;
+    throw err;
+  });
+  await state.request;
+}
+```
+
+Key points and caveats:
+
+- `ChildDataView` is a **projection** over the child `DbSet`; it does not own or fetch rows. You must load the child
+  rows into the child set (with a filtered query) and then call `refreshSync()` (or let the view refresh) so the
+  view reflects them. `parentItem = header` tells the view which association key to match.
+- Use `isClearPrevData = false` when multiple parents can be expanded at the same time; each detail query appends or
+  merges its rows into the shared child `DbSet`. Use `isClearPrevData = true` when replacing the whole child set.
+  Existing rows with the same primary key are merged by the framework rather than duplicated.
+- Detail queries are not paged: set `isPagingEnabled = false`, `pageIndex = -1`, and
+  `isIncludeTotalCount = false` (the server returns `totalCount: null`). The `DynamicItemDetail` DbSet also sets
+  `enablePaging = false` in metadata.
+- Cache the `ChildDataView` per parent id and the loaded/in-flight flags per parent. This makes collapse/re-expand
+  instant (no extra request), coalesces rapid expand clicks into one request, and lets each view stay independent
+  even while several parents are expanded. Clear the cache and the child `DbSet` when the parent page, selection, or
+  search criteria change; increment a generation token in `clearDetails()` and ignore late responses from the old
+  generation.
+- For editable child rows, keep the same view over the child `DbSet`; `p-table[dbset]` works with either a `DbSet`
+  or a `DataView`/`ChildDataView`.
+
 #### Preloading reference data and local views
 
 For small, static lookup sets, the demo returns both in one request and fills the DbSets directly:
@@ -939,6 +1028,100 @@ The directive requires `p-table` (`TableModule`) and the `dbset` input. Custom s
 the component via `customSort`/`onPageChange` and `DataQuery` (see `ProductsComponent`/`CustomersComponent`).
 Row status/error helpers read `dbSet.errors.getErrors(item)` and `item._aspect.status`.
 
+#### Expandable rows and a nested detail table
+
+PrimeNG 19 row expansion works with `TableJriapDirective` when `dataKey` is set. Bind `expandedRowKeys` and the
+expand/collapse outputs, render an expander button with `pRowToggler`, and put a nested `p-table` bound to a
+`ChildDataView` inside the `expandedrow` template:
+
+```html
+<p-table [dbset]="dynamicService.dbSet"
+         dataKey="Id"
+         [expandedRowKeys]="expandedItemKeys"
+         rowExpandMode="multiple"
+         (onRowExpand)="onItemExpand($event.data)"
+         (onRowCollapse)="onItemCollapse($event.data)">
+  <ng-template pTemplate="header">
+    <tr>
+      <th class="expander-header" aria-label="Expand"></th>
+      <th *ngFor="let field of displayFields"
+          [pSortableColumn]="field.fieldName"
+          [pSortableColumnDisabled]="!isSortableField(field)">
+        {{ field.fieldName }}
+      </th>
+      <th>Status</th>
+      <th>Actions</th>
+    </tr>
+  </ng-template>
+
+  <ng-template pTemplate="body" let-record let-expanded="expanded">
+    <tr [pSelectableRow]="record">
+      <td>
+        <button type="button" pButton
+                class="p-button-rounded p-button-text p-button-sm"
+                [pRowToggler]="record"
+                [disabled]="!canExpand(record)"
+                [attr.aria-expanded]="expanded"
+                [attr.aria-label]="expanded ? 'Collapse item details' : 'Expand item details'"
+                [pTooltip]="expanded ? 'Collapse details' : 'Expand details'"
+                (click)="$event.stopPropagation()"
+                (keydown)="onExpanderKeydown($event, record)">
+          <i class="pi" [ngClass]="expanded ? 'pi-chevron-down' : 'pi-chevron-right'"></i>
+        </button>
+      </td>
+      <td *ngFor="let field of displayFields">{{ cellText(record, field) }}</td>
+      <td>{{ detailsCount(record) }}</td>
+      <td><!-- edit/delete buttons --></td>
+    </tr>
+  </ng-template>
+
+  <ng-template pTemplate="expandedrow" let-record>
+    <tr class="dynamic-details-row">
+      <td [attr.colspan]="displayFields.length + 3">
+        <div role="region" [attr.aria-label]="'Details for item ' + recordLabel(record)">
+          <div *ngIf="isItemDetailLoading(record)">Loading details...</div>
+          <div *ngIf="detailError(record)">{{ detailError(record) }}</div>
+          <ng-container *ngIf="!isItemDetailLoading(record) && !detailError(record)">
+            <ng-container *ngIf="detailsView(record) as details">
+              <p-table [dbset]="details" dataKey="Id" [scrollable]="true" scrollHeight="320px">
+                <ng-template pTemplate="header">
+                  <tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Line total</th><th>Item</th></tr>
+                </ng-template>
+                <ng-template pTemplate="body" let-detail>
+                  <tr>
+                    <td>{{ detail.Description }}</td>
+                    <td>{{ detail.Quantity }}</td>
+                    <td>{{ detail.UnitPrice | number: '1.2-2' }}</td>
+                    <td>{{ detail.LineTotal | number: '1.2-2' }}</td>
+                    <td>{{ detail.Item?.Name ?? '—' }}</td>
+                  </tr>
+                </ng-template>
+                <ng-template pTemplate="emptymessage">
+                  <tr><td colspan="5">No details for this item.</td></tr>
+                </ng-template>
+              </p-table>
+            </ng-container>
+          </ng-container>
+        </div>
+      </td>
+    </tr>
+  </ng-template>
+</p-table>
+```
+
+Notes:
+
+- `dataKey` is required for `pRowToggler`/expansion (`Id` on `DynamicItem`; `SalesOrderId` on sales orders).
+  `detailsView(record)` should return a cached `ChildDataView` for that parent; `TableJriapDirective` accepts a
+  `ChildDataView` just like a `DbSet`.
+- `pRowToggler` toggles the row on click and emits `onRowExpand`/`onRowCollapse`; load child rows in the expand
+  handler (section 4.5). Calling `$event.stopPropagation()` on the expander prevents a row click/double-click
+  from opening an editor dialog. For reliable Enter/Space support across browsers/CDP, add a `(keydown)` handler
+  that calls `table.toggleRow(record, event)` with `preventDefault()` (see `DynamicComponent.onExpanderKeydown`).
+- Calculated/navigation columns must not trigger server sorting: render a plain `<th>` or disable the sortable
+  directive for those fields (`isSortableField`). Keep numeric headers/cells aligned and let the nested table scroll
+  horizontally inside the expanded cell on narrow viewports.
+
 #### Dialog pattern (create / edit / refresh / delete)
 
 The Product and Customer editor dialogs share this pattern:
@@ -1078,6 +1261,67 @@ const fresh = new RawDbContext();
 await fresh.initialize({ serviceUrl: '/api/dynamic', http: this.http });
 ```
 
+#### Calculated fields on untyped sets
+
+The server metadata marks calculated fields with `fieldType: "Calculated"` and `dependentOn`. For an untyped
+dynamic context there are no generated `define<Field>Field` helpers, so register the getter after `initialize` for
+each calculated field:
+
+```ts
+const itemSet = ctx.dbSets.getDbSet('DynamicItem');
+const detailSet = ctx.dbSets.getDbSet('DynamicItemDetail');
+
+itemSet.defineCalculatedField('StockValue', (item: any) =>
+  (Number(item.Quantity) || 0) * (Number(item.Price) || 0));
+detailSet.defineCalculatedField('LineTotal', (item: any) =>
+  (Number(item.Quantity) || 0) * (Number(item.UnitPrice) || 0));
+
+// The getter is read on access; reading a calculated field with no registered getter throws
+// "Calculated field:'X' is not initialized".
+const parent = itemSet.items[0] as any;
+console.log(parent.StockValue); // e.g. 239.88 for Quantity 12 * Price 19.99
+```
+
+Calculated fields are read-only, are not sent to the server and are excluded from query results
+(`Field.GetIsIncludeInResult()`). `dependentOn` only lists scalar fields whose changes notify the field; the getter
+is evaluated whenever the property is read. Server-side `DynamicQueryHelper` rejects calculated/navigation fields for
+`where`/`orderBy`, so the UI should render them as plain non-sortable columns. The demo's helper
+`isSortableField(field)` returns true only for `fieldType === 'None' || fieldType === 'ServerCalculated'`.
+
+#### Associations, navigation and detail views on untyped sets
+
+Metadata associations work the same way on runtime-created entities. The association adds navigation fields to both
+sets; `DynamicEntity` creates descriptors for them automatically, so `parent['Details']` and `detail['Item']` resolve
+against rows currently loaded in the corresponding DbSet:
+
+```ts
+import { getDisplayFields } from '../services/dynamic.service'; // isSortableField is also exported there
+
+const assoc = ctx.getAssociation('DynamicItemDetail_DynamicItem');
+const parent = itemSet.items[0] as any;
+
+// Parent-to-children navigation returns only the child rows currently loaded in DynamicItemDetail.
+const loadedDetails: any[] = parent.Details;
+// Child-to-parent navigation returns the parent item when it is loaded, otherwise null.
+const firstDetail = detailSet.items[0] as any;
+console.log(firstDetail?.Item?.Name, firstDetail?.LineTotal);
+
+// Render only scalar/calculated columns; navigation fields are object/array references.
+const parentColumns = getDisplayFields(itemSet.getFieldInfos());   // excludes Navigation fields
+const detailColumns = getDisplayFields(detailSet.getFieldInfos())
+  .filter(f => f.fieldName !== 'Id' && f.fieldName !== 'ModifiedDate' && f.fieldName !== 'ItemId');
+```
+
+For lazy detail loading, create one cached `ChildDataView` per parent using the association from
+`ctx.getAssociation('DynamicItemDetail_DynamicItem')` and query the child set with
+`createQuery('ReadDynamicItemDetails')` filtered by `ItemId Equals <parent Id>` and sorted `Id ASC`, following the
+pattern in section 4.5 ("Detail rows, child queries and caching"). The demo's `DynamicService` keeps a
+`Map<number, ChildDataView<IEntityItem>>`, dedupes in-flight requests, clears detail views/rows on parent page,
+search, sort, Refresh, Reject, Submit, schema change and `reinitialize()`, and uses a generation token to ignore
+stale responses. The `DynamicComponent` expanded row binds a nested `p-table [dbset]="detailsView(record)"` and
+renders loading (`Loading details...`), error (`Could not load details.`) and empty (`No details for this item.`)
+states.
+
 How this works internally:
 
 - `DbContext._createDbSets` registers one generic `DbSet` per metadata set. Without a generated `itemFactory`,
@@ -1214,7 +1458,12 @@ Minimal non-EF pattern (from `DynamicDataService`/`DynamicStore`):
 ```csharp
 public class DynamicDataService : BaseDomainService
 {
+    public const string DBSET_NAME = "DynamicItem";
+    public const string DETAIL_DBSET_NAME = "DynamicItemDetail";
     private readonly DynamicStore _store;
+    private readonly List<Expando> _pendingInserts = [];
+    private readonly List<Expando> _pendingDetailInserts = [];
+    private DynamicCommitResult _lastCommit = new();
 
     public DynamicDataService(IServiceContainer serviceContainer, DynamicStore store, ILogger<DynamicDataService> logger)
         : base(serviceContainer) { _store = store; }
@@ -1222,29 +1471,97 @@ public class DynamicDataService : BaseDomainService
     protected override DesignTimeMetadata GetDesignTimeMetadata(bool isDraft, List<Type>? dataServiceEntityTypes = null)
     {
         DesignTimeMetadata metadata = new();
-        metadata.DbSets.Add(BuildDbSetInfo());
+        metadata.DbSets.Add(BuildDbSetInfo());       // DynamicItem (Expando)
+        metadata.DbSets.Add(BuildDetailDbSetInfo()); // DynamicItemDetail (Expando)
+        metadata.Associations.Add(BuildAssociation()); // DynamicItemDetail_DynamicItem
         return metadata;
     }
 
+    public DbSetInfo BuildDbSetInfo()
+    {
+        FieldsList fields = [ /* Id, ModifiedDate, ...store schema fields... */ ];
+        fields.Add(new Field
+        {
+            fieldName = "StockValue", dataType = DataType.Decimal,
+            fieldType = FieldType.Calculated, dependentOn = "Quantity,Price"
+        });
+        DbSetInfo info = new(DBSET_NAME, fields) { enablePaging = true, pageSize = 50 };
+        info.SetEntityType(typeof(Expando));
+        info.SetHandlerType(typeof(DynamicItemDM));
+        info.SetValidatorType(typeof(DynamicItemValidator));
+        return info;
+    }
+
+    public DbSetInfo BuildDetailDbSetInfo()
+    {
+        FieldsList fields = [ /* Id, ModifiedDate, ItemId, Description, Quantity, UnitPrice ... */ ];
+        fields.Add(new Field
+        {
+            fieldName = "LineTotal", dataType = DataType.Decimal,
+            fieldType = FieldType.Calculated, dependentOn = "Quantity,UnitPrice"
+        });
+        DbSetInfo info = new(DETAIL_DBSET_NAME, fields) { enablePaging = false };
+        info.SetEntityType(typeof(Expando));
+        info.SetHandlerType(typeof(DynamicItemDetailDM)); // separate handler type for the detail query
+        info.SetValidatorType(typeof(DynamicItemValidator));
+        return info;
+    }
+
+    public static Association BuildAssociation() => new()
+    {
+        name = "DynamicItemDetail_DynamicItem",
+        parentDbSetName = DBSET_NAME,
+        childDbSetName = DETAIL_DBSET_NAME,
+        childToParentName = "Item",       // child navigation field
+        parentToChildrenName = "Details", // parent navigation field (array)
+        onDeleteAction = DeleteAction.Cascade,
+        fieldRels = { new FieldRel { parentField = "Id", childField = "ItemId" } }
+    };
+
     protected override Task ExecuteChangeSet()
     {
-        _lastCommit = _store.CommitChanges(_pendingInserts, _pendingUpdates, _pendingDeletes);
+        // Commit parent + detail rows atomically; write generated keys/timestamps back into
+        // the submitted expando rows in AfterExecuteChangeSet.
+        _lastCommit = _store.CommitAllChanges(
+            _pendingInserts, [], [],
+            _pendingDetailInserts, [], []);
         return Task.CompletedTask;
     }
 
     protected override Task AfterExecuteChangeSet(ChangeSetRequest message)
     {
-        // write generated Id / ModifiedDate back into submitted expando rows before
-        // UpdateRowInfoAfterUpdates computes serverKey/refreshed values
+        // The framework computes serverKey/refreshed values after this hook returns.
         foreach (var insert in _lastCommit.Inserts)
         {
             insert.Row["Id"] = insert.Id;
             insert.Row["ModifiedDate"] = insert.ModifiedDate;
         }
+        foreach (var update in _lastCommit.Updates)
+        {
+            update.Row["ModifiedDate"] = update.ModifiedDate;
+        }
+        _pendingInserts.Clear();
+        _pendingDetailInserts.Clear();
+        _lastCommit = new DynamicCommitResult();
         return Task.CompletedTask;
     }
 }
 ```
+
+Key details in this example:
+
+- `GetDesignTimeMetadata` can add multiple `Expando` DbSets and `Association` objects. `RunTimeMetadataBuilder`
+  validates the association and adds `Item`/`Details` navigation fields automatically — do not declare them in the
+  field lists yourself or metadata validation throws (`ERR_ASSOC_INVALID_NAV_FIELD`).
+- Use a **separate handler type** per set when each set needs its own `[Query]` method: handler `[Query]` methods
+  are bound to every DbSet whose metadata uses that handler type. `DynamicItemDetailDM` has
+  `[Query] ReadDynamicItemDetails`; `DynamicItemDM` has `[Query] ReadDynamicItems`.
+- `CommitAllChanges` (or separate `CommitChanges`/`CommitDetailChanges` calls) should persist all sets in one
+  store operation so a failure leaves in-memory state untouched. `AfterExecuteChangeSet` must write generated keys
+  and timestamps into the submitted expando rows so the save response carries `serverKey` and refreshed values for
+  both parent and child inserts.
+- Parent schema invokes (`AddField`/`RemoveField`/`ResetSchema`) call
+  `MetadataHelper.ClearMetadataCache(typeof(DynamicDataService))`; `ResetSchema` restores both seeded tables.
 
 EF Core pattern (`EFDomainService<TContext>`):
 
@@ -1381,6 +1698,14 @@ Associations are declared under `Metadata.Associations`:
 </data:Association>
 ```
 
+An association is equivalent when built in code (`new Association { name = ..., parentDbSetName = ..., ... }`
+with `fieldRels.Add(...)`; see `DynamicDataService.BuildAssociation` in section 5.2). `ProcessAssociation` in
+`RunTimeMetadataBuilder` validates that both sets and relation fields exist, rejects duplicate navigation names,
+and adds `Navigation` fields for `childToParentName` (on the child) and `parentToChildrenName` (on the parent).
+Those navigation fields, together with client `Calculated` fields, are excluded from wire query results/saves by
+`Field.GetIsIncludeInResult()`, so they do not appear in `columns`/row values; the client computes them from
+loaded rows. `ServerCalculated` fields are included in results and are populated by server query/handler code.
+
 `RunTimeMetadataBuilder` validates the schema: duplicate set names, handler types must implement `IDataManager`
 (`BaseDataManager<,>`), validator types must implement `IValidator`, field lists need a primary key, and
 association names/fields must exist. Handler `[Query]` methods are bound to the set declared by `HandlerType`;
@@ -1448,6 +1773,46 @@ tie-breakers when sorting.
 `ProductDM.ReadProduct` is the reference for an `Expando` result: it queries the EF `Product` entity with
 `PerformQuery`, converts each row with `p.ToDictionary(() => new Expando())`, adds `SalesOrderDetail` sub-results
 and `extraInfo`.
+
+For a dynamic child set, the handler queries the in-memory store and delegates filter/sort/paging to
+`DynamicQueryHelper` with that set's metadata:
+
+```csharp
+public class DynamicItemDetailDM : BaseDataManager<DynamicDataService, Expando>
+{
+    [Query]
+    public QueryResult<Expando> ReadDynamicItemDetails()
+    {
+        QueryRequest queryInfo = CurrentQueryInfo;
+        RunTimeMetadata metadata = DataService.GetMetadata();
+        DbSetInfo dbSetInfo = metadata.DbSets[DynamicDataService.DETAIL_DBSET_NAME];
+        List<Expando> rows = DataService.Store.GetDetailRows();
+        return DynamicQueryHelper.Query(rows, queryInfo, dbSetInfo, ServiceContainer.DataHelper);
+    }
+
+    public void Insert(Expando expando) => DataService.StageDetailInsert(expando);
+    public void Update(Expando expando) => DataService.StageDetailUpdate(expando);
+    public void Delete(Expando expando) => DataService.StageDetailDelete(expando);
+
+    [Refresh]
+    public Expando RefreshDynamicItemDetail(RefreshRequest refreshInfo)
+    {
+        int id = Convert.ToInt32(refreshInfo.rowInfo.GetPKValues(ServiceContainer.DataHelper)[0]);
+        return DataService.Store.GetDetailById(id)
+            ?? throw new DomainServiceException($"The detail record with Id {id} no longer exists.");
+    }
+}
+```
+
+Notes:
+
+- A separate handler class is required when the parent and child sets each have their own `[Query]` method; a single
+  handler type would register its query methods on every DbSet that references it.
+- `DynamicQueryHelper.Query` uses the target set's `DbSetInfo` to validate field names/operators and to apply
+  filter/sort/paging to `Expando` rows. It rejects fields for which `GetIsIncludeInResult()` is false, so clients
+  cannot filter or sort by `Calculated` or `Navigation` fields; `ServerCalculated` fields are allowed if populated.
+- The detail query client payload for one expanded parent is a normal `QueryRequest` with `pageIndex: -1` and no
+  total count; see section 7 for the concrete JSON example.
 
 #### CRUD handlers
 
@@ -1586,6 +1951,45 @@ For inserts with server-generated keys, write the key into the entity before `Up
 the client receives `serverKey` and remaps `clkey_N` to the server key (the Product/Customer/dynamic flows all
 verify this). Concurrency: `RowTimeStamp` fields (`Rowguid`) participate in optimistic concurrency; EF
 `DbUpdateConcurrencyException` is mapped to `ConcurrencyException` and the client `ConcurrencyError`.
+
+Save request shape (`POST /api/demo/save/` or `/api/dynamic/save/`). The client sends every metadata field when
+`isNeedOriginal = true`, including primary-key fields (with `val: null` for a new auto-generated row):
+
+```json
+{
+  "dbSets": [
+    {
+      "dbSetName": "DynamicItemDetail",
+      "rows": [
+        {
+          "values": [
+            { "fieldName": "Id", "val": null, "orig": null, "flags": 2, "nested": null },
+            { "fieldName": "ModifiedDate", "val": null, "orig": null, "flags": 2, "nested": null },
+            { "fieldName": "ItemId", "val": "1", "orig": null, "flags": 3, "nested": null },
+            { "fieldName": "Description", "val": "Rush handling", "orig": null, "flags": 3, "nested": null },
+            { "fieldName": "Quantity", "val": "1", "orig": null, "flags": 3, "nested": null },
+            { "fieldName": "UnitPrice", "val": "5.00", "orig": null, "flags": 3, "nested": null }
+          ],
+          "changeType": "Added",
+          "serverKey": null,
+          "clientKey": "clkey_1",
+          "error": null
+        }
+      ]
+    }
+  ],
+  "trackAssocs": []
+}
+```
+
+The response echoes the rows with `flags: 5` (`Changed | Refreshed`) or `6` (`Setted | Refreshed`) for values the
+server updated, and sets `serverKey` for inserted rows (for example `"11"`). The client uses `clientKey` to find
+the local temporary row and remaps its key to `serverKey`. Primary-key fields must be present in `rowInfo.values`:
+`RowInfoEx.GetRowKeyAsString()` looks up each PK `ValueChange` to compute `serverKey` (the client always includes
+PK fields; a hand-written probe that omits `Id` fails with `Sequence contains no matching element` after the
+commit). For a parent and child inserted in one change set, order parent rows before children and either set the
+child's child-to-parent navigation property (`child.Item = parent`) or supply `trackAssocs` so `ChangeSetGraph`
+can apply the generated parent key to the child foreign key.
 
 Validation example (`BaseValidator<T>`):
 
@@ -1737,51 +2141,124 @@ attributes (`RIAPP.DataService.Annotations.CodeGen`): `[Dictionary(KeyName=..., 
 `[List(ListName=...)]`, `[Comment(Text=...)]`, `[TypeName("I...")]`, `[Extends(...)]` control generated
 interfaces/lists/dictionaries/enums (see `RIAppDemo.BLL/Models/*` and `adwDB.ts`).
 
+Regenerating checked-in client files from PowerShell (backend and frontend dev proxy running):
+
+```powershell
+# fetch through the Angular dev proxy (or use http://127.0.0.1:5000 / https://127.0.0.1:5001)
+Invoke-WebRequest -Uri 'http://127.0.0.1:4200/api/demo/ts' `
+  -OutFile 'ClientApp/projects/client-app/src/db/adwDB.ts'
+Invoke-WebRequest -Uri 'http://127.0.0.1:4200/api/folders/ts' `
+  -OutFile 'ClientApp/projects/client-app/src/db/folderDB.ts'
+
+# inspect the EF-derived draft vs the runtime XML metadata
+Invoke-WebRequest -Uri 'http://127.0.0.1:4200/api/demo/xaml?isDraft=true' -OutFile "$env:TEMP\MainDemo.draft.xml"
+Invoke-WebRequest -Uri 'http://127.0.0.1:4200/api/demo/xaml?isDraft=false' -OutFile "$env:TEMP\MainDemo.runtime.xml"
+```
+
+Or with curl:
+
+```bash
+curl -fsS http://127.0.0.1:4200/api/demo/ts -o ClientApp/projects/client-app/src/db/adwDB.ts
+curl -fsS http://127.0.0.1:4200/api/folders/ts -o ClientApp/projects/client-app/src/db/folderDB.ts
+```
+
+Merge only intentional schema changes from the draft into `MainDemo.xml`; the runtime `/ts` generator renders from
+`MainDemo.xml` (`GetMetadata()`), not directly from the EF model. Review the generated diff before building the app;
+`ComplexTypeTests` compares generated TypeScript against `ClientApp/projects/jriapp-lib/src/lib/jriapp_db/*.fixture.ts`
+after intentional generator changes.
+
 For schema that is defined at runtime instead of XML/EF, see section 7.
 
 ---
 
 ## 7. Dynamic metadata and dynamic entities
 
-The dynamic demo is a complete worked example of runtime metadata and runtime entities:
+The dynamic demo is a complete worked example of runtime metadata and runtime entities. It has two related
+`Expando`-typed sets and demonstrates associations, navigation fields, client-calculated fields and an expandable
+detail subgrid:
 
-- **Server store** (`RIAppDemo.BLL/DataServices/DynamicStore.cs`): schema (`List<DynamicFieldInfo>`) + rows
-  (`List<Expando>`), persisted to `Application/App_Data/dynamic-demo.json` (or in memory when constructed without
-  a directory in tests). It validates field names/types/ranges/regex, backfills new fields, strips removed keys,
-  assigns `Id`/`ModifiedDate` on commit, and persists atomically (in-memory state is unchanged if writing fails).
-- **Service** (`DynamicDataService`): `GetDesignTimeMetadata` builds one `DynamicItem` DbSet with `Expando`
-  entity type, fixed `Id`/`ModifiedDate` fields and the current user fields; `DynamicItemDM` implements
-  `ReadDynamicItems`, `Insert`/`Update`/`Delete`, `RefreshDynamicItem`; `DynamicItemValidator` checks blank
-  required strings and negative numbers; `[Invoke]` methods `AddField`, `RemoveField`, `ResetSchema` mutate the
-  store and call `MetadataHelper.ClearMetadataCache(typeof(DynamicDataService))`.
+- **Server store** (`RIAppDemo.BLL/DataServices/DynamicStore.cs`): parent table `DynamicItem` (schema
+  `List<DynamicFieldInfo>` + rows `List<Expando>`) and child table `DynamicItemDetail` (fixed schema fields
+  `ItemId`, `Description`, `Quantity`, `UnitPrice` + rows). State is persisted to
+  `Application/App_Data/dynamic-demo.json` (or kept in memory when constructed without a directory in tests) as
+  `Schema`/`Rows`/`NextId` plus `DetailSchema`/`DetailRows`/`NextDetailId`. A legacy parent-only file is loaded
+  preserving its parent schema/rows and has the seeded detail table added automatically. The store validates field
+  names/types/ranges/regex, backfills new parent fields, strips removed parent keys, assigns `Id`/`ModifiedDate` on
+  commit, and persists atomically (`CommitAllChanges`/`CommitDetailChanges`); `Delete` cascades to child rows and
+  `ResetSchema` restores both seeded tables. Seed: 8 parent rows (`Name`, `Quantity`, `Price`, `Active`,
+  `LaunchDate`) and 10 detail rows (parents `Delta Module` Id 4 and `Eta Relay` Id 7 intentionally have none).
+- **Service** (`DynamicDataService`): `GetDesignTimeMetadata` builds `DynamicItem` and `DynamicItemDetail` DbSets,
+  association `DynamicItemDetail_DynamicItem` (`DynamicItem.Id` -> `DynamicItemDetail.ItemId`,
+  `childToParentName="Item"`, `parentToChildrenName="Details"`, `onDeleteAction=Cascade`), and calculated fields
+  `DynamicItem.StockValue` (`Quantity,Price`) and `DynamicItemDetail.LineTotal` (`Quantity,UnitPrice`). The metadata
+  builder adds the `Item`/`Details` navigation fields automatically. `DynamicItemDM` implements parent
+  `ReadDynamicItems`/`Insert`/`Update`/`Delete`/`RefreshDynamicItem`; `DynamicItemDetailDM` (separate handler type)
+  implements `ReadDynamicItemDetails`/CRUD/`RefreshDynamicItemDetail`; `DynamicItemValidator` validates both sets
+  (blank required strings, negative numbers). `[Invoke]` methods `AddField`, `RemoveField`, `ResetSchema` mutate the
+  parent schema (the detail schema is fixed), call `MetadataHelper.ClearMetadataCache(typeof(DynamicDataService))`,
+  and `ResetSchema` resets both tables. `AfterExecuteChangeSet` writes generated `Id`/`ModifiedDate` back into the
+  submitted parent and detail expando rows so both sets get `serverKey`/refreshed values.
 - **Query helper** (`DynamicQueryHelper`): framework Dynamic LINQ cannot compare boxed `object` values or call
-  string methods on `IQueryable<Expando>` (`Contains`/`Gt` fail), so the handler applies metadata-aware in-memory
+  string methods on `IQueryable<Expando>` (`Contains`/`Gt` fail), so handlers apply metadata-aware in-memory
   filter/sort/paging with case-insensitive string comparisons and primary-key tie-breakers. It validates fields and
-  operators like the framework query pipeline and returns `QueryResult<Expando>` with `totalCount`.
+  operators like the framework query pipeline and returns `QueryResult<Expando>` with `totalCount`. It rejects
+  `Calculated`/`Navigation` fields (excluded from results); `ServerCalculated` fields are allowed if populated.
 - **Registration**: `DynamicDataServiceConfig.AddDynamicDemoService` registers the singleton `DynamicStore` and
   `AddDomainService<DynamicDataService>`; `DynamicDataServiceController` maps `/api/dynamic`.
 - **Client** (`DynamicService`, `DynamicComponent`, `DynamicRecordDialogComponent`,
   `DynamicSchemaDialogComponent`): raw `DynamicDbContext extends DbContext` (no generated code), metadata-driven
-  table/dialog/schema editor, `reinitialize()` after schema changes. The schema dialog emits operations; the
-  workspace confirms discarding pending changes, invokes, reinitializes, refreshes fields/search fields/metadata
-  JSON and reloads page 0.
+  table/dialog/schema editor, `reinitialize()` after schema changes. `DynamicService` initializes both sets,
+  registers `StockValue`/`LineTotal` with `defineCalculatedField`, caches per-parent `ChildDataView`s over the
+  association, loads details with `ReadDynamicItemDetails`, and clears detail state on parent page/search/sort/
+  Refresh/Reject/Submit/schema/reinitialize. `DynamicComponent` has a first expander column, a `StockValue` column,
+  a `Details` count column (loaded rows from the `Details` navigation), conditional sortable headers, and a nested
+  read-only expanded-row subgrid (Description, Qty, Unit price, Line total, Item) with loading/error/empty states.
+  The schema dialog emits operations; the workspace confirms discarding pending changes, invokes, reinitializes,
+  refreshes fields/search fields/metadata JSON and reloads page 0. See sections 4.5 and 4.8 for client examples.
+
+Example detail query sent when a parent row is expanded (`DynamicItemDetail`, `ItemId = 1`):
+
+```json
+{
+  "dbSetName": "DynamicItemDetail",
+  "queryName": "ReadDynamicItemDetails",
+  "pageIndex": -1,
+  "pageSize": 50,
+  "pageCount": 1,
+  "isIncludeTotalCount": false,
+  "filterInfo": { "filterItems": [{ "fieldName": "ItemId", "kind": "Equals", "values": ["1"] }] },
+  "sortInfo": { "sortItems": [{ "fieldName": "Id", "sortOrder": "ASC" }] },
+  "paramInfo": { "parameters": [] }
+}
+```
+
+The response contains `columns` for `Id`, `ModifiedDate`, `ItemId`, `Description`, `Quantity`, `UnitPrice` (not the
+calculated `LineTotal` or navigation `Item`) and two seeded rows for parent 1; parent 4 returns zero rows. The
+client's detail view sorts by `Id ASC` and computes `LineTotal` from the registered getter.
 
 To build a similar feature:
 
 1. Decide how metadata is stored (code-built from a config/store, or XML if static).
 2. If schema can change at runtime, clear the metadata cache after mutations; rebuild `RunTimeMetadata` on the next
-   request.
-3. Use `Expando` as the entity type and implement handlers for `Query`, `Insert`/`Update`/`Delete`, `Refresh`; write
-   generated keys back in `AfterExecuteChangeSet` and call `MetadataHelper.ClearMetadataCache` after schema changes.
+   request. Remember that `MetadataHelper` caches by domain service CLR type, so rebuild includes all sets and
+   associations.
+3. Use `Expando` as the entity type and implement handlers for `Query`, `Insert`/`Update`/`Delete`, `Refresh`; use a
+   separate handler type per set when each set has its own `[Query]`, write generated keys back in
+   `AfterExecuteChangeSet`, and call `MetadataHelper.ClearMetadataCache` after schema changes.
 4. On the client, create a concrete context (`class MyDbContext extends DbContext {}`), initialize it, read
-   `dbSet.getFieldInfos()` for columns/controls, create items with `dbSet.addNew()`, access fields by name
-   (`item[fieldName]`), and dispose/recreate the context after metadata changes.
-5. Keep field wire models case-sensitive-compatible with the server serializer (the demo uses PascalCase
-   properties on `DynamicFieldInfo`).
+   `dbSet.getFieldInfos()` for columns/controls, register `Calculated` fields with `defineCalculatedField`, access
+   fields by name (`item[fieldName]`), navigate loaded relationships via metadata navigation fields or
+   `ChildDataView`, and dispose/recreate the context after metadata changes.
+5. Keep field wire models compatible with the case-sensitive server serializer (the demo uses PascalCase
+   properties on `DynamicFieldInfo`; fields in `Invoke` complex arguments must match that casing).
 
-Current limitations of the dynamic demo: single set `DynamicItem`; flat scalar fields only (`String`, `Integer`,
-`Decimal`, `Bool`, `Date`, `DateTime`); no associations/nested/complex/calculated fields; schema ops are add,
-remove and reset (no rename/reorder/type change); records are stored in the JSON file, not SQL Server.
+Current limitations of the dynamic demo: parent + child sets only (`DynamicItem` and `DynamicItemDetail`); flat scalar
+fields on the parent (`String`, `Integer`, `Decimal`, `Bool`, `Date`, `DateTime`) and fixed scalar fields on the
+child; no nested/complex fields, user-authored calculated field formulas, detail schema editing, or schema
+rename/reorder/type change (schema ops for the parent are add, remove and reset); navigation `Details` count
+reflects loaded rows only (no server-calculated aggregate); records are stored in the JSON file, not SQL Server.
+Association navigation, client-calculated fields (`StockValue`, `LineTotal`) and the read-only expandable detail
+subgrid are implemented.
 
 ---
 
@@ -1792,14 +2269,15 @@ remove and reset (no rename/reorder/type change); records are stored in the JSON
 | Suite | Command | Current result |
 |---|---|---|
 | Library specs | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` | 341 passed |
-| App specs | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` | 67 passed (42 existing + 25 dynamic specs) |
-| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` | 49 passed, 1 skipped |
+| App specs | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` | 99 passed (42 existing + 34 dynamic + 23 Customers) |
+| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` | 52 passed, 1 skipped |
 
 `PostgresTests` is skipped unless `JRIAPP_TEST_POSTGRES` is set to a connection string for a **local** PostgreSQL
 database named `jriapp_*` (it refuses anything else). Other tests need no database; `TestService` builds EF models
 in memory with the Npgsql provider. `RIAPP.DataService.Tests` references `RIAppDemo.BLL` for the dynamic demo tests
-(`DynamicMetadataTests.cs`: metadata cache invalidation, store schema/commit persistence, query helper, runtime
-metadata, validator). `ComplexTypeTests` compares generated TypeScript against snapshots in
+(`DynamicMetadataTests.cs`: 10 tests covering metadata cache invalidation, parent/detail store schema/seed/reset/
+legacy migration/commit/cascade, query helper for parent and detail rows, runtime metadata with two sets/association/
+navigation/calculated fields, and the validator). `ComplexTypeTests` compares generated TypeScript against snapshots in
 `ClientApp/projects/jriapp-lib/src/lib/jriapp_db/*.fixture.ts` and writes actual output to the test output folder —
 copy it back after an intentional generator change.
 
@@ -1807,11 +2285,38 @@ copy it back after an intentional generator change.
 
 - Specs use `fakeAsync`. Framework work queued through `Utils.queue.enque` (HTTP requests, submits,
   `BindDirective` setup) runs on `setTimeout(0)`; call `tick()` before asserting and drain timers with
-  `tick()`/`flush()` to avoid "N timer(s) still in the queue". `src/test.ts` resets the shared `Utils.queue` after
-  each spec.
+  `tick()`/`flush()` to avoid "N timer(s) still in the queue". The library's `projects/jriapp-lib/src/test.ts`
+  resets the shared `Utils.queue` after each spec (the app test entry loads `zone.js/testing` via `src/test.ts`).
 - Components/directives declared in an `NgModule` must be `standalone: false` (Angular 19 defaults to standalone).
 - HTTP flows can be tested with `HttpClientTestingModule`/`HttpTestingController` (`http.expectOne('/api/dynamic/metadata/')`
-  etc.; the framework appends a trailing slash to action URLs). See `services/dynamic.service.spec.ts`.
+  etc.; the framework appends a trailing slash to action URLs). See `services/dynamic.service.spec.ts`:
+
+```ts
+it('initializes the dynamic service from metadata', fakeAsync(() => {
+  const service = new DynamicService(null as any, http, messageService);
+  tick();
+  const metaReq = httpMock.expectOne('/api/dynamic/metadata/');
+  expect(metaReq.request.method).toBe('GET');
+  metaReq.flush(metadataPayload());   // includes both DbSets, association, calculated fields
+  tick();
+  expect(service.fields.map(f => f.fieldName)).toContain('StockValue');
+  expect(service.detailFields.map(f => f.fieldName)).toContain('LineTotal');
+}));
+```
+
+- Detail query specs flush the detail response after `tick()` and then assert the `ChildDataView` projection:
+
+```ts
+service.loadDetails(parent);
+tick();
+const req = httpMock.expectOne('/api/dynamic/query/');
+expect(req.request.body.filterInfo.filterItems).toEqual([
+  { fieldName: 'ItemId', kind: 'Equals', values: ['1'] }
+]);
+req.flush(detailResponse([detailRow(1, 1, 'Standard finish', 2, 19.99)]));
+tick();
+expect(service.getDetailsView(parent)!.items.map((d: any) => d.Id)).toEqual([1]);
+```
 - Dialog/component specs instantiate components directly with stubbed services and `ChangeDetectorRef` stubs (see
   `dynamic-record-dialog.component.spec.ts`, `dynamic.component.spec.ts`).
 - The app compiles against `dist/jriapp-lib` (`tsconfig.json` paths map `jriapp-lib` there), so run
@@ -1831,13 +2336,17 @@ copy it back after an intentional generator change.
 | Requests fail with connection errors | Backend not running on `https://127.0.0.1:5001`, or proxy target changed from `127.0.0.1`. Both processes must run. |
 | `ng build` says "Cannot determine project" | Use `npx ng build ClientApp` or `npx ng build jriapp-lib` (project names are case-sensitive). |
 | Dynamic demo schema changes do not appear | Client context still has old metadata. Use the Schema dialog (it calls `reinitialize()`), or dispose/recreate the `DbContext`. Server metadata is cached by service type until `MetadataHelper.ClearMetadataCache` is called. |
-| Dynamic demo data looks wrong after manual API tests | Delete `Application/App_Data/dynamic-demo.json` or run **Schema → Reset schema** (invokes `ResetSchema`) to restore the 7-field/8-row seed. |
+| Dynamic demo data looks wrong after manual API tests | Delete `Application/App_Data/dynamic-demo.json` or run **Schema → Reset schema** (invokes `ResetSchema`) to restore the seeded state: 8 parent rows + 10 detail rows (9 parent metadata fields including calculated `StockValue` and navigation `Details`). |
+| Dynamic calculated field throws "is not initialized" | Register the getter after `ctx.initialize` with `defineCalculatedField` (generated sets have `define<Field>Field` helpers; raw dynamic sets must loop metadata `fieldType === 'Calculated'` fields and call `defineCalculatedField` themselves; see section 4.8). |
+| Dynamic detail subgrid is empty or parent `Details` count stays 0 | Navigation fields only resolve rows currently loaded in the child DbSet. Expand a parent to load `DynamicItemDetail` via `ReadDynamicItemDetails` (`ItemId Equals <parent Id>`); the parent `Details` count reflects loaded rows only, not a server aggregate. Check the `DynamicItemDetail_DynamicItem` association in metadata and that the query has `pageIndex=-1` and `isClearPrevData=false`. |
+| Calculated/navigation column cannot be sorted | `DynamicQueryHelper` rejects fields where `GetIsIncludeInResult()` is false (`Calculated`, `Navigation`). Render plain non-sortable `<th>` headers for those fields (`isSortableField(field)`); only `None`/`ServerCalculated` fields are server-sortable. |
+| Dynamic detail schema cannot be edited | The `DynamicItemDetail` schema is fixed/seeded; the Schema dialog edits only `DynamicItem` scalar fields. Use `ResetSchema` to restore both tables; adding a parent field named `Details`/`StockValue` (or another metadata-generated field) is rejected. |
 | Product creation fails with date range validation | `SellStartDate` must be between `2000-01-01` and `2025-01-01`; new rows default to `2000-01-01`. |
 | Customer count is not 440 after manual tests | Delete test customers created during probes; 440 is the AdventureWorksLT baseline. |
 | File logger produces no files | `Program.cs`/`Startup.cs` do not call `AddFile`; add `logging.AddFile(...)` in `Program.CreateHostBuilder` if needed. |
 | Codegen URLs fail in non-Development | Code generation is intentionally disabled outside `Development` (`CodeGenConfig`). |
 | `dotnet test AngularTest.sln` runs nothing | The test project is not in the solution; run `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj`. |
-| Production build reports initial bundle exceeded budget | Current build is 2.03 MB vs the 2.00 MB budget (non-fatal warning, exit 0). Adjust budgets in `angular.json` or reduce bundle size if needed. |
+| Production build reports initial bundle exceeded budget | Current build is 2.06 MB vs the 2.00 MB budget (non-fatal warning, exit 0). Adjust budgets in `angular.json` or reduce bundle size if needed. |
 | Console font warnings from PrimeNG theme | Pre-existing harmless theme font warnings in some browsers; not caused by app code. |
 
 ---
@@ -1878,7 +2387,9 @@ Available:
 - Refresh of single rows (`item._aspect.refresh()`), dialog Refresh actions.
 - `[Invoke]` service methods with scalar/array/complex parameters, authorization attributes/policies.
 - Code generation endpoints (Development only) for TypeScript, XML draft/runtime metadata, C# templates.
-- Dynamic runtime metadata/entities demo (`/db/dynamic`).
+- Dynamic runtime metadata/entities demo (`/db/dynamic`) with two related `Expando` sets, associations/navigation
+  fields (`Details`/`Item`), client-calculated fields (`StockValue`/`LineTotal`), expandable read-only detail
+  subgrid, child CRUD API and legacy JSON migration.
 - Read-only folder tree over `/api/folders`.
 
 Not available in this codebase:
@@ -1892,4 +2403,6 @@ Not available in this codebase:
 - Rolling file logger wiring in the host (project and config exist; `AddFile` is not called).
 - Startup warm-up execution (`IWarmUp` is implemented/registered by services but not invoked by the host).
 - SQL-backed dynamic schema (`/api/dynamic` stores its schema and rows in a JSON file).
-- Dynamic associations/nested/complex fields or schema rename/reorder/type-change.
+- Dynamic nested/complex fields, user-authored calculated field formulas, detail schema editing, or schema
+  rename/reorder/type-change (dynamic associations/navigation, built-in calculated fields and detail CRUD API are
+  available; the detail subgrid UI is read-only).
