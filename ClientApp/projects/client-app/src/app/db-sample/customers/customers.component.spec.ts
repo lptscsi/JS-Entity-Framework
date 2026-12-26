@@ -52,6 +52,8 @@ function createComponent(hasChanges = false) {
   const isSubmitting$ = new BehaviorSubject<boolean>(false);
   const isBusy$ = new BehaviorSubject<boolean>(false);
   const customersCount$ = new BehaviorSubject<number>(440);
+  const salesOrdersLoading$ = new BehaviorSubject<boolean>(false);
+  const salesOrdersCount$ = new BehaviorSubject<number>(0);
   const load = jasmine.createSpy('load').and.returnValue(Promise.resolve({ items: [] }));
   const newCustomer = jasmine.createSpy('newCustomer').and.callFake(() => makeCustomer('New Customer'));
   const deleteCustomer = jasmine.createSpy('deleteCustomer').and.returnValue(true);
@@ -59,6 +61,7 @@ function createComponent(hasChanges = false) {
   const reject = jasmine.createSpy('reject');
   const sortChanged = jasmine.createSpy('sortChanged').and.returnValue(Promise.resolve({ items: [] }));
   const refreshCurrentPage = jasmine.createSpy('refreshCurrentPage').and.returnValue(Promise.resolve({ items: [] }));
+  const loadSalesOrdersForCustomer = jasmine.createSpy('loadSalesOrdersForCustomer').and.returnValue(Promise.resolve(null));
   const dbSet: any = {
     errors: {
       getErrors: (item: any) => item._errors,
@@ -68,18 +71,38 @@ function createComponent(hasChanges = false) {
     addOnErrorsChanged: () => undefined,
     addOnStatusChanged: () => undefined,
     addOnCollChanged: () => undefined,
-    addOnLoaded: () => undefined
+    addOnLoaded: () => undefined,
+    getItemByKey: (key: string) => undefined
   };
+  const makeView = () => ({
+    items: [],
+    count: 0,
+    errors: dbSet.errors,
+    objEvents: dbSet.objEvents,
+    addOnErrorsChanged: () => undefined,
+    addOnStatusChanged: () => undefined,
+    addOnCollChanged: () => undefined,
+    addOnLoaded: () => undefined,
+    addOnViewRefreshed: () => undefined,
+    refreshSync: () => undefined
+  });
+  const customersView = makeView();
+  const salesOrdersView = makeView();
   const stub: any = {
     initPromise: Promise.resolve(),
     dbSet,
+    customersView,
+    salesOrdersView,
     changeCount$: changeCount$.asObservable(),
     isSubmitting$: isSubmitting$.asObservable(),
     isBusy$: isBusy$.asObservable(),
     customersCount$: customersCount$.asObservable(),
+    salesOrdersLoading$: salesOrdersLoading$.asObservable(),
+    salesOrdersCount$: salesOrdersCount$.asObservable(),
     load,
     sortChanged,
     refreshCurrentPage,
+    loadSalesOrdersForCustomer,
     newCustomer,
     deleteCustomer,
     submit,
@@ -111,7 +134,10 @@ function createComponent(hasChanges = false) {
     messageService,
     cdr
   );
-  return { component, stub, confirmService, messageService, changeCount$, isSubmitting$ };
+  return {
+    component, stub, confirmService, messageService, changeCount$, isSubmitting$,
+    salesOrdersLoading$, salesOrdersCount$, customersView, salesOrdersView, dbSet
+  };
 }
 
 describe('CustomersComponent', () => {
@@ -246,6 +272,104 @@ describe('CustomersComponent', () => {
     expect(component.hasRowErrors(errCustomer)).toBeTrue();
     expect(component.rowErrorText(errCustomer)).toContain('CustomerName.Contact.Phone');
     expect(component.rowErrorText(errCustomer)).toContain('Item invalid');
+    component.ngOnDestroy();
+  });
+
+  it('loads sales orders on row selection and clears them on unselect', async () => {
+    const { component, stub } = createComponent();
+    await component.ngOnInit();
+    const customer = makeCustomer('Ada Lovelace', { CustomerId: 466 });
+
+    component.onCustomerSelected(customer);
+    expect(component.selectedCustomer).toBe(customer);
+    expect(stub.loadSalesOrdersForCustomer).toHaveBeenCalledWith(customer);
+
+    stub.loadSalesOrdersForCustomer.calls.reset();
+    component.onCustomerUnselected();
+    expect(component.selectedCustomer).toBeNull();
+    expect(stub.loadSalesOrdersForCustomer).toHaveBeenCalledWith(null);
+    component.ngOnDestroy();
+  });
+
+  it('reloads the selected customer orders on Refresh only while the customer remains in the page', async () => {
+    const { component, stub, dbSet } = createComponent();
+    await component.ngOnInit();
+    const customer = makeCustomer('Ada Lovelace', { CustomerId: 466 });
+    component.selectedCustomer = customer;
+    dbSet.getItemByKey = (key: string) => (key === customer._key ? customer : undefined);
+    stub.refreshCurrentPage.calls.reset();
+    stub.loadSalesOrdersForCustomer.calls.reset();
+
+    component.onRefresh();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stub.refreshCurrentPage).toHaveBeenCalled();
+    expect(stub.loadSalesOrdersForCustomer).toHaveBeenCalledWith(customer);
+
+    dbSet.getItemByKey = () => undefined;
+    stub.loadSalesOrdersForCustomer.calls.reset();
+    component.onRefresh();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(component.selectedCustomer).toBeNull();
+    expect(stub.loadSalesOrdersForCustomer).toHaveBeenCalledWith(null);
+    component.ngOnDestroy();
+  });
+
+  it('re-binds the selection to the reloaded entity instance after Refresh', async () => {
+    const { component, stub, dbSet } = createComponent();
+    await component.ngOnInit();
+    const selected = makeCustomer('Ada Lovelace', { CustomerId: 466 });
+    selected._key = '466';
+    const reloaded = makeCustomer('Ada Lovelace', { CustomerId: 466 });
+    reloaded._key = '466';
+    component.selectedCustomer = selected;
+    dbSet.getItemByKey = (key: string) => (key === '466' ? reloaded : undefined);
+    stub.loadSalesOrdersForCustomer.calls.reset();
+
+    component.onRefresh();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(component.selectedCustomer).toBe(reloaded);
+    expect(stub.loadSalesOrdersForCustomer).toHaveBeenCalledWith(reloaded);
+    component.ngOnDestroy();
+  });
+
+  it('clears sales orders after deleting the selected customer', async () => {
+    const { component, stub, confirmService } = createComponent();
+    await component.ngOnInit();
+    const customer = makeCustomer('Grace Hopper', { CustomerId: 294 });
+    component.selectedCustomer = customer;
+    stub.loadSalesOrdersForCustomer.calls.reset();
+
+    component.onDeleteCustomer(customer);
+    confirmService.lastConfirm.accept();
+    expect(stub.loadSalesOrdersForCustomer).toHaveBeenCalledWith(customer);
+    component.ngOnDestroy();
+  });
+
+  it('tracks sales order loading/count state and empty-state messages', async () => {
+    const { component, salesOrdersLoading$, salesOrdersCount$ } = createComponent();
+    await component.ngOnInit();
+    salesOrdersLoading$.next(true);
+    salesOrdersCount$.next(1);
+    expect(component.isSalesOrdersLoading).toBeTrue();
+    expect(component.salesOrdersCount).toBe(1);
+    expect(component.salesOrdersEmptyMessage).toBe('Select a customer to see sales orders.');
+    expect(component.selectedCustomerSubtitle).toBe('Select a customer');
+
+    const customer = makeCustomer('Ada Lovelace', { CustomerId: 466 });
+    component.selectedCustomer = customer;
+    expect(component.salesOrdersEmptyMessage).toBe('No sales orders for this customer.');
+    expect(component.selectedCustomerSubtitle).toContain('Ada Lovelace');
+    expect(component.selectedCustomerSubtitle).toContain('466');
+    expect(component.hasSelectedCustomer).toBeTrue();
+
+    const deleted = makeCustomer('Gone Person', { aspect: { isDeleted: true } });
+    component.selectedCustomer = deleted;
+    expect(component.hasSelectedCustomer).toBeFalse();
+    expect(component.salesOrderStatusLabel(5)).toBe('Shipped');
+    expect(component.salesOrderStatusSeverity(4)).toBe('danger');
     component.ngOnDestroy();
   });
 });

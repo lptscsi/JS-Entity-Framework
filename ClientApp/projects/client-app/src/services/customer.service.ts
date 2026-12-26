@@ -2,8 +2,15 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, Optional, SkipSelf } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { MessageService } from 'primeng/api';
-import { DataQuery, IQueryResult, Utils } from 'jriapp-lib';
-import { Customer, DbContext } from '../db/adwDB';
+import {
+  AbortError,
+  ChildDataView,
+  DataQuery,
+  DataView,
+  IQueryResult,
+  Utils
+} from 'jriapp-lib';
+import { Customer, DbContext, SalesOrderHeader } from '../db/adwDB';
 
 const utils = Utils;
 
@@ -62,6 +69,55 @@ export function setNewCustomerDefaults(item: Customer): Customer {
   return item;
 }
 
+export const SALES_ORDER_STATUS_LABELS: { [status: number]: string } = {
+  1: 'In process',
+  2: 'Approved',
+  3: 'Backordered',
+  4: 'Rejected',
+  5: 'Shipped'
+};
+
+export function getSalesOrderStatusLabel(status: number | null | undefined): string {
+  if (status === null || status === undefined) {
+    return '-';
+  }
+  return SALES_ORDER_STATUS_LABELS[status] ?? String(status);
+}
+
+export function getSalesOrderStatusSeverity(status: number | null | undefined):
+  'success' | 'info' | 'warn' | 'danger' | 'secondary' {
+  switch (status) {
+    case 1: return 'info';
+    case 2: return 'success';
+    case 3: return 'warn';
+    case 4: return 'danger';
+    case 5: return 'success';
+    default: return 'secondary';
+  }
+}
+
+function salesOrderTime(value: Date | null | undefined): number {
+  return value instanceof Date && Number.isFinite(value.getTime()) ? value.getTime() : 0;
+}
+
+/** Orders by OrderDate DESC, then SalesOrderId DESC (deterministic for ChildDataView). */
+export function compareSalesOrderHeaders(a: SalesOrderHeader, b: SalesOrderHeader): number {
+  const dateDiff = salesOrderTime(b.OrderDate) - salesOrderTime(a.OrderDate);
+  if (dateDiff !== 0) {
+    return dateDiff;
+  }
+  return (b.SalesOrderId ?? 0) - (a.SalesOrderId ?? 0);
+}
+
+export function isSalesCustomerEligible(customer: Customer | null | undefined): customer is Customer {
+  if (!customer) {
+    return false;
+  }
+  const aspect = customer._aspect;
+  return !!aspect && !aspect.isDetached && !aspect.isDeleted && !aspect.isNew &&
+    customer.CustomerId !== null && customer.CustomerId !== undefined;
+}
+
 export function getCustomerSortCriteria(field: string, order: number): CustomerSortCriterion[] {
   const direction: 'ASC' | 'DESC' = order > 0 ? 'ASC' : 'DESC';
   switch (field) {
@@ -99,18 +155,26 @@ export class CustomerService {
   private _searchField = DEFAULT_CUSTOMER_SEARCH_FIELD;
   private _query: DataQuery<Customer> | null = null;
   private _queryKey = '';
+  private _customersView: DataView<Customer> | null = null;
+  private _salesOrdersView: ChildDataView<SalesOrderHeader> | null = null;
+  private _salesOrdersQuery: DataQuery<SalesOrderHeader> | null = null;
+  private _salesOrdersRequestId = 0;
 
   private readonly _changeCountSubject = new BehaviorSubject<number>(0);
   private readonly _isSubmittingSubject = new BehaviorSubject<boolean>(false);
   private readonly _isBusySubject = new BehaviorSubject<boolean>(false);
   private readonly _customersCountSubject = new BehaviorSubject<number>(0);
   private readonly _loadedSubject = new BehaviorSubject<boolean>(false);
+  private readonly _salesOrdersLoadingSubject = new BehaviorSubject<boolean>(false);
+  private readonly _salesOrdersCountSubject = new BehaviorSubject<number>(0);
 
   readonly changeCount$: Observable<number> = this._changeCountSubject.asObservable();
   readonly isSubmitting$: Observable<boolean> = this._isSubmittingSubject.asObservable();
   readonly isBusy$: Observable<boolean> = this._isBusySubject.asObservable();
   readonly customersCount$: Observable<number> = this._customersCountSubject.asObservable();
   readonly loaded$: Observable<boolean> = this._loadedSubject.asObservable();
+  readonly salesOrdersLoading$: Observable<boolean> = this._salesOrdersLoadingSubject.asObservable();
+  readonly salesOrdersCount$: Observable<number> = this._salesOrdersCountSubject.asObservable();
 
   constructor(
     @Optional() @SkipSelf() existingService: CustomerService,
@@ -132,10 +196,27 @@ export class CustomerService {
       http: http
     }).then(() => {
       this.dbSet.defineCustomerName_NameField(item => formatCustomerName(item));
+      this._initViews();
       this._bindEvents();
     }).catch(err => {
       this.notifyError(err);
       throw err;
+    });
+  }
+
+  private _initViews(): void {
+    this._customersView = new DataView<Customer>({
+      dataSource: this.dbSet,
+      refreshTimeout: 0
+    });
+    this._salesOrdersView = new ChildDataView<SalesOrderHeader>({
+      association: this._dbContext.associations.getSalesOrderHeader_Customer(),
+      fn_sort: compareSalesOrderHeaders,
+      refreshTimeout: 0,
+      explicitRefresh: true
+    });
+    this._salesOrdersView.addOnViewRefreshed(() => {
+      this._salesOrdersCountSubject.next(this._salesOrdersView ? this._salesOrdersView.count : 0);
     });
   }
 
@@ -259,7 +340,7 @@ export class CustomerService {
     return query;
   }
 
-  load(pageIndex: number = 0, pageSize?: number): Promise<IQueryResult<Customer>> {
+  async load(pageIndex: number = 0, pageSize?: number): Promise<IQueryResult<Customer>> {
     const size = pageSize ?? this._pageSize;
     this._pageIndex = pageIndex;
     this._pageSize = size;
@@ -269,7 +350,120 @@ export class CustomerService {
     query.loadPageCount = 1;
     query.pageSize = size;
     query.pageIndex = pageIndex;
-    return query.load();
+    const result = await query.load();
+    if (this._customersView) {
+      this._customersView.refreshSync();
+    }
+    return result;
+  }
+
+  private _setSalesParent(customer: Customer | null): void {
+    const view = this._salesOrdersView;
+    if (!view) {
+      return;
+    }
+    if (view.parentItem === customer) {
+      return;
+    }
+    view.parentItem = customer;
+  }
+
+  private _clearSalesOrders(): void {
+    const query = this._salesOrdersQuery;
+    this._salesOrdersQuery = null;
+    if (query) {
+      try {
+        query.dispose();
+      }
+      catch {
+        // ignore disposal of an already disposed query
+      }
+    }
+    try {
+      this._dbContext.dbSets.SalesOrderHeader.clear();
+    }
+    catch {
+      // the set may not be initialized yet
+    }
+    this._salesOrdersCountSubject.next(0);
+  }
+
+  /**
+   * Loads the sales-order headers for the selected customer from the backend and projects them through
+   * the salesOrdersView ChildDataView. Passing null/ineligible customers clears the detail view.
+   */
+  async loadSalesOrdersForCustomer(customer: Customer | null): Promise<IQueryResult<SalesOrderHeader> | null> {
+    const requestId = ++this._salesOrdersRequestId;
+    const view = this._salesOrdersView;
+    if (!view) {
+      return null;
+    }
+    if (!isSalesCustomerEligible(customer)) {
+      if (requestId === this._salesOrdersRequestId) {
+        this._salesOrdersLoadingSubject.next(false);
+        this._salesOrdersCountSubject.next(0);
+        try {
+          this._setSalesParent(null);
+        }
+        catch {
+          // parent is already gone/invalid
+        }
+        this._clearSalesOrders();
+      }
+      return null;
+    }
+
+    try {
+      this._setSalesParent(customer);
+    }
+    catch {
+      this._salesOrdersLoadingSubject.next(false);
+      this._salesOrdersCountSubject.next(0);
+      this._setSalesParentSafe(null);
+      this._clearSalesOrders();
+      return null;
+    }
+
+    this._salesOrdersLoadingSubject.next(true);
+    try {
+      const salesDbSet = this._dbContext.dbSets.SalesOrderHeader;
+      const query = salesDbSet.createReadSalesOrderHeaderQuery();
+      query.isClearPrevData = true;
+      query.isPagingEnabled = false;
+      query.isIncludeTotalCount = false;
+      query.pageIndex = -1;
+      query.where('CustomerId', 'Equals', customer.CustomerId);
+      query.orderBy('OrderDate', 'DESC').thenBy('SalesOrderId', 'DESC');
+      this._salesOrdersQuery = query;
+      const result = await query.load();
+      if (requestId !== this._salesOrdersRequestId) {
+        return null;
+      }
+      view.refreshSync();
+      this._salesOrdersCountSubject.next(view.count);
+      return result;
+    }
+    catch (err) {
+      if (requestId !== this._salesOrdersRequestId || err instanceof AbortError ||
+          (err as { name?: string } | null)?.name === 'AbortError') {
+        return null;
+      }
+      throw err;
+    }
+    finally {
+      if (requestId === this._salesOrdersRequestId) {
+        this._salesOrdersLoadingSubject.next(false);
+      }
+    }
+  }
+
+  private _setSalesParentSafe(customer: Customer | null): void {
+    try {
+      this._setSalesParent(customer);
+    }
+    catch {
+      // ignore invalid parent cleanup
+    }
   }
 
   sortChanged(field: string, order: number): Promise<IQueryResult<Customer>> {
@@ -317,6 +511,22 @@ export class CustomerService {
   }
   get dbContext(): DbContext { return this._dbContext; }
   get dbSet() { return this._dbContext.dbSets.Customer; }
+  get customersView(): DataView<Customer> {
+    if (!this._customersView) {
+      throw new Error('CustomerService is not initialized');
+    }
+    return this._customersView;
+  }
+  get salesOrdersView(): ChildDataView<SalesOrderHeader> {
+    if (!this._salesOrdersView) {
+      throw new Error('CustomerService is not initialized');
+    }
+    return this._salesOrdersView;
+  }
+  get salesOrdersDbSet() { return this._dbContext.dbSets.SalesOrderHeader; }
+  get salesOrdersCount(): number {
+    return this._salesOrdersCountSubject.value;
+  }
   get currentItem(): Customer | null {
     return this.dbSet.currentItem;
   }

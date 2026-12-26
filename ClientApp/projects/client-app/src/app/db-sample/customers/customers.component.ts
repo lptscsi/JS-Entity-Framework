@@ -4,14 +4,22 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { ConfirmationService, MessageService, SortEvent } from 'primeng/api';
 import { PaginatorState } from 'primeng/paginator';
 import { Table } from 'primeng/table';
-import { IErrors, Utils } from 'jriapp-lib';
-import { Customer, CustomerAddress } from '../../../db/adwDB';
+import {
+  ChildDataView,
+  DataView,
+  IErrors,
+  Utils
+} from 'jriapp-lib';
+import { Customer, CustomerAddress, SalesOrderHeader } from '../../../db/adwDB';
 import {
   CUSTOMER_SEARCH_FIELDS,
   CustomerSearchField,
   CustomerService,
   DEFAULT_CUSTOMER_SEARCH_FIELD,
   formatCustomerName,
+  getSalesOrderStatusLabel,
+  getSalesOrderStatusSeverity,
+  isSalesCustomerEligible,
   resolveCustomerSearchField
 } from '../../../services/customer.service';
 import { CustomerEditorMode } from './customer-editor-dialog/customer-editor-dialog.component';
@@ -39,6 +47,11 @@ export class CustomersComponent implements OnInit, OnDestroy {
   isSubmitting = false;
   isBusy = false;
   customersCount = 0;
+  salesOrdersLoading = false;
+  salesOrdersCount = 0;
+  get isSalesOrdersLoading(): boolean {
+    return this.salesOrdersLoading;
+  }
 
   dialogVisible = false;
   dialogMode: CustomerEditorMode = 'edit';
@@ -76,6 +89,14 @@ export class CustomersComponent implements OnInit, OnDestroy {
     }));
     this.subs.add(this.customerService.customersCount$.subscribe(count => {
       this.customersCount = count;
+      this.cdr.markForCheck();
+    }));
+    this.subs.add(this.customerService.salesOrdersLoading$.subscribe(value => {
+      this.salesOrdersLoading = value;
+      this.cdr.markForCheck();
+    }));
+    this.subs.add(this.customerService.salesOrdersCount$.subscribe(count => {
+      this.salesOrdersCount = count;
       this.cdr.markForCheck();
     }));
     this.subs.add(this.searchSubject.pipe(
@@ -122,6 +143,105 @@ export class CustomersComponent implements OnInit, OnDestroy {
 
   get customers() {
     return this.customerService.dbSet;
+  }
+
+  get customersView(): DataView<Customer> {
+    return this.customerService.customersView;
+  }
+
+  get salesOrdersView(): ChildDataView<SalesOrderHeader> {
+    return this.customerService.salesOrdersView;
+  }
+
+  get hasSelectedCustomer(): boolean {
+    return isSalesCustomerEligible(this.selectedCustomer);
+  }
+
+  get salesOrdersEmptyMessage(): string {
+    return this.selectedCustomer
+      ? 'No sales orders for this customer.'
+      : 'Select a customer to see sales orders.';
+  }
+
+  get selectedCustomerSubtitle(): string {
+    const customer = this.selectedCustomer;
+    if (!customer) {
+      return 'Select a customer';
+    }
+    const name = this.displayName(customer) || 'Customer';
+    const id = customer.CustomerId;
+    return `${name} - CustomerId ${id === null || id === undefined ? 'new' : id}`;
+  }
+
+  salesOrderStatusLabel(status: number | null | undefined): string {
+    return getSalesOrderStatusLabel(status);
+  }
+
+  salesOrderStatusSeverity(status: number | null | undefined):
+    'success' | 'info' | 'warn' | 'danger' | 'secondary' {
+    return getSalesOrderStatusSeverity(status);
+  }
+
+  onCustomerSelected(customer: Customer): void {
+    this.selectedCustomer = customer;
+    this.customerService.loadSalesOrdersForCustomer(customer).catch(() => undefined);
+  }
+
+  onCustomerUnselected(): void {
+    this.selectedCustomer = null;
+    this.clearSalesOrders();
+  }
+
+  private clearSalesOrders(): void {
+    this.customerService.loadSalesOrdersForCustomer(null).catch(() => undefined);
+  }
+
+  private isCustomerInSet(customer: Customer): boolean {
+    try {
+      return this.customerService.dbSet.getItemByKey(customer._key) === customer;
+    }
+    catch {
+      return false;
+    }
+  }
+
+  private findCurrentCustomer(customer: Customer): Customer | null {
+    try {
+      return this.customerService.dbSet.getItemByKey(customer._key) ?? null;
+    }
+    catch {
+      return null;
+    }
+  }
+
+  private reconcileSelectedCustomerAfterLoad(reloadForSelected: boolean): void {
+    const selected = this.selectedCustomer;
+    if (!selected) {
+      this.clearSalesOrders();
+      return;
+    }
+    let current = selected;
+    let inSet = this.isCustomerInSet(selected);
+    if (!inSet) {
+      // Reloading the page may replace entity instances with new ones keyed by the same id.
+      const match = this.findCurrentCustomer(selected);
+      if (match) {
+        current = match;
+        inSet = true;
+        if (match !== selected) {
+          this.selectedCustomer = match;
+          reloadForSelected = true;
+        }
+      }
+    }
+    if (inSet && !current._aspect.isDetached) {
+      if (reloadForSelected || !isSalesCustomerEligible(current)) {
+        this.customerService.loadSalesOrdersForCustomer(current).catch(() => undefined);
+      }
+      return;
+    }
+    this.selectedCustomer = null;
+    this.clearSalesOrders();
   }
 
   get hasChanges(): boolean {
@@ -223,7 +343,9 @@ export class CustomersComponent implements OnInit, OnDestroy {
   private reloadFirstPage(): void {
     this.pageIndex = 0;
     this.offset = 0;
-    this.customerService.load(0, this.pageSize).catch(() => undefined);
+    this.customerService.load(0, this.pageSize)
+      .then(() => this.reconcileSelectedCustomerAfterLoad(false))
+      .catch(() => undefined);
   }
 
   onSearchChange(term: string): void {
@@ -279,7 +401,9 @@ export class CustomersComponent implements OnInit, OnDestroy {
     this.sortState = { field, order };
     this.pageIndex = 0;
     this.offset = 0;
-    this.customerService.sortChanged(field, order).catch(() => undefined);
+    this.customerService.sortChanged(field, order)
+      .then(() => this.reconcileSelectedCustomerAfterLoad(false))
+      .catch(() => undefined);
   }
 
   private restoreSortIndicator(): void {
@@ -300,7 +424,9 @@ export class CustomersComponent implements OnInit, OnDestroy {
       this.offset = first;
       this.pageSize = rows;
       this.pageIndex = page;
-      this.customerService.load(page, rows).catch(() => undefined);
+      this.customerService.load(page, rows)
+        .then(() => this.reconcileSelectedCustomerAfterLoad(false))
+        .catch(() => undefined);
     };
     if (this.hasChanges) {
       this.confirmDiscard(
@@ -409,6 +535,9 @@ export class CustomersComponent implements OnInit, OnDestroy {
         }
         const ok = this.customerService.deleteCustomer(customer);
         if (ok) {
+          if (this.selectedCustomer === customer) {
+            this.customerService.loadSalesOrdersForCustomer(customer).catch(() => undefined);
+          }
           const detail = customer._aspect.isDetached
             ? 'The new customer was discarded.'
             : 'The customer is marked for deletion. Submit changes to delete it.';
@@ -425,7 +554,9 @@ export class CustomersComponent implements OnInit, OnDestroy {
     if (this.hasChanges || this.isSubmitting || this.isBusy) {
       return;
     }
-    this.customerService.refreshCurrentPage().catch(() => undefined);
+    this.customerService.refreshCurrentPage()
+      .then(() => this.reconcileSelectedCustomerAfterLoad(true))
+      .catch(() => undefined);
   }
 
   onSubmit(): void {
@@ -438,7 +569,12 @@ export class CustomersComponent implements OnInit, OnDestroy {
       header: 'Submit changes',
       icon: 'pi pi-check-circle',
       accept: () => {
-        this.customerService.submit().catch(() => undefined);
+        this.customerService.submit()
+          .then(() => {
+            this.reconcileSelectedCustomerAfterLoad(true);
+            this.cdr.detectChanges();
+          })
+          .catch(() => undefined);
       }
     });
   }
@@ -457,6 +593,7 @@ export class CustomersComponent implements OnInit, OnDestroy {
         }
         this.customerService.reject();
         this.messageService.add({ severity: 'info', summary: 'Changes discarded' });
+        this.reconcileSelectedCustomerAfterLoad(true);
         this.cdr.detectChanges();
       }
     });

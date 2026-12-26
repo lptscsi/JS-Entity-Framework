@@ -25,7 +25,8 @@ Two independent processes in one repository:
   `/db` is a tab shell (`app/db-sample/db-shell`) with the editable Products workspace
   (`app/db-sample/products`) + `ProductEditorDialogComponent`, the editable Customers workspace
   (`app/db-sample/customers`) + `CustomerEditorDialogComponent` (showing/editing the owned `CustomerName`/`Contact`
-  complex property), the Dynamic workspace (`app/db-sample/dynamic`) + `DynamicRecordDialogComponent` /
+  complex property; master-detail split with the customer grid on the left and the selected customer's sales-order
+  headers on the right), the Dynamic workspace (`app/db-sample/dynamic`) + `DynamicRecordDialogComponent` /
   `DynamicSchemaDialogComponent` (runtime-generated metadata and dynamic entities), and read-only Product
   Categories/Models views;
   `/tree` is a read-only PrimeNG folder tree (`app/tree-sample`) over the backend content root, backed by
@@ -62,9 +63,10 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 67 app specs (42 existing plus 25 dynamic
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 79 app specs (42 existing, 25 dynamic
   specs: 7 `DynamicService` helpers/init/reinitialize/invokes, 6 `DynamicRecordDialogComponent`, 4
-  `DynamicSchemaDialogComponent`, 8 `DynamicComponent`).
+  `DynamicSchemaDialogComponent`, 8 `DynamicComponent`; plus 12 new Customers master-detail specs: 5
+  `CustomersComponent` selection/refresh/delete/state tests and 7 `CustomerService` sales-order view/helper tests).
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
 ### Angular test notes
@@ -158,7 +160,20 @@ reverse-proxies `/api` to the backend.
   (`setNewCustomerDefaults`); `CustomerDM.Insert` overwrites them server-side. Paging gotcha: `DbSet._beforeLoad` resets
   `query.pageIndex` to 0 when a *new* `DataQuery` is loaded; `AdwService`, `CustomerService` and `DynamicService` reuse the
   query for same-criteria page changes.
-  AdventureWorksLT baseline is **440 customers**; clean up test customers after UI probes.
+  Layout is a master-detail split: the left **Customers** panel has a compact grid with exactly **2 data columns +
+  Actions** (**Name** — computed name with inline ID, status tag and validation error icon/tooltip — and **Company**,
+  plus Edit/Delete) over `DataView<Customer>` (`customersView`), with the selected-customer details card beneath it;
+  the right **Sales orders** panel shows the selected customer's `SalesOrderHeader` rows (Sales order, Order date,
+  Due date, Status, Total due; read-only) over `ChildDataView<SalesOrderHeader>` (`salesOrdersView`) using association
+  `SalesOrderHeader_Customer` with `parentItem = selectedCustomer`. Selecting a customer calls
+  `CustomerService.loadSalesOrdersForCustomer(customer)`, which runs `createReadSalesOrderHeaderQuery()` with
+  `isPagingEnabled=false`, `pageIndex=-1`, `isIncludeTotalCount=false`, `where('CustomerId','Equals', id)`,
+  `orderBy('OrderDate','DESC').thenBy('SalesOrderId','DESC')`, and projects via `ChildDataView`; null/new/deleted/
+  detached customers clear the view without a request, stale responses are ignored/aborted, and Refresh reloads the
+  selected customer's orders (re-binding selection to the reloaded entity instance by key). The toolbar and page header
+  stay full width; the split stacks below `1024px`. AdventureWorksLT baseline is **440 customers** and **32 sales-order
+  headers** (each on a different customer; e.g. customer 466 has one order `SO71946`, customer 294 has none); clean up
+  test customers after UI probes.
 
 - The Dynamic demo (`/db/dynamic`, `DynamicService` in `services/dynamic.service.ts`) is backed by
   `/api/dynamic` (`DynamicDataService`), whose metadata is built at runtime from a mutable schema in the

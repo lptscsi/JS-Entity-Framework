@@ -190,9 +190,25 @@ All editing workspaces follow the same pattern:
 
 ### 3.2 Customers (`/db/customers`)
 
-- AdventureWorksLT has **440 customers** by default. The list shows ID, computed full name
-  (`CustomerName.Name`), company, nested `CustomerName.Contact.EmailAddress`, nested
-  `CustomerName.Contact.Phone`, `AddressCount`, style, status and actions.
+- AdventureWorksLT has **440 customers** by default. The page is a master-detail split below the full-width page
+  header and toolbar: the **Customers** panel on the left and the **Sales orders** panel on the right (stacked
+  vertically below `1024px`).
+- The left customer grid is backed by `DataView<Customer>` and shows exactly **2 data columns + Actions**: **Name**
+  (computed `CustomerName.Name`, with a muted `#id`, status tag `New`/`Edited`/`Deleted` and validation error
+  icon/tooltip inline) and **Company** (`CompanyName`), plus **Edit**/**Delete** action buttons. Name and Company
+  headers are server-sortable; search/paging/guards/dialog editing are unchanged.
+- Below the customer grid in the left panel, the selected-customer details card shows the `CustomerName` breakdown,
+  addresses, style, modified date and edit/delete actions.
+- The right **Sales orders** panel is a read-only grid backed by `ChildDataView<SalesOrderHeader>` (association
+  `SalesOrderHeader_Customer`, `parentItem = selectedCustomer`) with columns Sales order (`SalesOrderNumber`),
+  Order date, Due date, Status tag (`1` In process, `2` Approved, `3` Backordered, `4` Rejected, `5` Shipped) and
+  Total due, ordered `OrderDate DESC` then `SalesOrderId DESC`. Selecting a customer loads its headers from the
+  backend with the existing `ReadSalesOrderHeader` query filtered by `CustomerId Equals`; selecting a customer with
+  no orders shows **No sales orders for this customer.** (e.g. customer 294), no selection shows **Select a
+  customer to see sales orders.**, and the panel shows a loading overlay while the query is in flight. Customer 466
+  has one order (`SO71946`); the AdventureWorksLT baseline is **32 sales-order headers** across 32 customers. New,
+  deleted or detached customers clear the detail grid without sending a request; Refresh reloads both the current
+  customer page and the selected customer's orders.
 - `CustomerName` is an EF **owned complex property** with nested `Contact`. `CustomerName.Name` is a client-side
   calculated field: `CustomerService` registers it after initialization with
   `dbSet.defineCustomerName_NameField(item => formatCustomerName(item))`. Never filter or sort the server by
@@ -200,8 +216,8 @@ All editing workspaces follow the same pattern:
 - Server-side search supports Last name, First name, Company, Email and Phone (nested paths such as
   `CustomerName.Contact.Phone` work in `where` and `orderBy`). Search uses `Contains` with a 300 ms debounce.
 - `ReadCustomer(includeNav=true)` returns `AddressCount` plus `CustomerAddress` and `Address` sub-results; the
-  workspace uses these for the Addresses column and the selected-customer details panel (including the
-  `CustomerName` breakdown and a collapsible JSON/validation-path inspector).
+  workspace uses these for the selected-customer details panel (including the `CustomerName` breakdown and a
+  collapsible JSON/validation-path inspector).
 - The editor dialog groups `CustomerName` (`FirstName` required, `MiddleName`, `LastName` required) and nested
   `Contact` (`EmailAddress`, `Phone`), plus `CompanyName`, `SalesPerson`, `Title`, `Suffix` and the `NameStyle`
   toggle. Inputs bind dotted paths such as `bind="CustomerName.Contact.Phone"` and a live preview shows the
@@ -625,6 +641,12 @@ const view = new ChildDataView<CustomerAddress>({
 view.parentItem = customer;            // refreshes the view for this parent (debounced ~350 ms by default)
 const rows = view.items;               // only this customer's addresses
 ```
+
+The Customers workspace uses this pattern for the read-only sales-order grid: `CustomerService` creates a
+`ChildDataView<SalesOrderHeader>` over `getSalesOrderHeader_Customer()` (`refreshTimeout: 0`, explicit initial
+refresh) and assigns `parentItem` to the selected customer while loading `ReadSalesOrderHeader` filtered by
+`CustomerId`. The left customer grid uses a plain `DataView<Customer>` over the `Customer` DbSet (the root set has
+no parent association); both views are bound to `p-table[dbset]` like the DbSets.
 
 When inserting a parent and child in one save, assign the parent to the child's child-to-parent navigation
 property (`child.Parent = parent`) instead of relying on a server-generated key; the server fixes the foreign key
