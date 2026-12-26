@@ -63,10 +63,11 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 82 app specs (42 existing, 25 dynamic
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 89 app specs (42 existing, 25 dynamic
   specs: 7 `DynamicService` helpers/init/reinitialize/invokes, 6 `DynamicRecordDialogComponent`, 4
-  `DynamicSchemaDialogComponent`, 8 `DynamicComponent`; plus 15 Customers master-detail specs: 6
-  `CustomersComponent` selection/refresh/delete/state/keyboard tests and 9 `CustomerService` sales-order view/helper/debounce tests).
+  `DynamicSchemaDialogComponent`, 8 `DynamicComponent`; plus 22 Customers master-detail specs: 9
+  `CustomersComponent` selection/refresh/delete/state/keyboard/detail-subgrid tests and 13 `CustomerService` sales-order
+  view/helper/debounce/detail tests).
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
 ### Angular test notes
@@ -174,9 +175,18 @@ reverse-proxies `/api` to the backend.
   stale responses are ignored/aborted, and Refresh reloads the selected customer's orders (re-binding selection to the
   reloaded entity instance by key). `ArrowUp`/`ArrowDown` on a focused customer row select the adjacent row, focus it,
   scroll it into view and refresh the sales headers through the same debounced selection path (ignored in inputs, dialogs
-  and with modifier keys). The toolbar and page header stay full width; the split stacks below `1024px`.
-  AdventureWorksLT baseline is **440 customers** and **32 sales-order headers** (each on a different customer; e.g.
-  customer 466 has one order `SO71946`, customer 294 has none); clean up test customers after UI probes.
+  and with modifier keys). Each sales-order row has an expander icon column (`pRowToggler`, chevron-right/down,
+  aria-expanded/tooltip); expanding loads that order's `SalesOrderDetail` rows with `ReadSalesOrderDetail` filtered by
+  `SalesOrderId Equals`, sorted `SalesOrderDetailId ASC` (`isPagingEnabled=false`, `pageIndex=-1`,
+  `isIncludeTotalCount=false`, `isClearPrevData=false`) and projects them via a cached per-order
+  `ChildDataView<SalesOrderDetail>` (`SalesOrderDetail_SalesOrder`, `parentItem = header`) into a nested read-only
+  subgrid (Product ID, Qty, Unit price, Discount, Line total; `scrollHeight=320px`; loading/error/empty states).
+  `rowExpandMode="multiple"`; details are cached per order until customer change/Refresh; `clearSalesOrderDetails`
+  disposes/clears views/rows and invalidates stale responses; Refresh/customer changes reset expanded keys. The toolbar
+  and page header stay full width; the split stacks below `1024px`. AdventureWorksLT baseline is **440 customers** and
+  **32 sales-order headers** (each on a different customer; e.g. customer 466 has one order `SO71946`, customer 294 has
+  none) and **542 SalesOrderDetail rows** (e.g. order 71783: 43 details, 71946: 1, 71774: 2); clean up test customers
+  after UI probes.
 
 - The Dynamic demo (`/db/dynamic`, `DynamicService` in `services/dynamic.service.ts`) is backed by
   `/api/dynamic` (`DynamicDataService`), whose metadata is built at runtime from a mutable schema in the

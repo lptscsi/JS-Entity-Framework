@@ -10,7 +10,7 @@ import {
   IErrors,
   Utils
 } from 'jriapp-lib';
-import { Customer, CustomerAddress, SalesOrderHeader } from '../../../db/adwDB';
+import { Customer, CustomerAddress, SalesOrderDetail, SalesOrderHeader } from '../../../db/adwDB';
 import {
   CUSTOMER_SEARCH_FIELDS,
   CustomerSearchField,
@@ -20,6 +20,7 @@ import {
   getSalesOrderStatusLabel,
   getSalesOrderStatusSeverity,
   isSalesCustomerEligible,
+  isSalesOrderHeaderEligible,
   resolveCustomerSearchField
 } from '../../../services/customer.service';
 import { CustomerEditorMode } from './customer-editor-dialog/customer-editor-dialog.component';
@@ -58,7 +59,12 @@ export class CustomersComponent implements OnInit, OnDestroy {
   editItem: Customer | null = null;
   selectedCustomer: Customer | null = null;
 
+  expandedSalesOrderKeys: { [key: string]: boolean } = {};
+  detailLoading: { [salesOrderId: number]: boolean } = {};
+  detailErrors: { [salesOrderId: number]: string } = {};
+
   private uniqueID = '';
+  private salesOrderDetailsToken = 0;
   private sortState: { field: string; order: number } | null = null;
   private readonly searchSubject = new Subject<string>();
   private readonly subs = new Subscription();
@@ -182,7 +188,76 @@ export class CustomersComponent implements OnInit, OnDestroy {
     return getSalesOrderStatusSeverity(status);
   }
 
+  salesOrderDetailsView(order: SalesOrderHeader | null | undefined): ChildDataView<SalesOrderDetail> | null {
+    return this.customerService.getSalesOrderDetailsView(order);
+  }
+
+  isSalesOrderExpanded(order: SalesOrderHeader | null | undefined): boolean {
+    const id = order?.SalesOrderId;
+    return id === null || id === undefined ? false : !!this.expandedSalesOrderKeys[String(id)];
+  }
+
+  isSalesOrderDetailLoading(order: SalesOrderHeader | null | undefined): boolean {
+    const id = order?.SalesOrderId;
+    return id === null || id === undefined ? false : !!this.detailLoading[id];
+  }
+
+  salesOrderDetailError(order: SalesOrderHeader | null | undefined): string {
+    const id = order?.SalesOrderId;
+    return id === null || id === undefined ? '' : this.detailErrors[id] ?? '';
+  }
+
+  onSalesOrderExpand(order: SalesOrderHeader | null | undefined): void {
+    if (!isSalesOrderHeaderEligible(order)) {
+      return;
+    }
+    const id = order.SalesOrderId;
+    const token = this.salesOrderDetailsToken;
+    this.expandedSalesOrderKeys = { ...this.expandedSalesOrderKeys, [String(id)]: true };
+    this.detailErrors[id] = '';
+    this.detailLoading[id] = true;
+    this.cdr.markForCheck();
+    this.customerService.loadSalesOrderDetails(order)
+      .then(() => {
+        if (token !== this.salesOrderDetailsToken) {
+          return;
+        }
+        this.detailLoading[id] = false;
+        this.detailErrors[id] = '';
+        this.cdr.markForCheck();
+      })
+      .catch(() => {
+        if (token !== this.salesOrderDetailsToken) {
+          return;
+        }
+        this.detailLoading[id] = false;
+        this.detailErrors[id] = 'Could not load order details.';
+        this.cdr.markForCheck();
+      });
+  }
+
+  onSalesOrderCollapse(order: SalesOrderHeader | null | undefined): void {
+    const id = order?.SalesOrderId;
+    if (id === null || id === undefined) {
+      return;
+    }
+    const next = { ...this.expandedSalesOrderKeys };
+    delete next[String(id)];
+    this.expandedSalesOrderKeys = next;
+    this.cdr.markForCheck();
+  }
+
+  private resetSalesOrderDetailState(): void {
+    this.salesOrderDetailsToken++;
+    this.expandedSalesOrderKeys = {};
+    this.detailLoading = {};
+    this.detailErrors = {};
+    this.customerService.clearSalesOrderDetails();
+    this.cdr.markForCheck();
+  }
+
   onCustomerSelected(customer: Customer): void {
+    this.resetSalesOrderDetailState();
     this.selectedCustomer = customer;
     this.customerService.loadSalesOrdersForCustomer(customer).catch(() => undefined);
   }
@@ -260,6 +335,7 @@ export class CustomersComponent implements OnInit, OnDestroy {
   }
 
   private clearSalesOrders(): void {
+    this.resetSalesOrderDetailState();
     this.customerService.loadSalesOrdersForCustomer(null).catch(() => undefined);
   }
 
@@ -303,6 +379,7 @@ export class CustomersComponent implements OnInit, OnDestroy {
     }
     if (inSet && !current._aspect.isDetached) {
       if (reloadForSelected || !isSalesCustomerEligible(current)) {
+        this.resetSalesOrderDetailState();
         this.customerService.loadSalesOrdersForCustomer(current).catch(() => undefined);
       }
       return;
@@ -603,6 +680,7 @@ export class CustomersComponent implements OnInit, OnDestroy {
         const ok = this.customerService.deleteCustomer(customer);
         if (ok) {
           if (this.selectedCustomer === customer) {
+            this.resetSalesOrderDetailState();
             this.customerService.loadSalesOrdersForCustomer(customer).catch(() => undefined);
           }
           const detail = customer._aspect.isDetached

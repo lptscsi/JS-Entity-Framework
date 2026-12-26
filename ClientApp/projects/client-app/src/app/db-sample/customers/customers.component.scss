@@ -87,6 +87,66 @@
   cursor: default;
 }
 
+.sales-table ::ng-deep .expander-header,
+.sales-table ::ng-deep .expander-cell {
+  width: 2.75rem;
+  text-align: center;
+}
+
+.sales-table ::ng-deep .expander-cell {
+  padding-left: 0.35rem;
+  padding-right: 0.35rem;
+}
+
+.expander-button {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+}
+
+.sales-table ::ng-deep .sales-details-row > td {
+  padding: 0.5rem 0.75rem 0.75rem;
+  background: var(--surface-50, #f8fafc);
+}
+
+.sales-details-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-left: 1.75rem;
+  min-width: 0;
+}
+
+.sales-details-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  color: var(--text-color-secondary, #6b7280);
+}
+
+.sales-details-loading p-progressSpinner {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.sales-details-error {
+  padding: 0.5rem 0.75rem;
+  color: var(--red-700, #b91c1c);
+  background: var(--red-50, #fef2f2);
+  border-radius: 4px;
+}
+
+.sales-details-table ::ng-deep .p-datatable-tbody > tr {
+  cursor: default;
+}
+
+.sales-details-table ::ng-deep .p-datatable-thead > tr > th,
+.sales-details-table ::ng-deep .p-datatable-tbody > tr > td {
+  padding: 0.4rem 0.6rem;
+  font-size: 0.88rem;
+}
+
 .sales-panel-header {
   margin-bottom: 0.75rem;
 }

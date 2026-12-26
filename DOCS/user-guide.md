@@ -209,9 +209,20 @@ All editing workspaces follow the same pattern:
   `ReadSalesOrderHeader` query filtered by `CustomerId Equals`; selecting a customer with
   no orders shows **No sales orders for this customer.** (e.g. customer 294), no selection shows **Select a
   customer to see sales orders.**, and the panel shows a loading overlay while the load is pending/in flight. Customer 466
-  has one order (`SO71946`); the AdventureWorksLT baseline is **32 sales-order headers** across 32 customers. New,
+  has one order (`SO71946`); the AdventureWorksLT baseline is **32 sales-order headers** across 32 customers and
+  **542 `SalesOrderDetail` rows**. New,
   deleted or detached customers clear the detail grid without sending a request; Refresh reloads both the current
   customer page and the selected customer's orders.
+- Each sales-order row has an **expander column** (first column) with an icon button (`pi-chevron-right` collapsed /
+  `pi-chevron-down` expanded, `pRowToggler`, `aria-expanded`, Expand/Collapse order details tooltip). Expanding loads
+  the order's line items via `ReadSalesOrderDetail` filtered by `SalesOrderId Equals` and shows them in a nested
+  read-only subgrid inside the expanded row: **Product ID**, **Qty**, **Unit price**, **Discount** (percent), **Line
+  total**, sorted by `SalesOrderDetailId ASC`. Details are projected through a cached per-order
+  `ChildDataView<SalesOrderDetail>` (`SalesOrderDetail_SalesOrder`); `rowExpandMode="multiple"` allows several orders
+  open, collapse/re-expand reuses cached rows, Refresh/customer change resets expansion and detail cache, and stale
+  responses are ignored. The nested table scrolls within `320px`; loading shows a spinner/`Loading order details...`,
+  errors show `Could not load order details.`, and an empty order shows `No details for this order.`. Customer 24's
+  order `SO71783` has 43 details; customer 466's `SO71946` has 1; customer 294 has no orders.
 - `CustomerName` is an EF **owned complex property** with nested `Contact`. `CustomerName.Name` is a client-side
   calculated field: `CustomerService` registers it after initialization with
   `dbSet.defineCustomerName_NameField(item => formatCustomerName(item))`. Never filter or sort the server by
@@ -649,7 +660,11 @@ The Customers workspace uses this pattern for the read-only sales-order grid: `C
 `ChildDataView<SalesOrderHeader>` over `getSalesOrderHeader_Customer()` (`refreshTimeout: 0`, explicit initial
 refresh) and assigns `parentItem` to the selected customer while loading `ReadSalesOrderHeader` filtered by
 `CustomerId`. The left customer grid uses a plain `DataView<Customer>` over the `Customer` DbSet (the root set has
-no parent association); both views are bound to `p-table[dbset]` like the DbSets.
+no parent association); both views are bound to `p-table[dbset]` like the DbSets. Expanding a sales-order row creates
+a cached `ChildDataView<SalesOrderDetail>` over `getSalesOrderDetail_SalesOrder()` with `parentItem = header` and
+loads `ReadSalesOrderDetail` filtered by `SalesOrderId` (appending rows with `isClearPrevData=false` so several
+expanded orders coexist); `clearSalesOrderDetails()` disposes the views and clears the `SalesOrderDetail` DbSet on
+customer change/Refresh.
 
 When inserting a parent and child in one save, assign the parent to the child's child-to-parent navigation
 property (`child.Parent = parent`) instead of relying on a server-generated key; the server fixes the foreign key

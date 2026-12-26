@@ -62,6 +62,9 @@ function createComponent(hasChanges = false) {
   const sortChanged = jasmine.createSpy('sortChanged').and.returnValue(Promise.resolve({ items: [] }));
   const refreshCurrentPage = jasmine.createSpy('refreshCurrentPage').and.returnValue(Promise.resolve({ items: [] }));
   const loadSalesOrdersForCustomer = jasmine.createSpy('loadSalesOrdersForCustomer').and.returnValue(Promise.resolve(null));
+  const getSalesOrderDetailsView = jasmine.createSpy('getSalesOrderDetailsView').and.returnValue(null);
+  const loadSalesOrderDetails = jasmine.createSpy('loadSalesOrderDetails').and.returnValue(Promise.resolve(null));
+  const clearSalesOrderDetails = jasmine.createSpy('clearSalesOrderDetails');
   const dbSet: any = {
     errors: {
       getErrors: (item: any) => item._errors,
@@ -103,6 +106,9 @@ function createComponent(hasChanges = false) {
     sortChanged,
     refreshCurrentPage,
     loadSalesOrdersForCustomer,
+    getSalesOrderDetailsView,
+    loadSalesOrderDetails,
+    clearSalesOrderDetails,
     newCustomer,
     deleteCustomer,
     submit,
@@ -445,6 +451,116 @@ describe('CustomersComponent', () => {
     const otherKey = makeEvent('Enter', 2);
     component.onCustomerGridKeydown(otherKey);
     expect(otherKey.preventDefault).not.toHaveBeenCalled();
+    component.ngOnDestroy();
+  });
+
+  function makeSalesHeader(id: number, overrides: any = {}) {
+    return {
+      SalesOrderId: id,
+      SalesOrderNumber: 'SO' + id,
+      OrderDate: new Date(2026, 0, 1),
+      DueDate: new Date(2026, 0, 15),
+      Status: 5,
+      TotalDue: 100,
+      _aspect: {
+        isDetached: false,
+        isDeleted: false,
+        isNew: false,
+        isEditing: false,
+        status: 'None'
+      },
+      ...overrides
+    } as any;
+  }
+
+  it('expands and collapses sales order rows and loads their details', async () => {
+    const { component, stub } = createComponent();
+    await component.ngOnInit();
+    const header = makeSalesHeader(71783);
+    const header2 = makeSalesHeader(71784);
+    let resolveLoad!: (value: any) => void;
+    stub.loadSalesOrderDetails.and.returnValue(new Promise(resolve => { resolveLoad = resolve; }));
+    const detailsView: any = { items: [] };
+    stub.getSalesOrderDetailsView.and.returnValue(detailsView);
+
+    component.onSalesOrderExpand(header);
+    expect(component.isSalesOrderExpanded(header)).toBeTrue();
+    expect(component.isSalesOrderDetailLoading(header)).toBeTrue();
+    expect(stub.loadSalesOrderDetails).toHaveBeenCalledWith(header);
+    expect(component.salesOrderDetailsView(header)).toBe(detailsView);
+
+    component.onSalesOrderExpand(header2);
+    expect(component.isSalesOrderExpanded(header)).toBeTrue();
+    expect(component.isSalesOrderExpanded(header2)).toBeTrue();
+    expect(stub.loadSalesOrderDetails).toHaveBeenCalledWith(header2);
+
+    resolveLoad(null);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(component.isSalesOrderDetailLoading(header)).toBeFalse();
+    expect(component.isSalesOrderDetailLoading(header2)).toBeFalse();
+    expect(component.salesOrderDetailError(header)).toBe('');
+
+    component.onSalesOrderCollapse(header);
+    expect(component.isSalesOrderExpanded(header)).toBeFalse();
+    expect(component.isSalesOrderExpanded(header2)).toBeTrue();
+    component.ngOnDestroy();
+  });
+
+  it('handles detail loading errors and ignores stale results after a customer reset', async () => {
+    const { component, stub } = createComponent();
+    await component.ngOnInit();
+    const header = makeSalesHeader(71783);
+
+    stub.loadSalesOrderDetails.and.returnValue(Promise.reject(new Error('boom')));
+    component.onSalesOrderExpand(header);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(component.isSalesOrderDetailLoading(header)).toBeFalse();
+    expect(component.salesOrderDetailError(header)).toBe('Could not load order details.');
+
+    let rejectLoad!: (reason?: any) => void;
+    stub.loadSalesOrderDetails.and.returnValue(new Promise((_, reject) => { rejectLoad = reject; }));
+    stub.loadSalesOrderDetails.calls.reset();
+    component.onSalesOrderExpand(header);
+    expect(component.salesOrderDetailError(header)).toBe('');
+    const customer = makeCustomer('Ada Lovelace', { CustomerId: 466 });
+    component.onCustomerSelected(customer);
+    rejectLoad(new Error('stale'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(component.salesOrderDetailError(header)).toBe('');
+    expect(component.isSalesOrderExpanded(header)).toBeFalse();
+    expect(component.isSalesOrderDetailLoading(header)).toBeFalse();
+    expect(stub.clearSalesOrderDetails).toHaveBeenCalled();
+    component.ngOnDestroy();
+  });
+
+  it('resets expanded sales-order detail state on customer selection, unselect and refresh', async () => {
+    const { component, stub } = createComponent();
+    await component.ngOnInit();
+    const header = makeSalesHeader(71783);
+    stub.loadSalesOrderDetails.and.returnValue(Promise.resolve(null));
+
+    component.onSalesOrderExpand(header);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(component.isSalesOrderExpanded(header)).toBeTrue();
+    stub.clearSalesOrderDetails.calls.reset();
+
+    component.onCustomerUnselected();
+    expect(component.isSalesOrderExpanded(header)).toBeFalse();
+    expect(component.isSalesOrderDetailLoading(header)).toBeFalse();
+    expect(stub.clearSalesOrderDetails).toHaveBeenCalled();
+
+    component.onSalesOrderExpand(header);
+    await Promise.resolve();
+    await Promise.resolve();
+    stub.clearSalesOrderDetails.calls.reset();
+    component.onCustomerSelected(makeCustomer('Ada Lovelace', { CustomerId: 24 }));
+    expect(component.isSalesOrderExpanded(header)).toBeFalse();
+    expect(stub.clearSalesOrderDetails).toHaveBeenCalled();
     component.ngOnDestroy();
   });
 });

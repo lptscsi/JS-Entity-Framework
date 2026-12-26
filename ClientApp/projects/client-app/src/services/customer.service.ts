@@ -11,7 +11,7 @@ import {
   IQueryResult,
   Utils
 } from 'jriapp-lib';
-import { Customer, DbContext, SalesOrderHeader } from '../db/adwDB';
+import { Customer, DbContext, SalesOrderDetail, SalesOrderHeader } from '../db/adwDB';
 
 const utils = Utils;
 
@@ -121,6 +121,20 @@ export function isSalesCustomerEligible(customer: Customer | null | undefined): 
     customer.CustomerId !== null && customer.CustomerId !== undefined;
 }
 
+export function isSalesOrderHeaderEligible(header: SalesOrderHeader | null | undefined): header is SalesOrderHeader {
+  if (!header) {
+    return false;
+  }
+  const aspect = header._aspect;
+  return !!aspect && !aspect.isDetached && !aspect.isDeleted && !aspect.isNew &&
+    header.SalesOrderId !== null && header.SalesOrderId !== undefined;
+}
+
+/** Orders details by SalesOrderDetailId ascending (deterministic for ChildDataView). */
+export function compareSalesOrderDetails(a: SalesOrderDetail, b: SalesOrderDetail): number {
+  return (a.SalesOrderDetailId ?? 0) - (b.SalesOrderDetailId ?? 0);
+}
+
 export function getCustomerSortCriteria(field: string, order: number): CustomerSortCriterion[] {
   const direction: 'ASC' | 'DESC' = order > 0 ? 'ASC' : 'DESC';
   switch (field) {
@@ -163,6 +177,10 @@ export class CustomerService {
   private _salesOrdersDebounce: Debounce | null = null;
   private _salesOrdersQuery: DataQuery<SalesOrderHeader> | null = null;
   private _salesOrdersRequestId = 0;
+  private _salesOrderDetailsViews = new Map<number, ChildDataView<SalesOrderDetail>>();
+  private _salesOrderDetailsRequests = new Map<number, Promise<IQueryResult<SalesOrderDetail> | null>>();
+  private _salesOrderDetailsLoaded = new Set<number>();
+  private _salesOrderDetailsGeneration = 0;
 
   private readonly _changeCountSubject = new BehaviorSubject<number>(0);
   private readonly _isSubmittingSubject = new BehaviorSubject<boolean>(false);
@@ -391,7 +409,132 @@ export class CustomerService {
     catch {
       // the set may not be initialized yet
     }
+    this.clearSalesOrderDetails();
     this._salesOrdersCountSubject.next(0);
+  }
+
+  /** Returns a cached ChildDataView over the details of a live sales-order header. */
+  getSalesOrderDetailsView(header: SalesOrderHeader | null | undefined): ChildDataView<SalesOrderDetail> | null {
+    if (!isSalesOrderHeaderEligible(header)) {
+      return null;
+    }
+    const id = header.SalesOrderId;
+    const existing = this._salesOrderDetailsViews.get(id);
+    if (existing) {
+      try {
+        if (existing.parentItem !== header) {
+          existing.parentItem = header;
+        }
+      }
+      catch {
+        return null;
+      }
+      return existing;
+    }
+    try {
+      const view = new ChildDataView<SalesOrderDetail>({
+        association: this._dbContext.associations.getSalesOrderDetail_SalesOrder(),
+        fn_sort: compareSalesOrderDetails,
+        refreshTimeout: 0,
+        explicitRefresh: true
+      });
+      view.parentItem = header;
+      this._salesOrderDetailsViews.set(id, view);
+      return view;
+    }
+    catch {
+      return null;
+    }
+  }
+
+  /**
+   * Loads the SalesOrderDetail rows for one sales-order header from the backend and projects them through
+   * its cached ChildDataView. Details already loaded for the current customer stay cached until cleared;
+   * concurrent requests for the same order share one promise.
+   */
+  async loadSalesOrderDetails(header: SalesOrderHeader | null | undefined): Promise<IQueryResult<SalesOrderDetail> | null> {
+    if (!isSalesOrderHeaderEligible(header)) {
+      return null;
+    }
+    const id = header.SalesOrderId;
+    const existingRequest = this._salesOrderDetailsRequests.get(id);
+    if (existingRequest) {
+      return existingRequest;
+    }
+    if (this._salesOrderDetailsLoaded.has(id) && this._salesOrderDetailsViews.has(id)) {
+      const view = this.getSalesOrderDetailsView(header);
+      if (view) {
+        view.refreshSync();
+      }
+      return null;
+    }
+    const generation = this._salesOrderDetailsGeneration;
+    const view = this.getSalesOrderDetailsView(header);
+    if (!view) {
+      return null;
+    }
+    const request = this._loadSalesOrderDetailsNow(id, generation);
+    this._salesOrderDetailsRequests.set(id, request);
+    try {
+      return await request;
+    }
+    finally {
+      if (this._salesOrderDetailsRequests.get(id) === request) {
+        this._salesOrderDetailsRequests.delete(id);
+      }
+    }
+  }
+
+  private async _loadSalesOrderDetailsNow(id: number, generation: number): Promise<IQueryResult<SalesOrderDetail> | null> {
+    try {
+      const detailDbSet = this._dbContext.dbSets.SalesOrderDetail;
+      const query = detailDbSet.createReadSalesOrderDetailQuery();
+      query.isClearPrevData = false;
+      query.isPagingEnabled = false;
+      query.isIncludeTotalCount = false;
+      query.pageIndex = -1;
+      query.where('SalesOrderId', 'Equals', id);
+      query.orderBy('SalesOrderDetailId', 'ASC');
+      const result = await query.load();
+      if (generation !== this._salesOrderDetailsGeneration) {
+        return null;
+      }
+      this._salesOrderDetailsLoaded.add(id);
+      const view = this._salesOrderDetailsViews.get(id);
+      if (view) {
+        view.refreshSync();
+      }
+      return result;
+    }
+    catch (err) {
+      if (generation !== this._salesOrderDetailsGeneration || err instanceof AbortError ||
+          (err as { name?: string } | null)?.name === 'AbortError') {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  /** Clears cached detail views/rows and invalidates pending detail requests. */
+  clearSalesOrderDetails(): void {
+    this._salesOrderDetailsGeneration++;
+    for (const view of this._salesOrderDetailsViews.values()) {
+      try {
+        view.dispose();
+      }
+      catch {
+        // ignore disposal of an already disposed view
+      }
+    }
+    this._salesOrderDetailsViews.clear();
+    this._salesOrderDetailsRequests.clear();
+    this._salesOrderDetailsLoaded.clear();
+    try {
+      this._dbContext.dbSets.SalesOrderDetail.clear();
+    }
+    catch {
+      // the set may not be initialized yet
+    }
   }
 
   /**
@@ -429,6 +572,7 @@ export class CustomerService {
       return null;
     }
 
+    this.clearSalesOrderDetails();
     this._salesOrdersLoadingSubject.next(true);
     this._salesOrdersCountSubject.next(0);
     const debounce = this._salesOrdersDebounce;
@@ -544,6 +688,7 @@ export class CustomerService {
     return this._salesOrdersView;
   }
   get salesOrdersDbSet() { return this._dbContext.dbSets.SalesOrderHeader; }
+  get salesOrderDetailsDbSet() { return this._dbContext.dbSets.SalesOrderDetail; }
   get salesOrdersCount(): number {
     return this._salesOrdersCountSubject.value;
   }

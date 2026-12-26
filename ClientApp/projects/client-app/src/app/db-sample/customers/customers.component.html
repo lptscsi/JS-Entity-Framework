@@ -215,15 +215,20 @@
               <p-progressSpinner strokeWidth="4"></p-progressSpinner>
             </div>
             <p-table [dbset]="salesOrdersView"
+                     [expandedRowKeys]="expandedSalesOrderKeys"
+                     rowExpandMode="multiple"
+                     (onRowExpand)="onSalesOrderExpand($event.data)"
+                     (onRowCollapse)="onSalesOrderCollapse($event.data)"
                      [scrollable]="true"
                      scrollHeight="480px"
                      styleClass="p-datatable-gridlines sales-table"
                      dataKey="SalesOrderId"
-                     [tableStyle]="{ 'min-width': '36rem' }"
+                     [tableStyle]="{ 'min-width': '38rem' }"
                      [style.display]="'block'"
                      [style.width.%]="100">
               <ng-template pTemplate="header">
                 <tr>
+                  <th class="expander-header" aria-label="Expand"></th>
                   <th>Sales order</th>
                   <th>Order date</th>
                   <th>Due date</th>
@@ -231,8 +236,19 @@
                   <th class="number-header">Total due</th>
                 </tr>
               </ng-template>
-              <ng-template pTemplate="body" let-order>
+              <ng-template pTemplate="body" let-order let-expanded="expanded">
                 <tr>
+                  <td class="expander-cell">
+                    <button type="button" pButton pRipple
+                            class="p-button-rounded p-button-text p-button-sm expander-button"
+                            [pRowToggler]="order"
+                            [attr.aria-expanded]="expanded"
+                            [attr.aria-label]="expanded ? 'Collapse order details' : 'Expand order details'"
+                            [pTooltip]="expanded ? 'Collapse details' : 'Expand details'"
+                            tooltipPosition="top">
+                      <i class="pi" [ngClass]="expanded ? 'pi-chevron-down' : 'pi-chevron-right'"></i>
+                    </button>
+                  </td>
                   <td class="name-cell">{{ order.SalesOrderNumber || ('#' + order.SalesOrderId) }}</td>
                   <td>{{ order.OrderDate | date: 'dd.MM.yyyy' }}</td>
                   <td>{{ order.DueDate | date: 'dd.MM.yyyy' }}</td>
@@ -243,9 +259,63 @@
                   <td class="number-cell">{{ order.TotalDue | number: '1.2-2' }}</td>
                 </tr>
               </ng-template>
+              <ng-template pTemplate="expandedrow" let-order>
+                <tr class="sales-details-row">
+                  <td [attr.colspan]="6">
+                    <div class="sales-details-container" role="region"
+                         [attr.aria-label]="'Details for sales order ' + (order.SalesOrderNumber || order.SalesOrderId)">
+                      <div class="sales-details-loading" *ngIf="isSalesOrderDetailLoading(order)">
+                        <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+                        <span>Loading order details...</span>
+                      </div>
+                      <ng-container *ngIf="!isSalesOrderDetailLoading(order)">
+                        <div class="sales-details-error" *ngIf="salesOrderDetailError(order)">
+                          {{ salesOrderDetailError(order) }}
+                        </div>
+                        <ng-container *ngIf="!salesOrderDetailError(order)">
+                          <ng-container *ngIf="salesOrderDetailsView(order) as detailsView">
+                            <p-table [dbset]="detailsView"
+                                     dataKey="SalesOrderDetailId"
+                                     styleClass="p-datatable-gridlines sales-details-table"
+                                     [scrollable]="true"
+                                     scrollHeight="320px"
+                                     [tableStyle]="{ 'min-width': '30rem' }"
+                                     [style.display]="'block'"
+                                     [style.width.%]="100">
+                              <ng-template pTemplate="header">
+                                <tr>
+                                  <th>Product ID</th>
+                                  <th>Qty</th>
+                                  <th class="number-header">Unit price</th>
+                                  <th class="number-header">Discount</th>
+                                  <th class="number-header">Line total</th>
+                                </tr>
+                              </ng-template>
+                              <ng-template pTemplate="body" let-detail>
+                                <tr>
+                                  <td>{{ detail.ProductId }}</td>
+                                  <td>{{ detail.OrderQty }}</td>
+                                  <td class="number-cell">{{ detail.UnitPrice | number: '1.2-2' }}</td>
+                                  <td class="number-cell">{{ detail.UnitPriceDiscount | percent: '1.2-2' }}</td>
+                                  <td class="number-cell">{{ detail.LineTotal | number: '1.2-2' }}</td>
+                                </tr>
+                              </ng-template>
+                              <ng-template pTemplate="emptymessage">
+                                <tr>
+                                  <td colspan="5" class="empty-message">No details for this order.</td>
+                                </tr>
+                              </ng-template>
+                            </p-table>
+                          </ng-container>
+                        </ng-container>
+                      </ng-container>
+                    </div>
+                  </td>
+                </tr>
+              </ng-template>
               <ng-template pTemplate="emptymessage">
                 <tr>
-                  <td colspan="5" class="empty-message">{{ salesOrdersEmptyMessage }}</td>
+                  <td colspan="6" class="empty-message">{{ salesOrdersEmptyMessage }}</td>
                 </tr>
               </ng-template>
             </p-table>
