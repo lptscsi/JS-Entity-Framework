@@ -372,4 +372,79 @@ describe('CustomersComponent', () => {
     expect(component.salesOrderStatusSeverity(4)).toBe('danger');
     component.ngOnDestroy();
   });
+
+  it('selects adjacent rows with ArrowUp/ArrowDown, scrolls them into view and reloads sales orders', async () => {
+    const { component, stub } = createComponent();
+    await component.ngOnInit();
+    const customers = [
+      makeCustomer('Ada Lovelace', { CustomerId: 24 }),
+      makeCustomer('Grace Hopper', { CustomerId: 25 }),
+      makeCustomer('Alan Turing', { CustomerId: 26 })
+    ];
+    stub.customersView.items = customers;
+    component.selectedCustomer = customers[0];
+    stub.loadSalesOrdersForCustomer.calls.reset();
+    const rows = customers.map(() => ({
+      focus: jasmine.createSpy('focus'),
+      scrollIntoView: jasmine.createSpy('scrollIntoView')
+    }));
+    const host: any = { querySelectorAll: () => rows };
+    const makeEvent = (key: string, rowIndex: number, extra: any = {}) => {
+      const target: any = {
+        closest: (selector: string) => {
+          if (selector === 'input, textarea, select, [contenteditable="true"]') {
+            return extra.inInput ? {} : null;
+          }
+          if (selector === 'tr.p-datatable-selectable-row') {
+            return rows[rowIndex];
+          }
+          return null;
+        }
+      };
+      return {
+        key,
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        preventDefault: jasmine.createSpy('preventDefault'),
+        target,
+        currentTarget: host
+      } as any;
+    };
+
+    const down = makeEvent('ArrowDown', 0);
+    component.onCustomerGridKeydown(down);
+    expect(down.preventDefault).toHaveBeenCalled();
+    expect(component.selectedCustomer).toBe(customers[1]);
+    expect(stub.loadSalesOrdersForCustomer).toHaveBeenCalledWith(customers[1]);
+    expect(rows[1].focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(rows[1].scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+
+    stub.loadSalesOrdersForCustomer.calls.reset();
+    const up = makeEvent('ArrowUp', 1);
+    component.onCustomerGridKeydown(up);
+    expect(up.preventDefault).toHaveBeenCalled();
+    expect(component.selectedCustomer).toBe(customers[0]);
+    expect(stub.loadSalesOrdersForCustomer).toHaveBeenCalledWith(customers[0]);
+    expect(rows[0].focus).toHaveBeenCalled();
+    expect(rows[0].scrollIntoView).toHaveBeenCalled();
+
+    // Boundary and modifier/input/non-arrow guards
+    stub.loadSalesOrdersForCustomer.calls.reset();
+    component.selectedCustomer = customers[2];
+    const atEnd = makeEvent('ArrowDown', 2);
+    component.onCustomerGridKeydown(atEnd);
+    expect(component.selectedCustomer).toBe(customers[2]);
+    expect(stub.loadSalesOrdersForCustomer).not.toHaveBeenCalled();
+
+    const inInput = makeEvent('ArrowDown', 2, { inInput: true });
+    component.onCustomerGridKeydown(inInput);
+    expect(inInput.preventDefault).not.toHaveBeenCalled();
+    expect(component.selectedCustomer).toBe(customers[2]);
+
+    const otherKey = makeEvent('Enter', 2);
+    component.onCustomerGridKeydown(otherKey);
+    expect(otherKey.preventDefault).not.toHaveBeenCalled();
+    component.ngOnDestroy();
+  });
 });

@@ -187,6 +187,73 @@ export class CustomersComponent implements OnInit, OnDestroy {
     this.customerService.loadSalesOrdersForCustomer(customer).catch(() => undefined);
   }
 
+  /**
+   * ArrowUp/ArrowDown move the selection through the customer grid, scroll the focused row into view and
+   * refresh the sales-order detail grid (through the debounced selection handler).
+   */
+  onCustomerGridKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey || this.dialogVisible) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (!target || typeof target.closest !== 'function') {
+      return;
+    }
+    if (target.closest('input, textarea, select, [contenteditable="true"]')) {
+      return;
+    }
+    const targetRow = target.closest('tr.p-datatable-selectable-row') as HTMLElement | null;
+    if (!targetRow) {
+      return;
+    }
+    const items = this.customersView.items;
+    if (!items || items.length === 0) {
+      return;
+    }
+    const host = event.currentTarget as HTMLElement | null;
+    const rows = host
+      ? Array.from(host.querySelectorAll('tr.p-datatable-selectable-row')) as HTMLElement[]
+      : [];
+    const selected = this.selectedCustomer;
+    let currentIndex = selected
+      ? items.findIndex(item => item === selected || (!!item._key && item._key === selected._key))
+      : -1;
+    if (currentIndex < 0) {
+      currentIndex = rows.indexOf(targetRow);
+    }
+    let nextIndex: number;
+    if (event.key === 'ArrowDown') {
+      nextIndex = currentIndex < 0 ? 0 : Math.min(currentIndex + 1, items.length - 1);
+    }
+    else {
+      nextIndex = currentIndex < 0 ? 0 : Math.max(currentIndex - 1, 0);
+    }
+    const next = items[nextIndex];
+    if (!next) {
+      return;
+    }
+    event.preventDefault();
+    const alreadySelected = selected === next || (!!selected && !!next._key && selected._key === next._key);
+    if (!alreadySelected) {
+      this.onCustomerSelected(next);
+    }
+    const row = rows[nextIndex];
+    if (row) {
+      try {
+        row.focus({ preventScroll: true });
+      }
+      catch {
+        row.focus();
+      }
+      if (typeof row.scrollIntoView === 'function') {
+        row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }
+  }
+
   onCustomerUnselected(): void {
     this.selectedCustomer = null;
     this.clearSalesOrders();

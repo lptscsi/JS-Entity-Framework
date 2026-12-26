@@ -52,7 +52,7 @@
     <div class="customers-split">
       <section class="split-panel customers-panel" aria-label="Customers">
         <div class="surface-card table-card">
-          <div class="table-wrap">
+          <div class="table-wrap" (keydown)="onCustomerGridKeydown($event)">
             <div class="table-overlay" *ngIf="isBusy">
               <p-progressSpinner strokeWidth="4"></p-progressSpinner>
             </div>
