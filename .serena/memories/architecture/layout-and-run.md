@@ -11,3 +11,13 @@
 - No CI (`.github/workflows/` is empty). `ng lint` has no target (`tslint.json` files are leftovers). A production frontend build is not hosted by the backend — serve `dist/ClientApp` behind a `/api` reverse proxy.
 - Auth is a stub: `Startup.ConfigureServices` injects a hard-coded dummy ClaimsPrincipal (no login flow).
 - Namespaces don't follow folders (host is `AngularTest`; `RIAppDemo.*` is spread across `Application/` and `RIAppDemo.BLL/`; both `RIAppDemo.Utils` and `RIAppDemo.BLL.Utils` exist). Comments mix Russian (legacy) and English (newer code/tests); commit messages are English.
+
+## Dev-loop gotchas (2026-12-26)
+
+- The running `Application.exe` locks `Application/bin`, so stop the backend before `dotnet build AngularTest.sln`,
+  then restart `dotnet run --project Application`. Changes under `RIAPP.DataService` / `RIAppDemo.BLL` require that
+  rebuild+restart.
+- The `ng serve` watcher can keep serving a stale bundle after many file changes; if DevTools shows the old UI,
+  restart `npm start` in `ClientApp/`.
+- UI smoke tests change AdventureWorksLT: baseline product list shows 294 products; ProductId 879
+  ("All-Purpose Bike Stand", ListPrice 1081.00) is handy for edit-commit-revert checks; delete any test products.
