@@ -34,7 +34,10 @@ function makeItem(overrides: any = {}) {
 function createComponent(errors: { [field: string]: string[] } | undefined) {
   const adwStub = {
     dbSet: {
-      errors: { getErrors: () => errors },
+      errors: {
+        getErrors: () => errors,
+        removeAllErrors: jasmine.createSpy('removeAllErrors')
+      },
       addOnErrorsChanged: () => undefined,
       objEvents: { offNS: () => undefined }
     }
@@ -79,6 +82,40 @@ describe('ProductEditorDialogComponent', () => {
     expect(visible).not.toHaveBeenCalled();
     component.ngOnDestroy();
   }));
+
+  it('refreshes the current persisted product and syncs the form values', async () => {
+    const item = makeItem({
+      Name: 'Old name',
+      ProductNumber: 'TW-1',
+      ListPrice: 10,
+      StandardCost: 5,
+      ProductCategoryId: 1,
+      ProductModelId: 2
+    });
+    item._aspect.refresh = jasmine.createSpy('refresh').and.callFake(() => {
+      item.Name = 'Refreshed name';
+      item.ListPrice = 25;
+      return Promise.resolve(item);
+    });
+    const component = createComponent(undefined);
+    component.item = item;
+    component.mode = 'edit';
+    component.visible = true;
+    component.ngOnChanges({ visible: new SimpleChange(false, true, false) });
+
+    expect(component.canRefresh).toBeTrue();
+    await component.refresh();
+
+    expect(item._aspect.refresh).toHaveBeenCalled();
+    expect(component.productForm.get('Name')?.value).toBe('Refreshed name');
+    expect(component.productForm.get('ListPrice')?.value).toBe(25);
+    expect(component.isRefreshing).toBeFalse();
+
+    component.mode = 'create';
+    component.item = makeItem({ aspect: { isNew: true } });
+    expect(component.canRefresh).toBeFalse();
+    component.ngOnDestroy();
+  });
 
   it('emits saved and requests close after a successful endEdit', () => {
     const item = makeItem();

@@ -35,9 +35,11 @@ export class ProductEditorDialogComponent implements OnInit, OnChanges, OnDestro
   readonly productForm: UntypedFormGroup;
   errors: FieldErrorMap = {};
   itemError = '';
+  isRefreshing = false;
 
   private uniqueID = '';
   private handled = false;
+  private isDestroyed = false;
 
   constructor(
     private readonly fb: UntypedFormBuilder,
@@ -79,6 +81,7 @@ export class ProductEditorDialogComponent implements OnInit, OnChanges, OnDestro
   }
 
   ngOnDestroy(): void {
+    this.isDestroyed = true;
     this.adwService.dbSet.objEvents.offNS(this.uniqueID);
   }
 
@@ -115,6 +118,11 @@ export class ProductEditorDialogComponent implements OnInit, OnChanges, OnDestro
 
   get hasErrors(): boolean {
     return Object.keys(this.errors).length > 0 || !!this.itemError;
+  }
+
+  get canRefresh(): boolean {
+    const item = this.item;
+    return this.mode === 'edit' && !!item && !item._aspect.isNew && !item._aspect.isDeleted;
   }
 
   fieldErrors(field: string): string[] {
@@ -156,6 +164,55 @@ export class ProductEditorDialogComponent implements OnInit, OnChanges, OnDestro
   cancel(): void {
     this.revert();
     this.visibleChange.emit(false);
+  }
+
+  async refresh(): Promise<void> {
+    const item = this.item;
+    if (!item || !this.canRefresh || this.isRefreshing) {
+      return;
+    }
+    this.isRefreshing = true;
+    if (!this.isDestroyed) {
+      this.cdr.markForCheck();
+    }
+    try {
+      await item._aspect.refresh();
+      if (this.isDestroyed) {
+        return;
+      }
+      this.adwService.dbSet.errors.removeAllErrors(item as any);
+      this.errors = {};
+      this.itemError = '';
+      this.syncFormFromItem(item);
+      this.readErrors();
+      this.cdr.detectChanges();
+    }
+    catch {
+      // the service reports refresh failures through the global error toast
+    }
+    finally {
+      this.isRefreshing = false;
+      if (!this.isDestroyed) {
+        this.cdr.markForCheck();
+      }
+    }
+  }
+
+  private syncFormFromItem(item: Product): void {
+    this.productForm.patchValue({
+      Name: item.Name,
+      ProductNumber: item.ProductNumber,
+      ListPrice: item.ListPrice,
+      StandardCost: item.StandardCost,
+      SellStartDate: item.SellStartDate,
+      SellEndDate: item.SellEndDate,
+      DiscontinuedDate: item.DiscontinuedDate,
+      Color: item.Color,
+      Size: item.Size,
+      Weight: item.Weight,
+      ProductCategoryId: item.ProductCategoryId,
+      ProductModelId: item.ProductModelId
+    }, { emitEvent: false });
   }
 
   onHide(): void {

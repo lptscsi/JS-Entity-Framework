@@ -184,6 +184,10 @@
   </form>
 
   <ng-template pTemplate="footer">
+    <button *ngIf="canRefresh" pButton pRipple type="button"
+            [icon]="isRefreshing ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" label="Refresh"
+            pTooltip="Reload this customer from the server"
+            (click)="refresh()" [disabled]="isRefreshing"></button>
     <button *ngIf="canDelete" pButton pRipple type="button" icon="pi pi-trash" label="Delete"
             severity="danger" [outlined]="true" class="delete-button" (click)="requestDelete()"></button>
     <button pButton pRipple type="button" icon="pi pi-times" label="Cancel" class="p-button-text" (click)="cancel()"></button>

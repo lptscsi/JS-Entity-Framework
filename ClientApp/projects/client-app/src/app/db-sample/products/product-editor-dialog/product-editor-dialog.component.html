@@ -154,6 +154,10 @@
   </form>
 
   <ng-template pTemplate="footer">
+    <button *ngIf="canRefresh" pButton pRipple type="button"
+            [icon]="isRefreshing ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" label="Refresh"
+            class="refresh-button" pTooltip="Reload this product from the server"
+            (click)="refresh()" [disabled]="isRefreshing"></button>
     <button pButton pRipple type="button" icon="pi pi-times" label="Cancel" class="p-button-text" (click)="cancel()"></button>
     <button pButton pRipple type="button" icon="pi pi-check" label="Save" (click)="save()" [disabled]="hasErrors"></button>
   </ng-template>

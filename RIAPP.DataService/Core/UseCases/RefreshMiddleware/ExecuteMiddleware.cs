@@ -28,14 +28,14 @@ namespace RIAPP.DataService.Core.UseCases.RefreshMiddleware
         /// <returns>A task that completes when this stage and any subsequent stages it calls have finished.</returns>
         public async Task Invoke(RefreshContext<TService> ctx)
         {
-            DbSetInfo dbSetInfo = ctx.Request.GetDbSetInfo() ?? throw new InvalidOperationException($"Could not get the DbSet for {ctx.Request.dSetName}");
+            DbSetInfo dbSetInfo = ctx.Request.GetDbSetInfo() ?? throw new InvalidOperationException($"Could not get the DbSet for {ctx.Request.dbSetName}");
             IServiceOperationsHelper<TService> serviceHelper = ctx.ServiceContainer.GetServiceHelper();
             RunTimeMetadata metadata = ctx.Service.GetMetadata();
 
             RequestContext req = RefreshContext<TService>.CreateRequestContext(ctx.Service, ctx.Request.rowInfo);
             using (RequestCallContext callContext = new(req))
             {
-                MethodInfoData methodData = metadata.GetOperationMethodInfo(ctx.Request.dSetName, MethodType.Refresh);
+                MethodInfoData methodData = metadata.GetOperationMethodInfo(ctx.Request.dbSetName, MethodType.Refresh);
                 object instance = serviceHelper.GetMethodOwner(dbSetInfo.dbSetName, methodData);
                 object invokeRes = methodData.MethodInfo.Invoke(instance, new object[] { ctx.Request });
                 object dbEntity = await PropHelper.GetMethodResult(invokeRes);
@@ -46,7 +46,7 @@ namespace RIAPP.DataService.Core.UseCases.RefreshMiddleware
                 }
                 else
                 {
-                    throw new InvalidOperationException($"Refresh Operation for {ctx.Request.dSetName} did not return a result");
+                    throw new InvalidOperationException($"Refresh Operation for {ctx.Request.dbSetName} did not return a result");
                 }
             }
 

@@ -89,7 +89,7 @@ using System.Diagnostics.CodeAnalysis;
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~P:RIAPP.DataService.Core.Types.QueryResult.result")]
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~P:RIAPP.DataService.Core.Types.QueryResult.extraInfo")]
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~P:RIAPP.DataService.Core.Types.QueryResult.subResults")]
-[assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~P:RIAPP.DataService.Core.Types.RefreshRequest.dSetName")]
+[assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~P:RIAPP.DataService.Core.Types.RefreshRequest.dbSetName")]
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~P:RIAPP.DataService.Core.Types.RefreshRequest.rowInfo")]
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~P:RIAPP.DataService.Core.Types.RefreshResponse.dbSetName")]
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~P:RIAPP.DataService.Core.Types.RefreshResponse.rowInfo")]

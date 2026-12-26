@@ -23,12 +23,12 @@ namespace RIAPP.DataService.Core
         /// <inheritdoc/>
         public async Task<bool> Handle(RefreshRequest message, IOutputPort<RefreshResponse> outputPort)
         {
-            RefreshResponse response = new() { rowInfo = message.rowInfo, dbSetName = message.dSetName };
+            RefreshResponse response = new() { rowInfo = message.rowInfo, dbSetName = message.dbSetName };
 
             try
             {
                 Metadata.RunTimeMetadata metadata = _service.GetMetadata();
-                DbSetInfo dbSetInfo = metadata.DbSets.Get(message.dSetName) ?? throw new InvalidOperationException($"The DbSet {message.dSetName} was not found in metadata");
+                DbSetInfo dbSetInfo = metadata.DbSets.Get(message.dbSetName) ?? throw new InvalidOperationException($"The DbSet {message.dbSetName} was not found in metadata");
                 message.SetDbSetInfo(dbSetInfo);
                 message.rowInfo.SetDbSetInfo(dbSetInfo);
 

@@ -30,9 +30,11 @@ export class CustomerEditorDialogComponent implements OnInit, OnChanges, OnDestr
   readonly customerForm: UntypedFormGroup;
   errors: FieldErrorMap = {};
   itemError = '';
+  isRefreshing = false;
 
   private uniqueID = '';
   private handled = false;
+  private isDestroyed = false;
 
   constructor(
     private readonly fb: UntypedFormBuilder,
@@ -72,6 +74,7 @@ export class CustomerEditorDialogComponent implements OnInit, OnChanges, OnDestr
   }
 
   ngOnDestroy(): void {
+    this.isDestroyed = true;
     try {
       this.customerService.dbSet.objEvents.offNS(this.uniqueID);
     }
@@ -116,6 +119,11 @@ export class CustomerEditorDialogComponent implements OnInit, OnChanges, OnDestr
   }
 
   get canDelete(): boolean {
+    const item = this.item;
+    return this.mode === 'edit' && !!item && !item._aspect.isNew && !item._aspect.isDeleted;
+  }
+
+  get canRefresh(): boolean {
     const item = this.item;
     return this.mode === 'edit' && !!item && !item._aspect.isNew && !item._aspect.isDeleted;
   }
@@ -210,6 +218,53 @@ export class CustomerEditorDialogComponent implements OnInit, OnChanges, OnDestr
       return;
     }
     this.deleteRequested.emit(item);
+  }
+
+  async refresh(): Promise<void> {
+    const item = this.item;
+    if (!item || !this.canRefresh || this.isRefreshing) {
+      return;
+    }
+    this.isRefreshing = true;
+    if (!this.isDestroyed) {
+      this.cdr.markForCheck();
+    }
+    try {
+      await item._aspect.refresh();
+      if (this.isDestroyed) {
+        return;
+      }
+      this.customerService.dbSet.errors.removeAllErrors(item as any);
+      this.errors = {};
+      this.itemError = '';
+      this.syncFormFromItem(item);
+      this.readErrors();
+      this.cdr.detectChanges();
+    }
+    catch {
+      // the service reports refresh failures through the global error toast
+    }
+    finally {
+      this.isRefreshing = false;
+      if (!this.isDestroyed) {
+        this.cdr.markForCheck();
+      }
+    }
+  }
+
+  private syncFormFromItem(item: Customer): void {
+    this.customerForm.patchValue({
+      FirstName: item.CustomerName.FirstName,
+      MiddleName: item.CustomerName.MiddleName,
+      LastName: item.CustomerName.LastName,
+      EmailAddress: item.CustomerName.Contact.EmailAddress,
+      Phone: item.CustomerName.Contact.Phone,
+      CompanyName: item.CompanyName,
+      Title: item.Title,
+      Suffix: item.Suffix,
+      SalesPerson: item.SalesPerson,
+      NameStyle: item.NameStyle
+    }, { emitEvent: false });
   }
 
   onHide(): void {

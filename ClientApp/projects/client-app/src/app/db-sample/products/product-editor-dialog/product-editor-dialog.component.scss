@@ -8,6 +8,10 @@
   gap: 0.5rem;
 }
 
+:host ::ng-deep .product-editor-dialog .p-dialog-footer .refresh-button {
+  margin-right: auto;
+}
+
 .dialog-header {
   display: flex;
   align-items: center;

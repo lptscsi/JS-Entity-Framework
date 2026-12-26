@@ -50,7 +50,10 @@ function makeItem(overrides: any = {}) {
 function createComponent(errors: { [field: string]: string[] } | undefined) {
   const customerStub = {
     dbSet: {
-      errors: { getErrors: () => errors },
+      errors: {
+        getErrors: () => errors,
+        removeAllErrors: jasmine.createSpy('removeAllErrors')
+      },
       addOnErrorsChanged: () => undefined,
       objEvents: { offNS: () => undefined }
     }
@@ -148,6 +151,35 @@ describe('CustomerEditorDialogComponent', () => {
     expect(item._aspect.deleteItem).toHaveBeenCalled();
     expect(cancelled).toHaveBeenCalledTimes(1);
     expect(visible).toHaveBeenCalledWith(false);
+    component.ngOnDestroy();
+  });
+
+  it('refreshes the current persisted customer and syncs the nested form values', async () => {
+    const item = makeItem();
+    item._aspect.refresh = jasmine.createSpy('refresh').and.callFake(() => {
+      item.CustomerName.FirstName = 'Grace';
+      item.CustomerName.Contact.Phone = '555-0199';
+      item.CompanyName = 'Refreshed Co';
+      return Promise.resolve(item);
+    });
+    const component = createComponent(undefined);
+    component.item = item;
+    component.mode = 'edit';
+    component.visible = true;
+    component.ngOnChanges({ visible: new SimpleChange(false, true, false) });
+
+    expect(component.canRefresh).toBeTrue();
+    await component.refresh();
+
+    expect(item._aspect.refresh).toHaveBeenCalled();
+    expect(component.customerForm.get('FirstName')?.value).toBe('Grace');
+    expect(component.customerForm.get('Phone')?.value).toBe('555-0199');
+    expect(component.customerForm.get('CompanyName')?.value).toBe('Refreshed Co');
+    expect(component.isRefreshing).toBeFalse();
+
+    component.mode = 'create';
+    component.item = makeItem({ aspect: { isNew: true } });
+    expect(component.canRefresh).toBeFalse();
     component.ngOnDestroy();
   });
 

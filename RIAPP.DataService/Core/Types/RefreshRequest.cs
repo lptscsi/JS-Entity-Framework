@@ -4,7 +4,7 @@
     public class RefreshRequest : IUseCaseRequest<RefreshResponse>
     {
         /// <summary>Names the set containing the row.</summary>
-        public string dSetName { get; set; }
+        public string dbSetName { get; set; }
 
         /// <summary>Supplies the key and fields to reload.</summary>
         public RowInfo rowInfo { get; set; }
