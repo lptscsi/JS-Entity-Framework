@@ -17,6 +17,7 @@ import {
 import { CustomerEditorMode } from './customer-editor-dialog/customer-editor-dialog.component';
 
 @Component({
+  standalone: false,
   selector: 'app-customers',
   templateUrl: './customers.component.html',
   styleUrls: ['./customers.component.scss']

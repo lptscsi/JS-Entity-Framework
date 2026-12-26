@@ -75,6 +75,7 @@ function collapseNodes(nodes: TreeNode<FolderNodeData>[]): void {
 }
 
 @Component({
+  standalone: false,
   selector: 'app-tree-sample',
   templateUrl: './tree-sample.component.html',
   styleUrls: ['./tree-sample.component.scss']

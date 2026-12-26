@@ -11,6 +11,7 @@ export const datasourceBinding: any = {
 };
 
 @Directive({
+  standalone: false,
   selector: "[datasource]",
   providers: [datasourceBinding]
 })

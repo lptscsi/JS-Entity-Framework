@@ -64,11 +64,11 @@
   gap: 0.25rem;
 }
 
-:host ::ng-deep .app-header .p-menuitem-link {
+:host ::ng-deep .app-header .p-menubar-item-link {
   border-radius: 6px;
 }
 
-:host ::ng-deep .app-header .p-menuitem-link-active {
+:host ::ng-deep .app-header .p-menubar-item-link-active {
   background: var(--primary-50, #eff6ff);
   color: var(--primary-color, #3b82f6);
   font-weight: 600;

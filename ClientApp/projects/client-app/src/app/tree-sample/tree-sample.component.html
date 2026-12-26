@@ -32,9 +32,9 @@
                   aria-label="Clear filter" pTooltip="Clear filter"
                   (click)="clearFilter()" [disabled]="isLoading"></button>
           <div class="show-files">
-            <p-inputSwitch inputId="tree-show-files" name="tree-show-files"
+            <p-toggleswitch inputId="tree-show-files" name="tree-show-files"
                            [ngModel]="includeFiles" (ngModelChange)="onIncludeFilesChange($event)"
-                           [disabled]="isLoading"></p-inputSwitch>
+                           [disabled]="isLoading"></p-toggleswitch>
             <label for="tree-show-files">Show files</label>
           </div>
         </div>

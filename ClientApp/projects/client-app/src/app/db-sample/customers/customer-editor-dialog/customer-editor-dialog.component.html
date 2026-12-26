@@ -172,9 +172,9 @@
         <div class="form-field col-12 md:col-6">
           <span class="field-label" id="customer-name-style-label">NameStyle</span>
           <div class="switch-row">
-            <p-inputSwitch inputId="customer-name-style" name="customer-name-style"
+            <p-toggleswitch inputId="customer-name-style" name="customer-name-style"
                            formControlName="NameStyle" bind="NameStyle" bindMode="TwoWay"
-                           ariaLabelledBy="customer-name-style-label"></p-inputSwitch>
+                           ariaLabelledBy="customer-name-style-label"></p-toggleswitch>
             <span class="field-hint">AdventureWorks NameStyle flag (boolean)</span>
           </div>
           <small class="p-error field-error" *ngIf="fieldErrors('NameStyle').length">{{ fieldErrors('NameStyle').join(' ') }}</small>

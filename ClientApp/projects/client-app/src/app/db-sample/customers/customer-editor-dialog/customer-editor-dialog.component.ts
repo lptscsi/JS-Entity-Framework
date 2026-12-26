@@ -11,6 +11,7 @@ interface FieldErrorMap {
 }
 
 @Component({
+  standalone: false,
   selector: 'app-customer-editor-dialog',
   templateUrl: './customer-editor-dialog.component.html',
   styleUrls: ['./customer-editor-dialog.component.scss']

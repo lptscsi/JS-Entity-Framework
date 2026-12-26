@@ -46,25 +46,25 @@
 
       <div class="form-field col-12 md:col-6">
         <span class="field-label" id="product-category-label">Category</span>
-        <p-dropdown class="w-full" styleClass="w-full"
+        <p-select class="w-full" styleClass="w-full"
                     ariaLabelledBy="product-category-label"
                     [options]="categories" optionLabel="Name" optionValue="ProductCategoryId"
                     placeholder="Select category" [showClear]="true"
                     formControlName="ProductCategoryId" bind="ProductCategoryId" bindMode="TwoWay"
                     [class.p-invalid]="fieldErrors('ProductCategoryId').length > 0"
-                    [attr.aria-invalid]="fieldErrors('ProductCategoryId').length > 0"></p-dropdown>
+                    [attr.aria-invalid]="fieldErrors('ProductCategoryId').length > 0"></p-select>
         <small class="p-error field-error" *ngIf="fieldErrors('ProductCategoryId').length">{{ fieldErrors('ProductCategoryId').join(' ') }}</small>
       </div>
 
       <div class="form-field col-12 md:col-6">
         <span class="field-label" id="product-model-label">Model</span>
-        <p-dropdown class="w-full" styleClass="w-full"
+        <p-select class="w-full" styleClass="w-full"
                     ariaLabelledBy="product-model-label"
                     [options]="productModels" optionLabel="Name" optionValue="ProductModelId"
                     placeholder="Select model" [showClear]="true"
                     formControlName="ProductModelId" bind="ProductModelId" bindMode="TwoWay"
                     [class.p-invalid]="fieldErrors('ProductModelId').length > 0"
-                    [attr.aria-invalid]="fieldErrors('ProductModelId').length > 0"></p-dropdown>
+                    [attr.aria-invalid]="fieldErrors('ProductModelId').length > 0"></p-select>
         <small class="p-error field-error" *ngIf="fieldErrors('ProductModelId').length">{{ fieldErrors('ProductModelId').join(' ') }}</small>
       </div>
 

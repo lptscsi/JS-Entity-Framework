@@ -1,5 +1,12 @@
 <div class="db-shell">
-  <p-tabMenu [model]="items" styleClass="db-tabs"></p-tabMenu>
+  <p-tabs [value]="activeValue" (valueChange)="onValueChange($event)" styleClass="db-tabs">
+    <p-tablist>
+      <p-tab *ngFor="let item of items" [value]="item.value">
+        <i [class]="item.icon" aria-hidden="true"></i>
+        <span class="tab-label">{{ item.label }}</span>
+      </p-tab>
+    </p-tablist>
+  </p-tabs>
   <div class="db-content">
     <router-outlet></router-outlet>
   </div>

@@ -26,8 +26,8 @@
   padding: 0.65rem 0.75rem;
 }
 
-:host ::ng-deep .tree-toolbar .p-toolbar-group-start,
-:host ::ng-deep .tree-toolbar .p-toolbar-group-end {
+:host ::ng-deep .tree-toolbar .p-toolbar-start,
+:host ::ng-deep .tree-toolbar .p-toolbar-end {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
@@ -100,17 +100,17 @@
   padding: 0;
 }
 
-:host ::ng-deep .folder-tree .p-treenode-content {
+:host ::ng-deep .folder-tree .p-tree-node-content {
   padding: 0.15rem 0.25rem;
   border-radius: 4px;
 }
 
-:host ::ng-deep .folder-tree .p-treenode-label {
+:host ::ng-deep .folder-tree .p-tree-node-label {
   min-width: 0;
   flex: 1 1 auto;
 }
 
-:host ::ng-deep .folder-tree .p-treenode-leaf > .p-treenode-content .p-tree-toggler {
+:host ::ng-deep .folder-tree .p-tree-node-leaf > .p-tree-node-content .p-tree-node-toggle-button {
   visibility: hidden;
 }
 

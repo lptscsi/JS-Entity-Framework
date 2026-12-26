@@ -22,16 +22,16 @@
                    [disabled]="hasChanges || isSubmitting"
                    aria-label="Search products by name" />
           </span>
-          <p-dropdown [options]="parentCategories" optionLabel="Name" optionValue="ProductCategoryId"
+          <p-select [options]="parentCategories" optionLabel="Name" optionValue="ProductCategoryId"
                       placeholder="Category" [showClear]="true"
                       [(ngModel)]="selectedParentCategoryId" (onChange)="onParentCategoryChange()"
                       [disabled]="hasChanges || isSubmitting"
-                      styleClass="category-filter" ariaLabel="Filter by category"></p-dropdown>
-          <p-dropdown [options]="childCategories" optionLabel="Name" optionValue="ProductCategoryId"
+                      styleClass="category-filter" ariaLabel="Filter by category"></p-select>
+          <p-select [options]="childCategories" optionLabel="Name" optionValue="ProductCategoryId"
                       placeholder="Subcategory" [showClear]="true"
                       [(ngModel)]="selectedChildCategoryId" (onChange)="onChildCategoryChange()"
                       [disabled]="!selectedParentCategoryId || hasChanges || isSubmitting"
-                      styleClass="category-filter" ariaLabel="Filter by subcategory"></p-dropdown>
+                      styleClass="category-filter" ariaLabel="Filter by subcategory"></p-select>
         </div>
       </ng-template>
       <ng-template pTemplate="end">

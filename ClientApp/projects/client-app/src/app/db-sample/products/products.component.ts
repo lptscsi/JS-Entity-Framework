@@ -11,6 +11,7 @@ import { AdwService } from '../../../services/adw.service';
 import { ProductEditorMode } from './product-editor-dialog/product-editor-dialog.component';
 
 @Component({
+  standalone: false,
   selector: 'app-products',
   templateUrl: './products.component.html',
   styleUrls: ['./products.component.scss']

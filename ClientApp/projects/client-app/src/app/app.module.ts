@@ -20,7 +20,6 @@ import { PaginatorModule } from 'primeng/paginator';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { InputNumberModule } from 'primeng/inputnumber';
-import { InputTextareaModule } from 'primeng/inputtextarea';
 import { MenubarModule } from 'primeng/menubar';
 import { DialogModule } from 'primeng/dialog';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -30,11 +29,13 @@ import { TagModule } from 'primeng/tag';
 import { BadgeModule } from 'primeng/badge';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
-import { TabMenuModule } from 'primeng/tabmenu';
-import { DropdownModule } from 'primeng/dropdown';
+import { TabsModule } from 'primeng/tabs';
+import { SelectModule } from 'primeng/select';
 import { TreeModule } from 'primeng/tree';
-import { InputSwitchModule } from 'primeng/inputswitch';
+import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { MessageService, ConfirmationService } from 'primeng/api';
+import { providePrimeNG } from 'primeng/config';
+import Lara from '@primeuix/themes/lara';
 
 import { AppRoutingModule } from './app-routing.module';
 import { AppComponent } from './app.component';
@@ -45,6 +46,26 @@ import {
 } from '../directives/table-jriap.directive';
 
 
+
+const AppThemePreset = {
+  ...Lara,
+  semantic: {
+    ...Lara.semantic,
+    primary: {
+      50: '{blue.50}',
+      100: '{blue.100}',
+      200: '{blue.200}',
+      300: '{blue.300}',
+      400: '{blue.400}',
+      500: '{blue.500}',
+      600: '{blue.600}',
+      700: '{blue.700}',
+      800: '{blue.800}',
+      900: '{blue.900}',
+      950: '{blue.950}'
+    }
+  }
+};
 
 @NgModule({
   declarations: [
@@ -75,7 +96,6 @@ import {
     ButtonModule,
     InputTextModule,
     InputNumberModule,
-    InputTextareaModule,
     MenubarModule,
     DialogModule,
     ConfirmDialogModule,
@@ -85,12 +105,24 @@ import {
     BadgeModule,
     TooltipModule,
     ProgressSpinnerModule,
-    TabMenuModule,
-    DropdownModule,
+    TabsModule,
+    SelectModule,
     TreeModule,
-    InputSwitchModule
+    ToggleSwitchModule
   ],
-  providers: [MessageService, ConfirmationService],
+  providers: [
+    MessageService,
+    ConfirmationService,
+    providePrimeNG({
+      theme: {
+        preset: AppThemePreset,
+        options: {
+          darkModeSelector: '.app-dark',
+          cssLayer: false
+        }
+      }
+    })
+  ],
   bootstrap: [AppComponent]
 })
 export class AppModule { }

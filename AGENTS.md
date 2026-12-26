@@ -17,8 +17,9 @@ Two independent processes in one repository:
     data managers, validators, metadata).
   - `Extensions.Logging.RollingFile/` — file logger provider.
   - `RIAPP.DataService.Tests/` (xunit) — **not in `AngularTest.sln`**, so `dotnet test AngularTest.sln` runs nothing.
-- **Frontend** — Angular 17 workspace `ClientApp/` at the repo root, started on its own and talking to the
-  backend over HTTP. Projects: `jriapp-lib` (library, `projects/jriapp-lib`) and `ClientApp` (app,
+- **Frontend** — Angular 19.2 workspace `ClientApp/` at the repo root (PrimeNG 19.1, `@primeuix/themes` 1.x, PrimeFlex 3,
+  PrimeIcons 7), started on its own and talking to the backend over HTTP. Projects: `jriapp-lib` (library,
+  `projects/jriapp-lib`) and `ClientApp` (app,
   `projects/client-app`). The app is an NgModule app: `AppComponent` renders the header/Menubar shell;
   `/db` is a tab shell (`app/db-sample/db-shell`) with the editable Products workspace
   (`app/db-sample/products`) + `ProductEditorDialogComponent`, the editable Customers workspace
@@ -69,6 +70,23 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
   timer cannot wedge later specs.
 - The library's `projects/jriapp-lib/src/test.ts` imports `zone.js` itself: that project's test target has
   no `polyfills` entry (the app project loads it in `polyfills.ts`).
+- Angular 19 defaults components/directives to standalone: every component/directive declared in an
+  `NgModule` needs explicit `standalone: false` (including test host components).
+
+### PrimeNG 19 notes
+
+- Theme configuration lives in `AppModule` providers via `providePrimeNG({ theme: { preset: AppThemePreset,
+  options: { darkModeSelector: '.app-dark', cssLayer: false } } })`, where `AppThemePreset` extends the
+  `@primeuix/themes/lara` preset with a blue primary palette. Do not re-add `primeng/resources/*.css` imports
+  (they no longer exist in PrimeNG 19); component/theme CSS is injected at runtime. `styles.scss` maps the
+  legacy `--primary-*` / `--surface-*` / `--text-color*` app variables onto the new `--p-*` tokens.
+- PrimeNG 19 uses `p-select` (`SelectModule` from `primeng/select`), `p-tabs` (`TabsModule` from
+  `primeng/tabs`, model objects `{ label, icon, value }` in `DbShellComponent`) and `p-toggleswitch`
+  (`ToggleSwitchModule` from `primeng/toggleswitch`); the old `Dropdown` / `TabMenu` / `InputSwitch`
+  components are deprecated. `InputTextareaModule` no longer exists (use `Textarea`/`InputTextarea` if needed).
+- PrimeNG 19 renamed several DOM classes referenced by component SCSS: tree nodes use `.p-tree-node-*`
+  (not `.p-treenode-*`), toolbar groups use `.p-toolbar-start`/`.p-toolbar-end`, and menubar links use
+  `.p-menubar-item-link`/`.p-menubar-item-link-active`. Check the live DOM when overriding new component styles.
 
 ## Running
 
@@ -81,6 +99,9 @@ Backend and frontend are started separately; both must be up for the app to work
    It serves nothing at `/` — API routes only.
 3. Frontend: `npm start` in `ClientApp/` → `http://localhost:4200`. `ng serve` proxies `/api` to the backend
    (`proxy.conf.json`), which is why the client's relative URLs (`/api/demo`, `/api/folders`) work unchanged.
+   `npm start` runs `ng build jriapp-lib` first (`prestart`) so `dist/jriapp-lib` exists. Do not run
+   `ng build jriapp-lib` while `ng serve` is running: ng-packagr deletes/recreates `dist/jriapp-lib`, which makes the
+   running dev server fail with "Cannot find module 'jriapp-lib'"; restart `npm start` if that happens.
 
 The `ng serve` host and the proxy target are pinned to `127.0.0.1` on purpose: Node resolves `localhost` to
 `[::1]` first, and connections to `[::1]` fail with `AccessDenied` from the agent's shell (curl, PowerShell,

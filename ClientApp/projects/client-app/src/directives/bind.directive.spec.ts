@@ -23,6 +23,7 @@ const scale: IConverter = {
 };
 
 @Component({
+  standalone: false,
   template: `<div [datasource]="model">
     <input [formControl]="control" [bind]="'value'" bindMode="TwoWay"
       [converter]="converter" [converterParam]="factor">

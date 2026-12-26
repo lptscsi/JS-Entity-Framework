@@ -69,6 +69,7 @@ class BindTarget extends BaseObject implements IValidatable {
 export type TBindingMode = "OneTime" | "OneWay" | "TwoWay" | "BackWay";
 
 @Directive({
+  standalone: false,
   selector: "[bind]"
 })
 export class BindDirective implements OnDestroy, OnInit, OnChanges {

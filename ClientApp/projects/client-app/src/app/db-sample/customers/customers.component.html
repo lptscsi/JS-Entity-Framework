@@ -15,10 +15,10 @@
     <p-toolbar styleClass="customers-toolbar">
       <ng-template pTemplate="start">
         <div class="toolbar-filters">
-          <p-dropdown [options]="searchFields" optionLabel="label" optionValue="field"
+          <p-select [options]="searchFields" optionLabel="label" optionValue="field"
                       [(ngModel)]="searchField" (onChange)="onSearchFieldChange()"
                       [disabled]="hasChanges || isSubmitting"
-                      styleClass="search-field-filter" ariaLabel="Search field"></p-dropdown>
+                      styleClass="search-field-filter" ariaLabel="Search field"></p-select>
           <span class="p-input-icon-left search-box">
             <i class="pi pi-search" aria-hidden="true"></i>
             <input pInputText type="text" id="customer-search" name="customer-search"

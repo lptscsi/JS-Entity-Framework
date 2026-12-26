@@ -5,6 +5,7 @@ import { BehaviorSubject, Observable } from "rxjs";
 
 
 @Directive({
+  standalone: false,
   selector: "p-table[dbset]",
 })
 export class TableJriapDirective implements OnChanges, OnDestroy {

@@ -7,6 +7,7 @@ import { AdwService } from '../../../services/adw.service';
 type EntityKind = 'categories' | 'models';
 
 @Component({
+  standalone: false,
   selector: 'app-readonly-entity',
   templateUrl: './readonly-entity.component.html',
   styleUrls: ['./readonly-entity.component.scss']
