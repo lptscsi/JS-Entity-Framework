@@ -156,7 +156,8 @@ reverse-proxies `/api` to the backend.
   `CustomerAddress`/`Address` subsets. `CustomerValidator` reports the Phone `000` error with the nested path
   `CustomerName.Contact.Phone`. New rows need client-side placeholder `PasswordHash`/`PasswordSalt` for `endEdit` validation
   (`setNewCustomerDefaults`); `CustomerDM.Insert` overwrites them server-side. Paging gotcha: `DbSet._beforeLoad` resets
-  `query.pageIndex` to 0 when a *new* `DataQuery` is loaded; `CustomerService` reuses the query for same-criteria page changes.
+  `query.pageIndex` to 0 when a *new* `DataQuery` is loaded; `AdwService`, `CustomerService` and `DynamicService` reuse the
+  query for same-criteria page changes.
   AdventureWorksLT baseline is **440 customers**; clean up test customers after UI probes.
 
 - The Dynamic demo (`/db/dynamic`, `DynamicService` in `services/dynamic.service.ts`) is backed by

@@ -163,13 +163,9 @@ All editing workspaces follow the same pattern:
 
 ### 3.1 Products (`/db/products`)
 
-- List: 294 AdventureWorksLT products by default, configured for server paging (`25/50/100` per page, default 50),
-  sorted by `Name`, then `SellStartDate DESC`. Columns: Name, Product number, Price (`ListPrice`), Cost
-  (`StandardCost`), Sell start, Sell end, Status, Actions.
-- **Known paging limitation in Products:** `AdwService.load` creates a new `DataQuery` for every page request, and
-  `DbSet._beforeLoad` resets `pageIndex` to 0 for a new query (see section 4.5). As a result, clicking page 2+
-  in Products currently re-requests page 0. Search, category filters and sorting work. The Customers and Dynamic
-  workspaces use the query-reuse pattern and page correctly; apply that pattern to `AdwService` to fix Products.
+- List: 294 AdventureWorksLT products by default, server-paged (`25/50/100` per page, default 50), sorted by
+  `Name`, then `SellStartDate DESC`. Columns: Name, Product number, Price (`ListPrice`), Cost (`StandardCost`),
+  Sell start, Sell end, Status, Actions.
 - Search by product name (300 ms debounce) and filter by parent/child category. The category/model reference lists
   are preloaded from `/api/demo/static` and filtered locally with `DataView` (`AdwService.loadStaticData`).
 - **New product** defaults `ListPrice = 0`, `StandardCost = 0`, `SellStartDate = 2000-01-01` (the metadata range
@@ -691,8 +687,8 @@ const q = ctx.dbSets.Product.createReadProductQuery({ param1: [0], param2: 'test
 > calling `load()` therefore requests page 0. Also avoid setting `dbSet.pageIndex` directly when edits are
 > pending: the setter is debounced (400 ms) and page changes call `rejectChanges()`.
 >
-> The pattern used by `CustomerService` and `DynamicService` is to **reuse one `DataQuery` per criteria** and
-> change `pageIndex` on that same instance:
+> The pattern used by `AdwService` (Products), `CustomerService` (Customers) and `DynamicService` (Dynamic) is to
+> **reuse one `DataQuery` per criteria** and change `pageIndex` on that same instance:
 
 ```ts
 private _query: DataQuery<Customer> | null = null;
@@ -1766,7 +1762,6 @@ copy it back after an intentional generator change.
 | Dynamic demo schema changes do not appear | Client context still has old metadata. Use the Schema dialog (it calls `reinitialize()`), or dispose/recreate the `DbContext`. Server metadata is cached by service type until `MetadataHelper.ClearMetadataCache` is called. |
 | Dynamic demo data looks wrong after manual API tests | Delete `Application/App_Data/dynamic-demo.json` or run **Schema → Reset schema** (invokes `ResetSchema`) to restore the 7-field/8-row seed. |
 | Product creation fails with date range validation | `SellStartDate` must be between `2000-01-01` and `2025-01-01`; new rows default to `2000-01-01`. |
-| Products page 2+ shows page 1 data | Known limitation: `AdwService.load` creates a new `DataQuery` per page and `_beforeLoad` resets a new query's `pageIndex` to 0. Reuse the query for page changes as `CustomerService`/`DynamicService` do (section 4.5). |
 | Customer count is not 440 after manual tests | Delete test customers created during probes; 440 is the AdventureWorksLT baseline. |
 | File logger produces no files | `Program.cs`/`Startup.cs` do not call `AddFile`; add `logging.AddFile(...)` in `Program.CreateHostBuilder` if needed. |
 | Codegen URLs fail in non-Development | Code generation is intentionally disabled outside `Development` (`CodeGenConfig`). |

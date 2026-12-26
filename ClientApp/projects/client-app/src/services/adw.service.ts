@@ -139,6 +139,8 @@ export class AdwService {
   private _sort: { field: string; order: number } | null = null;
   private _searchTerm = '';
   private _categoryIds: number[] | null = null;
+  private _query: DataQuery<Product> | null = null;
+  private _queryKey = '';
 
   private readonly _changeCountSubject = new BehaviorSubject<number>(0);
   private readonly _isSubmittingSubject = new BehaviorSubject<boolean>(false);
@@ -273,7 +275,20 @@ export class AdwService {
     this.dbContext.dbSets.ProductCategory.fillData(staticData.ProductCategoryData);
   }
 
-  private _createProductQuery(): DataQuery<Product> {
+  private _queryKeyFor(pageSize: number): string {
+    return JSON.stringify({
+      sort: this._sort,
+      searchTerm: this._searchTerm,
+      categoryIds: this._categoryIds,
+      pageSize
+    });
+  }
+
+  private _getOrCreateQuery(pageSize: number): DataQuery<Product> {
+    const key = this._queryKeyFor(pageSize);
+    if (this._query && this._queryKey === key && !this._query.getIsStateDirty()) {
+      return this._query;
+    }
     const query = this.dbSet.createReadProductQuery({ param1: [0], param2: "test" });
     if (this._sort) {
       query.orderBy(this._sort.field, this._sort.order > 0 ? 'ASC' : 'DESC');
@@ -289,6 +304,8 @@ export class AdwService {
     if (this._categoryIds && this._categoryIds.length) {
       query.where('ProductCategoryId', 'Equals', this._categoryIds);
     }
+    this._query = query;
+    this._queryKey = key;
     return query;
   }
 
@@ -296,21 +313,18 @@ export class AdwService {
     const size = pageSize ?? this._pageSize;
     this._pageIndex = pageIndex;
     this._pageSize = size;
-    const query = this._createProductQuery();
+    const query = this._getOrCreateQuery(size);
     query.isClearPrevData = true;
     query.isPagingEnabled = true;
     query.loadPageCount = 1;
-    query.pageIndex = pageIndex;
     query.pageSize = size;
+    query.pageIndex = pageIndex;
     return query.load();
   }
 
   pageChanged(pageIndex: number = 0, pageSize?: number): void {
     const size = pageSize ?? this._pageSize;
-    this._pageIndex = pageIndex;
-    this._pageSize = size;
-    this.dbSet.pageSize = size;
-    this.dbSet.pageIndex = pageIndex;
+    this.load(pageIndex, size).catch(() => undefined);
   }
 
   sortChanged(field: string, order: number): Promise<IQueryResult<Product>> {
