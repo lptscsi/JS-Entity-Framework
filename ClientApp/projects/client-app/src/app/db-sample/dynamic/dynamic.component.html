@@ -64,6 +64,10 @@
                  scrollHeight="480px"
                  styleClass="p-datatable-gridlines dynamic-table"
                  [dataKey]="primaryKeyField"
+                 [expandedRowKeys]="expandedItemKeys"
+                 rowExpandMode="multiple"
+                 (onRowExpand)="onItemExpand($event.data)"
+                 (onRowCollapse)="onItemCollapse($event.data)"
                  [metaKeySelection]="true"
                  selectionMode="single"
                  [(selection)]="selectedRecord"
@@ -73,21 +77,43 @@
                  [style.width.%]="100">
           <ng-template pTemplate="header">
             <tr>
-              <th *ngFor="let field of fields" [pSortableColumn]="field.fieldName">
-                <span class="column-title">{{ field.fieldName }}</span>
-                <small class="column-type">{{ field.dataType }}</small>
-                <p-sortIcon [field]="field.fieldName" />
-              </th>
+              <th class="expander-header" aria-label="Expand"></th>
+              <ng-container *ngFor="let field of displayFields">
+                <th *ngIf="isSortableField(field)" [pSortableColumn]="field.fieldName">
+                  <span class="column-title">{{ field.fieldName }}</span>
+                  <small class="column-type">{{ field.dataType }}</small>
+                  <p-sortIcon [field]="field.fieldName" />
+                </th>
+                <th *ngIf="!isSortableField(field)">
+                  <span class="column-title">{{ field.fieldName }}</span>
+                  <small class="column-type">{{ field.dataType }}</small>
+                </th>
+              </ng-container>
+              <th class="details-count-header">Details</th>
               <th>Status</th>
               <th class="actions-header">Actions</th>
             </tr>
           </ng-template>
-          <ng-template pTemplate="body" let-record>
+          <ng-template pTemplate="body" let-record let-expanded="expanded">
             <tr [class.row-deleted]="isDeleted(record)"
                 [class.row-invalid]="hasRowErrors(record)"
                 [pSelectableRow]="record"
                 (dblclick)="onRowDoubleClick(record)">
-              <td *ngFor="let field of fields" [class.number-cell]="isNumericField(field)">
+              <td class="expander-cell">
+                <button type="button" pButton pRipple
+                        class="p-button-rounded p-button-text p-button-sm expander-button"
+                        [pRowToggler]="record"
+                        [disabled]="!canExpand(record)"
+                        [attr.aria-expanded]="expanded"
+                        [attr.aria-label]="expanded ? 'Collapse item details' : 'Expand item details'"
+                        [pTooltip]="expanded ? 'Collapse details' : 'Expand details'"
+                        tooltipPosition="top"
+                        (click)="$event.stopPropagation()"
+                        (keydown)="onExpanderKeydown($event, record)">
+                  <i class="pi" [ngClass]="expanded ? 'pi-chevron-down' : 'pi-chevron-right'"></i>
+                </button>
+              </td>
+              <td *ngFor="let field of displayFields" [class.number-cell]="isNumericField(field)">
                 <ng-container [ngSwitch]="field.dataType">
                   <p-tag *ngSwitchCase="'Bool'"
                          [value]="record[field.fieldName] ? 'Yes' : 'No'"
@@ -95,6 +121,7 @@
                   <span *ngSwitchDefault>{{ cellText(record, field) }}</span>
                 </ng-container>
               </td>
+              <td class="number-cell details-count-cell">{{ detailsCount(record) }}</td>
               <td>
                 <div class="status-cell">
                   <p-tag *ngIf="statusLabel(record)" [value]="statusLabel(record)" [severity]="statusSeverity(record)"></p-tag>
@@ -121,9 +148,59 @@
               </td>
             </tr>
           </ng-template>
+          <ng-template pTemplate="expandedrow" let-record>
+            <tr class="dynamic-details-row">
+              <td [attr.colspan]="displayFields.length + 4">
+                <div class="dynamic-details-container" role="region"
+                     [attr.aria-label]="'Details for item ' + recordLabel(record)">
+                  <div class="dynamic-details-loading" *ngIf="isItemDetailLoading(record)">
+                    <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+                    <span>Loading details...</span>
+                  </div>
+                  <ng-container *ngIf="!isItemDetailLoading(record)">
+                    <div class="dynamic-details-error" *ngIf="detailError(record)">{{ detailError(record) }}</div>
+                    <ng-container *ngIf="!detailError(record)">
+                      <ng-container *ngIf="detailsView(record) as detailView">
+                        <p-table [dbset]="detailView"
+                                 dataKey="Id"
+                                 styleClass="p-datatable-gridlines dynamic-details-table"
+                                 [scrollable]="true"
+                                 scrollHeight="320px"
+                                 [tableStyle]="{ 'min-width': '28rem' }"
+                                 [style.display]="'block'"
+                                 [style.width.%]="100">
+                          <ng-template pTemplate="header">
+                            <tr>
+                              <th *ngFor="let field of detailDisplayFields">{{ detailColumnLabel(field.fieldName) }}</th>
+                              <th>Item</th>
+                            </tr>
+                          </ng-template>
+                          <ng-template pTemplate="body" let-detail>
+                            <tr>
+                              <td *ngFor="let field of detailDisplayFields" [class.number-cell]="isNumericField(field)">
+                                {{ cellText(detail, field) }}
+                              </td>
+                              <td>{{ detailParentName(detail) }}</td>
+                            </tr>
+                          </ng-template>
+                          <ng-template pTemplate="emptymessage">
+                            <tr>
+                              <td [attr.colspan]="detailDisplayFields.length + 1" class="empty-message">
+                                No details for this item.
+                              </td>
+                            </tr>
+                          </ng-template>
+                        </p-table>
+                      </ng-container>
+                    </ng-container>
+                  </ng-container>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
           <ng-template pTemplate="emptymessage">
             <tr>
-              <td [attr.colspan]="fields.length + 2" class="empty-message">
+              <td [attr.colspan]="displayFields.length + 4" class="empty-message">
                 {{ searchTerm ? 'No records match the search.' : 'No records found.' }}
               </td>
             </tr>

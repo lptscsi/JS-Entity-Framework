@@ -256,11 +256,31 @@ All editing workspaces follow the same pattern:
 This workspace demonstrates metadata built at runtime on the server and entities generated at runtime on the
 client, with **no generated TypeScript classes** for its service.
 
-- The single set `DynamicItem` is `Expando`-typed and starts with fields `Id`, `ModifiedDate` (fixed system
-  fields) plus `Name`, `Quantity`, `Price`, `Active`, `LaunchDate`, and 8 seeded rows.
+- There are two `Expando`-typed sets built from runtime metadata:
+  - parent **`DynamicItem`**: fixed system fields `Id`, `ModifiedDate` plus fields `Name`, `Quantity`, `Price`,
+    `Active`, `LaunchDate`, and 8 seeded rows. Calculated field **`StockValue`** (`Decimal`, `Calculated`,
+    `dependentOn="Quantity,Price"`) is `Quantity * Price`.
+  - child **`DynamicItemDetail`**: fixed `Id`, `ModifiedDate` plus `ItemId`, `Description`, `Quantity`, `UnitPrice`,
+    and 10 seeded rows (parents `Delta Module` / Id 4 and `Eta Relay` / Id 7 intentionally have none). Calculated
+    field **`LineTotal`** (`Decimal`, `Calculated`, `dependentOn="Quantity,UnitPrice"`) is `Quantity * UnitPrice`.
+  - association **`DynamicItemDetail_DynamicItem`** links `DynamicItem.Id` -> `DynamicItemDetail.ItemId`
+    (`childToParentName="Item"`, `parentToChildrenName="Details"`, `onDeleteAction="Cascade"`); the framework adds the
+    `Details` / `Item` navigation fields automatically.
 - The table columns, cell formatting and editor controls are generated from `dbSet.getFieldInfos()` (metadata).
-  Search uses a selectable string field (default `Name`), columns are server-sortable, and paging uses the same
+  Calculated and navigation fields are read-only/non-editable/non-searchable and are not server-sortable; the master
+  grid shows `StockValue` and a **Details** column with the count of loaded child rows from `DynamicItem.Details`.
+  Search uses a selectable string field (default `Name`), scalar columns are server-sortable, and paging uses the same
   query-reuse pattern as Customers.
+- Every parent row has a first **expander** column with an icon button (`pRowToggler`, chevron-right/chevron-down,
+  `aria-expanded`, tooltip; multiple expansion enabled). Expanding loads that item's details via
+  `ReadDynamicItemDetails` filtered by `ItemId Equals`, sorted `Id ASC`, with paging disabled and appends them to the
+  shared detail DbSet (`isClearPrevData=false`); a cached per-parent `ChildDataView` projects only that item's rows.
+  The expanded row shows a nested read-only subgrid: **Description**, **Qty**, **Unit price**, **Line total**, and
+  **Item** (the parent name resolved through the child `Item` navigation field), with `Loading details...`,
+  `No details for this item.` and `Could not load details.` states (`320px` bounded scroll, no paginator). Collapse/
+  re-expand reuses the cached rows without a request; Refresh, parent page/search/sort, Reject, Submit and schema
+  changes reset expansion and detail cache. New/unsaved/deleted rows cannot expand. `ResetSchema` restores both
+  seeded tables; schema add/remove applies to the parent `DynamicItem` scalar schema only (detail schema is fixed).
 - **New record / Edit record** opens a dialog whose controls depend on `dataType`: text for `String`, number for
   `Integer`/`Decimal`, toggle switch for `Bool`, native date/datetime-local inputs for `Date`/`DateTime`. It has
   Refresh, Delete, Cancel, Save and shows field errors from client and server validation.
@@ -270,19 +290,25 @@ client, with **no generated TypeScript classes** for its service.
   2. invokes `AddField` / `RemoveField` / `ResetSchema` on `/api/dynamic/invoke/`;
   3. the server mutates the schema, invalidates the metadata cache (`MetadataHelper.ClearMetadataCache`), and
      returns the user fields;
-  4. `DynamicService.reinitialize()` disposes the old `DbContext`, creates a fresh one, fetches new metadata and
-     reloads page 0. New columns and controls appear without code changes.
+  4. `DynamicService.reinitialize()` disposes the old `DbContext`, creates a fresh one, fetches new metadata (both
+     sets, association and calculated getters re-registered), clears detail state and reloads page 0. New columns and
+     controls appear without code changes.
 - Adding a non-nullable field backfills existing rows with type defaults (`""`, `0`, `false`, today). Removing a
   field removes its key from stored rows. Supported types: `String`, `Integer`, `Decimal`, `Bool`, `Date`,
   `DateTime`. Schema names must match `^[A-Za-z][A-Za-z0-9_]*$`, must be unique (case-insensitive) and cannot be
-  `Id` or `ModifiedDate`.
-- Server validation (`DynamicItemValidator`): required strings must not be blank/whitespace, and numeric fields
-  must not be negative. Invalid batches are rejected and stored rows are left unchanged.
-- The **Runtime metadata** card has a **Show metadata JSON** toggle that displays the metadata the client received.
-- Data is persisted to `Application/App_Data/dynamic-demo.json` (gitignored). Delete that file or use **Reset
-  schema** to restore the seeded schema and rows.
-- Limitations: flat scalar fields only — no associations, nested/complex fields, calculated fields, or schema
-  rename/reorder/type-change.
+  `Id` or `ModifiedDate` (nor clash with metadata-generated `Details`/`StockValue`/etc.).
+- Server validation (`DynamicItemValidator`, shared by both sets): required strings must not be blank/whitespace, and
+  numeric fields must not be negative. Invalid batches are rejected and stored rows are left unchanged. Child detail
+  rows can be queried/inserted/updated/deleted/refreshed through the API (`ReadDynamicItemDetails`, `DynamicItemDetailDM`);
+  the subgrid itself is read-only.
+- The **Runtime metadata** card has a **Show metadata JSON** toggle that displays the metadata the client received
+  (including both DbSets, the association, navigation fields and calculated fields).
+- Data is persisted to `Application/App_Data/dynamic-demo.json` (gitignored). A legacy parent-only JSON file is loaded
+  preserving the parent schema/rows and has the seeded detail table added automatically. Delete the file or use
+  **Reset schema** to restore both seeded schemas and rows.
+- Limitations: calculated fields are built-in (`StockValue`, `LineTotal`), not user-authored formulas; navigation
+  provides only the two sets; the detail schema is fixed; nested/complex fields and schema rename/reorder/type-change
+  remain unsupported. `Details` count reflects rows loaded in the detail DbSet, not a server aggregate.
 
 ### 3.4 Read-only Product Categories and Product Models (`/db/product-categories`, `/db/product-models`)
 
@@ -1063,11 +1089,14 @@ How this works internally:
   `IFieldInfo` includes `fieldName`, `dataType`, `fieldType`, `isPrimaryKey`, `isNullable`, `isReadOnly`,
   `isAutoGenerated`, `isNeedOriginal`, `maxLength`, `range`, `regex`, `dateConversion`, `allowClientDefault`,
   `dependentOn`, `nested`, `fullName`.
-- `DynamicService` (`services/dynamic.service.ts`) wraps this pattern for the `/db/dynamic` demo. It also exports
-  reusable helpers for metadata-driven UI:
-  `getEditableFields`, `getSearchableFields`, `getPrimaryKeyField`, `getFieldDefaults`, `toControlValue`,
-  `parseDynamicInput`, `formatDynamicValue`, `toDateInputValue`/`fromDateInputValue`,
-  `toDateTimeInputValue`/`fromDateTimeInputValue`, `validateFieldDef`, `isSystemField`, `getErrorText`.
+- `DynamicService` (`services/dynamic.service.ts`) wraps this pattern for the `/db/dynamic` demo (both `DynamicItem`
+  and `DynamicItemDetail` sets, calculated getters via `defineCalculatedField`, per-parent `ChildDataView` detail
+  cache/query, and association `getAssociation('DynamicItemDetail_DynamicItem')`). It also exports reusable helpers for
+  metadata-driven UI: `getEditableFields`, `getSearchableFields`, `getPrimaryKeyField`, `getFieldDefaults`,
+  `toControlValue`, `parseDynamicInput`, `formatDynamicValue`, `toDateInputValue`/`fromDateInputValue`,
+  `toDateTimeInputValue`/`fromDateTimeInputValue`, `validateFieldDef`, `isSystemField`, `getErrorText`,
+  `isSortableField`, `isNavigationField`, `isCalculatedField`, `getDisplayFields`, `getDynamicId`,
+  `isDynamicParentEligible`, `compareDynamicDetails`, `getItemStockValue`, `getDetailLineTotal`.
   The record dialog builds a `FormGroup` from editable fields and switches the control template by `dataType`;
   the schema dialog validates field definitions before invoking the server.
 

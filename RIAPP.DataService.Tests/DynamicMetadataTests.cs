@@ -162,6 +162,18 @@ public class DynamicMetadataTests
         Assert.Null(rows[2]["LaunchDate"]);
         Assert.Equal(1, rows[0][DynamicStore.IdField]);
         Assert.IsType<DateTime>(rows[0][DynamicStore.ModifiedDateField]);
+
+        IReadOnlyList<DynamicFieldInfo> detailSchema = store.GetDetailSchema();
+        Assert.Equal(["ItemId", "Description", "Quantity", "UnitPrice"], detailSchema.Select(f => f.Name));
+        List<Expando> detailRows = store.GetDetailRows();
+        Assert.Equal(10, detailRows.Count);
+        Assert.Equal(2, store.GetDetailsByItemId(1).Count);
+        Assert.Empty(store.GetDetailsByItemId(4));
+        Assert.Empty(store.GetDetailsByItemId(7));
+        Assert.Equal("Standard finish", detailRows[0]["Description"]);
+        Assert.Equal(2, detailRows[0]["Quantity"]);
+        Assert.Equal(19.99m, detailRows[0]["UnitPrice"]);
+        Assert.Equal(1, detailRows[0][DynamicStore.ItemIdField]);
     }
 
     [Fact]
@@ -204,6 +216,8 @@ public class DynamicMetadataTests
         store.ResetSchema();
         Assert.Equal(["Name", "Quantity", "Price", "Active", "LaunchDate"], store.GetSchema().Select(f => f.Name));
         Assert.Equal(8, store.GetRows().Count);
+        Assert.Equal(["ItemId", "Description", "Quantity", "UnitPrice"], store.GetDetailSchema().Select(f => f.Name));
+        Assert.Equal(10, store.GetDetailRows().Count);
     }
 
     [Fact]
@@ -251,9 +265,118 @@ public class DynamicMetadataTests
             reloaded.CommitChanges([], [], [update]);
             Assert.Null(reloaded.GetById(9));
             Assert.Equal(8, CreateStore(dir).GetRows().Count);
+            Assert.Equal(10, reloaded.GetDetailRows().Count);
 
             Assert.Throws<DomainServiceException>(() => reloaded.CommitChanges([], [update], []));
             Assert.Throws<DomainServiceException>(() => reloaded.CommitChanges([], [], [update]));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void StoreCommitDetailChangesAssignsKeysValidatesPersistsAndCascades()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "jriapp-dynamic-details-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            DynamicStore store = CreateStore(dir);
+            Expando insert = new()
+            {
+                [DynamicStore.ItemIdField] = 1,
+                ["Description"] = "Extra option",
+                ["Quantity"] = 2,
+                ["UnitPrice"] = 3.5m
+            };
+            DynamicCommitResult insertResult = store.CommitDetailChanges([insert], [], []);
+            DynamicInsertResult inserted = Assert.Single(insertResult.Inserts);
+            Assert.Equal(11, inserted.Id);
+            Assert.Equal(3, store.GetDetailsByItemId(1).Count);
+            Expando stored = store.GetDetailById(11);
+            Assert.Equal("Extra option", stored["Description"]);
+            Assert.Equal(inserted.ModifiedDate, stored[DynamicStore.ModifiedDateField]);
+
+            DynamicStore reloaded = CreateStore(dir);
+            Assert.Equal(11, reloaded.GetDetailRows().Count);
+            Assert.Equal("Extra option", reloaded.GetDetailById(11)["Description"]);
+
+            Expando update = new()
+            {
+                [DynamicStore.IdField] = 11,
+                [DynamicStore.ItemIdField] = 2,
+                ["Description"] = "Moved option",
+                ["Quantity"] = 4,
+                ["UnitPrice"] = 5.5m
+            };
+            DynamicCommitResult updateResult = reloaded.CommitDetailChanges([], [update], []);
+            Assert.Single(updateResult.Updates);
+            Assert.Equal(2, reloaded.GetDetailsByItemId(1).Count);
+            Assert.Equal(2, reloaded.GetDetailsByItemId(2).Count);
+            Assert.Equal("Moved option", reloaded.GetDetailById(11)["Description"]);
+            Assert.Equal(updateResult.Updates[0].ModifiedDate, reloaded.GetDetailById(11)[DynamicStore.ModifiedDateField]);
+
+            reloaded.CommitDetailChanges([], [], [update]);
+            Assert.Null(reloaded.GetDetailById(11));
+            Assert.Throws<DomainServiceException>(() => reloaded.CommitDetailChanges([], [], [update]));
+
+            Expando orphan = new()
+            {
+                [DynamicStore.ItemIdField] = 999,
+                ["Description"] = "Orphan",
+                ["Quantity"] = 1,
+                ["UnitPrice"] = 1m
+            };
+            Assert.Throws<DomainServiceException>(() => reloaded.CommitDetailChanges([orphan], [], []));
+            Assert.Equal(10, reloaded.GetDetailRows().Count);
+
+            Expando parentDelete = new() { [DynamicStore.IdField] = 1 };
+            reloaded.CommitChanges([], [], [parentDelete]);
+            Assert.Null(reloaded.GetById(1));
+            Assert.Empty(reloaded.GetDetailsByItemId(1));
+            Assert.Equal(8, reloaded.GetDetailRows().Count);
+            Assert.Equal(8, CreateStore(dir).GetDetailRows().Count);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void StoreMigratesLegacyParentOnlyFileBySeedingDetails()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "jriapp-dynamic-migrate-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            DynamicStore store = CreateStore(dir);
+            Assert.Equal(8, store.GetRows().Count);
+            string file = Path.Combine(dir, "dynamic-demo.json");
+            using (JsonDocument doc = JsonDocument.Parse(File.ReadAllText(file)))
+            {
+                JsonElement root = doc.RootElement;
+                Dictionary<string, object> legacy = new()
+                {
+                    ["Schema"] = root.GetProperty("Schema").Clone(),
+                    ["Rows"] = root.GetProperty("Rows").Clone(),
+                    ["NextId"] = root.GetProperty("NextId").GetInt32()
+                };
+                File.WriteAllText(file, JsonSerializer.Serialize(legacy));
+            }
+
+            DynamicStore migrated = CreateStore(dir);
+            Assert.Equal(8, migrated.GetRows().Count);
+            Assert.Equal(["Name", "Quantity", "Price", "Active", "LaunchDate"], migrated.GetSchema().Select(f => f.Name));
+            Assert.Equal(10, migrated.GetDetailRows().Count);
+            Assert.Equal(2, migrated.GetDetailsByItemId(1).Count);
+            Assert.Equal(11, migrated.GetDetailRows().Max(r => (int)r[DynamicStore.IdField]) + 1);
         }
         finally
         {
@@ -332,27 +455,105 @@ public class DynamicMetadataTests
         using DynamicDataService service = CreateDynamicService(store);
 
         MetadataResult metadata = service.ServiceGetMetadata();
-        DbSetInfo dbSet = Assert.Single(metadata.dbSets);
-        Assert.Equal(DynamicDataService.DBSET_NAME, dbSet.dbSetName);
+        Assert.Equal(2, metadata.dbSets.Count);
+        DbSetInfo dbSet = metadata.dbSets.Single(s => s.dbSetName == DynamicDataService.DBSET_NAME);
         Assert.Equal(
-            ["Id", "ModifiedDate", "Name", "Quantity", "Price", "Active", "LaunchDate"],
+            ["Id", "ModifiedDate", "Name", "Quantity", "Price", "Active", "LaunchDate", "StockValue", "Details"],
             dbSet.fieldInfos.Select(f => f.fieldName));
         Assert.Equal(typeof(Expando), dbSet.GetEntityType());
         Assert.Equal(typeof(RIAppDemo.BLL.DataManagers.DynamicItemDM), dbSet.GetHandlerType());
         Assert.Equal(typeof(DynamicItemValidator), dbSet.GetValidatorType());
+        Field stockValue = dbSet.fieldInfos.Single(f => f.fieldName == "StockValue");
+        Assert.Equal(FieldType.Calculated, stockValue.fieldType);
+        Assert.Equal("Quantity,Price", stockValue.dependentOn);
+        Field detailsNav = dbSet.fieldInfos.Single(f => f.fieldName == "Details");
+        Assert.Equal(FieldType.Navigation, detailsNav.fieldType);
+
+        DbSetInfo detailSet = metadata.dbSets.Single(s => s.dbSetName == DynamicDataService.DETAIL_DBSET_NAME);
+        Assert.False(detailSet.enablePaging);
+        Assert.Equal(
+            ["Id", "ModifiedDate", "ItemId", "Description", "Quantity", "UnitPrice", "LineTotal", "Item"],
+            detailSet.fieldInfos.Select(f => f.fieldName));
+        Assert.Equal(typeof(Expando), detailSet.GetEntityType());
+        Assert.Equal(typeof(RIAppDemo.BLL.DataManagers.DynamicItemDetailDM), detailSet.GetHandlerType());
+        Assert.Equal(typeof(DynamicItemValidator), detailSet.GetValidatorType());
+        Field lineTotal = detailSet.fieldInfos.Single(f => f.fieldName == "LineTotal");
+        Assert.Equal(FieldType.Calculated, lineTotal.fieldType);
+        Assert.Equal("Quantity,UnitPrice", lineTotal.dependentOn);
+        Field itemNav = detailSet.fieldInfos.Single(f => f.fieldName == "Item");
+        Assert.Equal(FieldType.Navigation, itemNav.fieldType);
+
+        Association assoc = Assert.Single(metadata.associations);
+        Assert.Equal(DynamicDataService.DETAIL_ASSOCIATION_NAME, assoc.name);
+        Assert.Equal(DynamicDataService.DBSET_NAME, assoc.parentDbSetName);
+        Assert.Equal(DynamicDataService.DETAIL_DBSET_NAME, assoc.childDbSetName);
+        Assert.Equal("Item", assoc.childToParentName);
+        Assert.Equal("Details", assoc.parentToChildrenName);
+        Assert.Equal(DeleteAction.Cascade, assoc.onDeleteAction);
+        FieldRel rel = Assert.Single(assoc.fieldRels);
+        Assert.Equal(DynamicStore.IdField, rel.parentField);
+        Assert.Equal(DynamicStore.ItemIdField, rel.childField);
+
         Assert.Contains(metadata.methods, m => m.methodName == "ReadDynamicItems" && m.isQuery);
+        Assert.Contains(metadata.methods, m => m.methodName == "ReadDynamicItemDetails" && m.isQuery);
         Assert.Contains(metadata.methods, m => m.methodName == "AddField" && !m.isQuery);
         Assert.Contains(metadata.methods, m => m.methodName == "RemoveField" && !m.isQuery);
         Assert.Contains(metadata.methods, m => m.methodName == "ResetSchema" && !m.isQuery);
 
         service.AddField(new DynamicFieldInfo { Name = "Notes", DataType = "String", IsNullable = true, MaxLength = 100 });
         MetadataResult updated = service.ServiceGetMetadata();
-        Assert.Contains(updated.dbSets.Single().fieldInfos, f => f.fieldName == "Notes" && f.maxLength == 100);
+        Assert.Contains(
+            updated.dbSets.Single(s => s.dbSetName == DynamicDataService.DBSET_NAME).fieldInfos,
+            f => f.fieldName == "Notes" && f.maxLength == 100);
+        Assert.Contains(
+            updated.dbSets.Single(s => s.dbSetName == DynamicDataService.DETAIL_DBSET_NAME).fieldInfos,
+            f => f.fieldName == "Description" && f.maxLength == 100);
 
         Assert.Throws<DomainServiceException>(
             () => service.AddField(new DynamicFieldInfo { Name = "Notes", DataType = "String" }));
         service.RemoveField("Notes");
-        Assert.DoesNotContain(service.ServiceGetMetadata().dbSets.Single().fieldInfos, f => f.fieldName == "Notes");
+        MetadataResult removed = service.ServiceGetMetadata();
+        Assert.DoesNotContain(
+            removed.dbSets.Single(s => s.dbSetName == DynamicDataService.DBSET_NAME).fieldInfos,
+            f => f.fieldName == "Notes");
+        Assert.Equal(
+            ["Id", "ModifiedDate", "ItemId", "Description", "Quantity", "UnitPrice", "LineTotal", "Item"],
+            removed.dbSets.Single(s => s.dbSetName == DynamicDataService.DETAIL_DBSET_NAME).fieldInfos.Select(f => f.fieldName));
+    }
+
+    [Fact]
+    public void QueryHelperFiltersAndSortsDetailRowsByItemId()
+    {
+        DynamicStore store = CreateStore();
+        using DynamicDataService service = CreateDynamicService(store);
+        DbSetInfo detailInfo = service.ServiceGetMetadata().dbSets
+            .Single(s => s.dbSetName == DynamicDataService.DETAIL_DBSET_NAME);
+        QueryRequest request = new() { pageSize = 50, pageCount = 1, pageIndex = -1 };
+        request.SetDbSetInfo(detailInfo);
+        request.filterInfo.FilterItems.Add(new() { fieldName = DynamicStore.ItemIdField, kind = FilterType.Equals, values = ["1"] });
+        request.sortInfo.SortItems.Add(new() { fieldName = DynamicStore.IdField, sortOrder = SortOrder.ASC });
+
+        QueryResult<Expando> result = DynamicQueryHelper.Query(
+            store.GetDetailRows(), request, detailInfo, service.ServiceContainer.DataHelper);
+
+        Assert.Equal([1, 2], result.result.Cast<Expando>().Select(r => (int)r[DynamicStore.IdField]));
+        Assert.Equal(2, result.totalCount);
+        Assert.All(result.result.Cast<Expando>(), r => Assert.Equal(1, (int)r[DynamicStore.ItemIdField]));
+
+        QueryRequest emptyParent = new() { pageSize = 50, pageCount = 1, pageIndex = -1 };
+        emptyParent.SetDbSetInfo(detailInfo);
+        emptyParent.filterInfo.FilterItems.Add(new() { fieldName = DynamicStore.ItemIdField, kind = FilterType.Equals, values = ["4"] });
+        QueryResult<Expando> empty = DynamicQueryHelper.Query(
+            store.GetDetailRows(), emptyParent, detailInfo, service.ServiceContainer.DataHelper);
+        Assert.Empty(empty.result);
+        Assert.Equal(0, empty.totalCount);
+
+        QueryRequest sorted = new() { pageSize = 50, pageCount = 1, pageIndex = -1 };
+        sorted.SetDbSetInfo(detailInfo);
+        sorted.sortInfo.SortItems.Add(new() { fieldName = DynamicStore.IdField, sortOrder = SortOrder.DESC });
+        QueryResult<Expando> sortedResult = DynamicQueryHelper.Query(
+            store.GetDetailRows(), sorted, detailInfo, service.ServiceContainer.DataHelper);
+        Assert.Equal(10, sortedResult.result.Cast<Expando>().First()[DynamicStore.IdField]);
     }
 
     [Fact]
@@ -380,5 +581,23 @@ public class DynamicMetadataTests
         Assert.Contains(errors, e => e.fieldName == "Name" && e.message.Contains("blank"));
         Assert.Contains(errors, e => e.fieldName == "Quantity" && e.message.Contains("negative"));
         Assert.DoesNotContain(errors, e => e.fieldName == "Price");
+
+        DbSetInfo detailInfo = service.BuildDetailDbSetInfo();
+        RowInfo detailRowInfo = new() { values = [] };
+        detailRowInfo.SetDbSetInfo(detailInfo);
+        Expando detailModel = new()
+        {
+            ["Id"] = 1,
+            [DynamicStore.ItemIdField] = 1,
+            ["Description"] = "  ",
+            ["Quantity"] = -1,
+            ["UnitPrice"] = -5m
+        };
+        using RequestCallContext detailScope = new(new RequestContext(service, rowInfo: detailRowInfo));
+        List<ValidationErrorInfo> detailErrors = (await validator.ValidateModelAsync(
+            detailModel, ["Description", "Quantity", "UnitPrice"])).ToList();
+        Assert.Contains(detailErrors, e => e.fieldName == "Description" && e.message.Contains("blank"));
+        Assert.Contains(detailErrors, e => e.fieldName == "Quantity" && e.message.Contains("negative"));
+        Assert.Contains(detailErrors, e => e.fieldName == "UnitPrice" && e.message.Contains("negative"));
     }
 }

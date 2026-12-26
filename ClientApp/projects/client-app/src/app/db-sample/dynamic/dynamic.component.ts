@@ -4,16 +4,21 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { ConfirmationService, MessageService, SortEvent } from 'primeng/api';
 import { PaginatorState } from 'primeng/paginator';
 import { Table } from 'primeng/table';
-import { DbSet, IErrors, IFieldInfo, Utils } from 'jriapp-lib';
+import { ChildDataView, DbSet, IEntityItem, IErrors, IFieldInfo, Utils } from 'jriapp-lib';
 import {
   DYNAMIC_DBSET_NAME,
   DynamicFieldDef,
   DynamicRecord,
   DynamicService,
   formatDynamicValue,
+  getDisplayFields,
+  getDynamicId,
   getErrorText,
   getPrimaryKeyField,
-  getSearchableFields
+  getSearchableFields,
+  isDynamicParentEligible,
+  isNavigationField,
+  isSortableField
 } from '../../../services/dynamic.service';
 import { DynamicRecordDialogMode } from './dynamic-record-dialog/dynamic-record-dialog.component';
 
@@ -31,7 +36,14 @@ export class DynamicComponent implements OnInit, OnDestroy {
   dbSet: DbSet | null = null;
   selectedRecord: DynamicRecord | null = null;
   fields: IFieldInfo[] = [];
+  displayFields: IFieldInfo[] = [];
+  detailFields: IFieldInfo[] = [];
+  detailDisplayFields: IFieldInfo[] = [];
   searchFields: IFieldInfo[] = [];
+
+  expandedItemKeys: { [key: string]: boolean } = {};
+  detailLoading: { [itemId: number]: boolean } = {};
+  detailErrors: { [itemId: number]: string } = {};
 
   searchField = '';
   searchTerm = '';
@@ -56,6 +68,7 @@ export class DynamicComponent implements OnInit, OnDestroy {
   metadataJson = '';
 
   private uniqueID = '';
+  private detailToken = 0;
   private sortState: { field: string; order: number } | null = null;
   private readonly searchSubject = new Subject<string>();
   private readonly subs = new Subscription();
@@ -119,6 +132,12 @@ export class DynamicComponent implements OnInit, OnDestroy {
         // set may already be disposed
       }
     }
+    try {
+      this.dynamicService.clearDetails();
+    }
+    catch {
+      // service may already be disposed during test teardown
+    }
     this.subs.unsubscribe();
   }
 
@@ -146,6 +165,11 @@ export class DynamicComponent implements OnInit, OnDestroy {
 
   private refreshFields(): void {
     this.fields = this.dynamicService.fields;
+    this.displayFields = getDisplayFields(this.fields);
+    this.detailFields = this.dynamicService.detailFields ?? [];
+    this.detailDisplayFields = this.detailFields.filter(field =>
+      field.fieldName !== 'Id' && field.fieldName !== 'ModifiedDate' && field.fieldName !== 'ItemId' &&
+      !isNavigationField(field));
     this.searchFields = getSearchableFields(this.fields);
     if (!this.searchFields.some(f => f.fieldName === this.searchField)) {
       this.searchField = this.searchFields[0]?.fieldName ?? '';
@@ -176,7 +200,7 @@ export class DynamicComponent implements OnInit, OnDestroy {
   }
 
   get minTableWidth(): string {
-    return `${Math.max(40, this.fields.length * 9 + 14)}rem`;
+    return `${Math.max(48, (this.displayFields.length + 3) * 8 + 10)}rem`;
   }
 
   get hasChanges(): boolean {
@@ -193,6 +217,128 @@ export class DynamicComponent implements OnInit, OnDestroy {
 
   isNumericField(field: IFieldInfo): boolean {
     return field.dataType === 'Integer' || field.dataType === 'Decimal' || field.dataType === 'Float';
+  }
+
+  isSortableField(field: IFieldInfo): boolean {
+    return isSortableField(field);
+  }
+
+  detailColumnLabel(fieldName: string): string {
+    switch (fieldName) {
+      case 'Quantity': return 'Qty';
+      case 'UnitPrice': return 'Unit price';
+      case 'LineTotal': return 'Line total';
+      default: return fieldName;
+    }
+  }
+
+  detailsView(record: DynamicRecord | null | undefined): ChildDataView<IEntityItem> | null {
+    return this.dynamicService.getDetailsView(record);
+  }
+
+  canExpand(record: DynamicRecord | null | undefined): boolean {
+    return isDynamicParentEligible(record);
+  }
+
+  isItemExpanded(record: DynamicRecord | null | undefined): boolean {
+    const id = getDynamicId(record);
+    return id === null ? false : !!this.expandedItemKeys[String(id)];
+  }
+
+  isItemDetailLoading(record: DynamicRecord | null | undefined): boolean {
+    const id = getDynamicId(record);
+    return id === null ? false : !!this.detailLoading[id];
+  }
+
+  detailError(record: DynamicRecord | null | undefined): string {
+    const id = getDynamicId(record);
+    return id === null ? '' : (this.detailErrors[id] ?? '');
+  }
+
+  detailsCount(record: DynamicRecord | null | undefined): number {
+    const details = record?.['Details'];
+    return Array.isArray(details) ? details.length : 0;
+  }
+
+  detailParentName(detail: DynamicRecord | null | undefined): string {
+    const parent = detail?.['Item'];
+    const name = parent?.['Name'];
+    return name !== null && name !== undefined && String(name).trim() ? String(name) : '—';
+  }
+
+  onItemExpand(record: DynamicRecord | null | undefined): void {
+    if (!isDynamicParentEligible(record)) {
+      return;
+    }
+    const id = getDynamicId(record);
+    if (id === null) {
+      return;
+    }
+    const token = this.detailToken;
+    this.expandedItemKeys = { ...this.expandedItemKeys, [String(id)]: true };
+    this.detailErrors[id] = '';
+    this.detailLoading[id] = true;
+    this.cdr.markForCheck();
+    this.dynamicService.loadDetails(record)
+      .then(() => {
+        if (token !== this.detailToken) {
+          return;
+        }
+        this.detailLoading[id] = false;
+        this.detailErrors[id] = '';
+        this.cdr.markForCheck();
+      })
+      .catch(() => {
+        if (token !== this.detailToken) {
+          return;
+        }
+        this.detailLoading[id] = false;
+        this.detailErrors[id] = 'Could not load details.';
+        this.cdr.markForCheck();
+      });
+  }
+
+  onItemCollapse(record: DynamicRecord | null | undefined): void {
+    const id = getDynamicId(record);
+    if (id === null) {
+      return;
+    }
+    const keys = { ...this.expandedItemKeys };
+    delete keys[String(id)];
+    this.expandedItemKeys = keys;
+    delete this.detailLoading[id];
+    delete this.detailErrors[id];
+    this.cdr.markForCheck();
+  }
+
+  onExpanderKeydown(event: Event, record: DynamicRecord | null | undefined): void {
+    if (!(event instanceof KeyboardEvent) || !this.canExpand(record)) {
+      return;
+    }
+    if (event.key === ' ' || event.key === 'Spacebar' || event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.dt?.toggleRow(record, event);
+    }
+  }
+
+  resetDetailState(): void {
+    this.detailToken++;
+    try {
+      this.dynamicService.clearDetails();
+    }
+    catch {
+      // the service may already be disposed during teardown
+    }
+    if (Object.keys(this.expandedItemKeys).length === 0 &&
+        Object.keys(this.detailLoading).length === 0 &&
+        Object.keys(this.detailErrors).length === 0) {
+      return;
+    }
+    this.expandedItemKeys = {};
+    this.detailLoading = {};
+    this.detailErrors = {};
+    this.cdr.markForCheck();
   }
 
   statusLabel(record: DynamicRecord): string {
@@ -259,6 +405,7 @@ export class DynamicComponent implements OnInit, OnDestroy {
   private reloadFirstPage(): void {
     this.pageIndex = 0;
     this.offset = 0;
+    this.resetDetailState();
     this.dynamicService.load(0, this.pageSize).catch(() => undefined);
   }
 
@@ -304,6 +451,7 @@ export class DynamicComponent implements OnInit, OnDestroy {
     this.sortState = { field, order };
     this.pageIndex = 0;
     this.offset = 0;
+    this.resetDetailState();
     this.dynamicService.sortChanged(field, order).catch(() => undefined);
   }
 
@@ -325,6 +473,7 @@ export class DynamicComponent implements OnInit, OnDestroy {
       this.offset = first;
       this.pageSize = rows;
       this.pageIndex = page;
+      this.resetDetailState();
       this.dynamicService.load(page, rows).catch(() => undefined);
     };
     if (this.hasChanges) {
@@ -449,6 +598,7 @@ export class DynamicComponent implements OnInit, OnDestroy {
     if (this.hasChanges || this.isSubmitting || this.isBusy) {
       return;
     }
+    this.resetDetailState();
     this.dynamicService.refreshCurrentPage().catch(() => undefined);
   }
 
@@ -462,7 +612,12 @@ export class DynamicComponent implements OnInit, OnDestroy {
       header: 'Submit changes',
       icon: 'pi pi-check-circle',
       accept: () => {
-        this.dynamicService.submit().catch(() => undefined);
+        this.dynamicService.submit()
+          .then(() => {
+            this.resetDetailState();
+            this.cdr.markForCheck();
+          })
+          .catch(() => undefined);
       }
     });
   }
@@ -480,6 +635,7 @@ export class DynamicComponent implements OnInit, OnDestroy {
           this.dialogVisible = false;
         }
         this.dynamicService.reject();
+        this.resetDetailState();
         this.messageService.add({ severity: 'info', summary: 'Changes discarded' });
         this.cdr.detectChanges();
       }
@@ -520,6 +676,7 @@ export class DynamicComponent implements OnInit, OnDestroy {
         if (this.hasChanges) {
           this.dynamicService.reject();
         }
+        this.resetDetailState();
         if (this.dialogVisible) {
           this.dialogVisible = false;
         }

@@ -84,13 +84,17 @@ namespace RIAppDemo.BLL.DataServices
     public sealed record DynamicUpdateResult(Expando Row, DateTime ModifiedDate);
 
     /// <summary>
-    /// Holds the runtime-defined schema and rows of the dynamic metadata demo.
+    /// Holds the runtime-defined schema and rows of the dynamic metadata demo (the parent
+    /// <c>DynamicItem</c> table and the child <c>DynamicItemDetail</c> table).
     /// State is persisted as JSON in the application data directory (or kept in memory when no path is supplied).
     /// </summary>
     public class DynamicStore
     {
+        public const string ItemSetName = "DynamicItem";
+        public const string DetailSetName = "DynamicItemDetail";
         public const string IdField = "Id";
         public const string ModifiedDateField = "ModifiedDate";
+        public const string ItemIdField = "ItemId";
         private static readonly string[] FixedFieldNames = [IdField, ModifiedDateField];
 
         private readonly object _sync = new();
@@ -100,14 +104,24 @@ namespace RIAppDemo.BLL.DataServices
         private List<DynamicFieldInfo> _schema = [];
         private List<Expando> _rows = [];
         private int _nextId = 1;
+        private List<DynamicFieldInfo> _detailSchema = [];
+        private List<Expando> _detailRows = [];
+        private int _nextDetailId = 1;
 
-        private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            WriteIndented = true,
+            PropertyNameCaseInsensitive = true
+        };
 
         private sealed class StoreData
         {
             public List<DynamicFieldInfo> Schema { get; set; } = [];
             public List<Dictionary<string, object>> Rows { get; set; } = [];
             public int NextId { get; set; } = 1;
+            public List<DynamicFieldInfo> DetailSchema { get; set; } = [];
+            public List<Dictionary<string, object>> DetailRows { get; set; } = [];
+            public int NextDetailId { get; set; } = 1;
         }
 
         public DynamicStore(IPathService pathService, ILogger<DynamicStore> logger)
@@ -119,7 +133,7 @@ namespace RIAppDemo.BLL.DataServices
                 : Path.Combine(directory, "dynamic-demo.json");
         }
 
-        /// <summary>Returns a copy of the user-defined schema fields.</summary>
+        /// <summary>Returns a copy of the user-defined schema fields of the parent DynamicItem set.</summary>
         public IReadOnlyList<DynamicFieldInfo> GetSchema()
         {
             lock (_sync)
@@ -129,7 +143,17 @@ namespace RIAppDemo.BLL.DataServices
             }
         }
 
-        /// <summary>Returns copies of all stored rows.</summary>
+        /// <summary>Returns a copy of the fixed user-defined schema fields of the child DynamicItemDetail set.</summary>
+        public IReadOnlyList<DynamicFieldInfo> GetDetailSchema()
+        {
+            lock (_sync)
+            {
+                EnsureLoadedLocked();
+                return CloneSchema(_detailSchema);
+            }
+        }
+
+        /// <summary>Returns copies of all stored parent rows.</summary>
         public List<Expando> GetRows()
         {
             lock (_sync)
@@ -139,7 +163,30 @@ namespace RIAppDemo.BLL.DataServices
             }
         }
 
-        /// <summary>Returns a copy of the row with the given Id, or null when it does not exist.</summary>
+        /// <summary>Returns copies of all stored detail rows.</summary>
+        public List<Expando> GetDetailRows()
+        {
+            lock (_sync)
+            {
+                EnsureLoadedLocked();
+                return CloneRows(_detailRows);
+            }
+        }
+
+        /// <summary>Returns copies of the detail rows belonging to one parent item, ordered by Id.</summary>
+        public List<Expando> GetDetailsByItemId(int itemId)
+        {
+            lock (_sync)
+            {
+                EnsureLoadedLocked();
+                return [.. _detailRows
+                    .Where(r => TryGetItemId(r, out int value) && value == itemId)
+                    .OrderBy(GetId)
+                    .Select(CloneRow)];
+            }
+        }
+
+        /// <summary>Returns a copy of the parent row with the given Id, or null when it does not exist.</summary>
         public Expando GetById(int id)
         {
             lock (_sync)
@@ -150,7 +197,18 @@ namespace RIAppDemo.BLL.DataServices
             }
         }
 
-        /// <summary>Adds a validated field definition, backfills existing rows and persists the schema.</summary>
+        /// <summary>Returns a copy of the detail row with the given Id, or null when it does not exist.</summary>
+        public Expando GetDetailById(int id)
+        {
+            lock (_sync)
+            {
+                EnsureLoadedLocked();
+                Expando row = _detailRows.FirstOrDefault(r => GetId(r) == id);
+                return row == null ? null : CloneRow(row);
+            }
+        }
+
+        /// <summary>Adds a validated parent field definition, backfills existing rows and persists the schema.</summary>
         public DynamicFieldInfo[] AddField(DynamicFieldInfo field)
         {
             if (field == null)
@@ -204,14 +262,14 @@ namespace RIAppDemo.BLL.DataServices
                     row[name] = defaultValue;
                 }
 
-                SaveLocked(newSchema, newRows, _nextId);
+                SaveLocked(newSchema, newRows, _nextId, _detailSchema, _detailRows, _nextDetailId);
                 _schema = newSchema;
                 _rows = newRows;
                 return SnapshotSchemaLocked();
             }
         }
 
-        /// <summary>Removes a user-defined field and strips its values from stored rows.</summary>
+        /// <summary>Removes a user-defined parent field and strips its values from stored rows.</summary>
         public DynamicFieldInfo[] RemoveField(string fieldName)
         {
             string name = (fieldName ?? "").Trim();
@@ -243,45 +301,73 @@ namespace RIAppDemo.BLL.DataServices
                     row.Remove(existing.Name);
                 }
 
-                SaveLocked(newSchema, newRows, _nextId);
+                SaveLocked(newSchema, newRows, _nextId, _detailSchema, _detailRows, _nextDetailId);
                 _schema = newSchema;
                 _rows = newRows;
                 return SnapshotSchemaLocked();
             }
         }
 
-        /// <summary>Restores the seeded schema and sample rows.</summary>
+        /// <summary>Restores the seeded parent and detail schemas and sample rows.</summary>
         public DynamicFieldInfo[] ResetSchema()
         {
             lock (_sync)
             {
                 (List<DynamicFieldInfo> schema, List<Expando> rows, int nextId) = CreateSeed();
-                SaveLocked(schema, rows, nextId);
+                (List<DynamicFieldInfo> detailSchema, List<Expando> detailRows, int nextDetailId) = CreateDetailSeed();
+                SaveLocked(schema, rows, nextId, detailSchema, detailRows, nextDetailId);
                 _schema = schema;
                 _rows = rows;
                 _nextId = nextId;
+                _detailSchema = detailSchema;
+                _detailRows = detailRows;
+                _nextDetailId = nextDetailId;
                 _loaded = true;
                 return SnapshotSchemaLocked();
             }
         }
 
-        /// <summary>
-        /// Atomically applies staged inserts, updates and deletes and persists the resulting rows.
-        /// Existing in-memory state is left untouched when persistence fails.
-        /// </summary>
+        /// <summary>Atomically applies staged parent changes and persists the resulting rows.</summary>
         public DynamicCommitResult CommitChanges(
             IReadOnlyList<Expando> inserts,
             IReadOnlyList<Expando> updates,
             IReadOnlyList<Expando> deletes)
         {
+            return CommitAllChanges(inserts, updates, deletes, [], [], []);
+        }
+
+        /// <summary>Atomically applies staged detail changes and persists the resulting rows.</summary>
+        public DynamicCommitResult CommitDetailChanges(
+            IReadOnlyList<Expando> inserts,
+            IReadOnlyList<Expando> updates,
+            IReadOnlyList<Expando> deletes)
+        {
+            return CommitAllChanges([], [], [], inserts, updates, deletes);
+        }
+
+        /// <summary>
+        /// Atomically applies staged parent and detail inserts, updates and deletes and persists the resulting rows.
+        /// Existing in-memory state is left untouched when validation or persistence fails.
+        /// </summary>
+        public DynamicCommitResult CommitAllChanges(
+            IReadOnlyList<Expando> itemInserts,
+            IReadOnlyList<Expando> itemUpdates,
+            IReadOnlyList<Expando> itemDeletes,
+            IReadOnlyList<Expando> detailInserts,
+            IReadOnlyList<Expando> detailUpdates,
+            IReadOnlyList<Expando> detailDeletes)
+        {
             lock (_sync)
             {
                 EnsureLoadedLocked();
                 List<Expando> newRows = CloneRows(_rows);
+                List<Expando> newDetailRows = CloneRows(_detailRows);
                 int nextId = _nextId;
+                int nextDetailId = _nextDetailId;
                 DynamicCommitResult result = new();
 
-                foreach (Expando insert in inserts ?? [])
+                // Parent inserts must be processed first so new detail rows can reference their generated Ids.
+                foreach (Expando insert in itemInserts ?? [])
                 {
                     int id = nextId++;
                     DateTime modifiedDate = DateTime.Now;
@@ -298,7 +384,51 @@ namespace RIAppDemo.BLL.DataServices
                     result.Inserts.Add(new DynamicInsertResult(insert, id, modifiedDate));
                 }
 
-                foreach (Expando update in updates ?? [])
+                foreach (Expando insert in detailInserts ?? [])
+                {
+                    int id = nextDetailId++;
+                    DateTime modifiedDate = DateTime.Now;
+                    Expando stored = new()
+                    {
+                        [IdField] = id,
+                        [ModifiedDateField] = modifiedDate
+                    };
+                    foreach (DynamicFieldInfo def in _detailSchema)
+                    {
+                        stored[def.Name] = GetSubmittedValue(insert, def);
+                    }
+                    EnsureParentExists(newRows, GetItemId(stored));
+                    newDetailRows.Add(stored);
+                    result.Inserts.Add(new DynamicInsertResult(insert, id, modifiedDate));
+                }
+
+                foreach (Expando update in detailUpdates ?? [])
+                {
+                    int id = GetId(update);
+                    Expando stored = newDetailRows.FirstOrDefault(r => GetId(r) == id)
+                        ?? throw new DomainServiceException($"The detail record with Id {id} no longer exists.");
+                    DateTime modifiedDate = DateTime.Now;
+                    foreach (DynamicFieldInfo def in _detailSchema)
+                    {
+                        stored[def.Name] = GetSubmittedValue(update, def);
+                    }
+                    EnsureParentExists(newRows, GetItemId(stored));
+                    stored[ModifiedDateField] = modifiedDate;
+                    result.Updates.Add(new DynamicUpdateResult(update, modifiedDate));
+                }
+
+                foreach (Expando delete in detailDeletes ?? [])
+                {
+                    int id = GetId(delete);
+                    int index = newDetailRows.FindIndex(r => GetId(r) == id);
+                    if (index < 0)
+                    {
+                        throw new DomainServiceException($"The detail record with Id {id} no longer exists.");
+                    }
+                    newDetailRows.RemoveAt(index);
+                }
+
+                foreach (Expando update in itemUpdates ?? [])
                 {
                     int id = GetId(update);
                     Expando stored = newRows.FirstOrDefault(r => GetId(r) == id)
@@ -312,7 +442,7 @@ namespace RIAppDemo.BLL.DataServices
                     result.Updates.Add(new DynamicUpdateResult(update, modifiedDate));
                 }
 
-                foreach (Expando delete in deletes ?? [])
+                foreach (Expando delete in itemDeletes ?? [])
                 {
                     int id = GetId(delete);
                     int index = newRows.FindIndex(r => GetId(r) == id);
@@ -321,11 +451,15 @@ namespace RIAppDemo.BLL.DataServices
                         throw new DomainServiceException($"The record with Id {id} no longer exists.");
                     }
                     newRows.RemoveAt(index);
+                    // The DynamicItemDetail_DynamicItem association uses Cascade deletion.
+                    newDetailRows.RemoveAll(r => TryGetItemId(r, out int itemId) && itemId == id);
                 }
 
-                SaveLocked(_schema, newRows, nextId);
+                SaveLocked(_schema, newRows, nextId, _detailSchema, newDetailRows, nextDetailId);
                 _rows = newRows;
                 _nextId = nextId;
+                _detailRows = newDetailRows;
+                _nextDetailId = nextDetailId;
                 return result;
             }
         }
@@ -351,6 +485,32 @@ namespace RIAppDemo.BLL.DataServices
                         _nextId = Math.Max(
                             data.NextId,
                             _rows.Select(GetId).DefaultIfEmpty(0).Max() + 1);
+                        bool migrated = false;
+                        if (data.DetailSchema != null && data.DetailSchema.Count > 0)
+                        {
+                            _detailSchema = CloneSchema(data.DetailSchema);
+                            _detailRows = ConvertLoadedRows(data.DetailRows, _detailSchema);
+                            _nextDetailId = Math.Max(
+                                data.NextDetailId,
+                                _detailRows.Select(GetId).DefaultIfEmpty(0).Max() + 1);
+                        }
+                        else
+                        {
+                            // Preserve an existing parent schema/rows file and seed the new detail table.
+                            (_detailSchema, _detailRows, _nextDetailId) = CreateDetailSeed();
+                            migrated = true;
+                        }
+                        if (migrated)
+                        {
+                            try
+                            {
+                                SaveLocked(_schema, _rows, _nextId, _detailSchema, _detailRows, _nextDetailId);
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger?.LogWarning(ex, "Could not persist migrated dynamic demo detail data to {FilePath}.", _filePath);
+                            }
+                        }
                         return;
                     }
                 }
@@ -361,9 +521,10 @@ namespace RIAppDemo.BLL.DataServices
             }
 
             (_schema, _rows, _nextId) = CreateSeed();
+            (_detailSchema, _detailRows, _nextDetailId) = CreateDetailSeed();
             try
             {
-                SaveLocked(_schema, _rows, _nextId);
+                SaveLocked(_schema, _rows, _nextId, _detailSchema, _detailRows, _nextDetailId);
             }
             catch (Exception ex)
             {
@@ -371,7 +532,13 @@ namespace RIAppDemo.BLL.DataServices
             }
         }
 
-        private void SaveLocked(List<DynamicFieldInfo> schema, List<Expando> rows, int nextId)
+        private void SaveLocked(
+            List<DynamicFieldInfo> schema,
+            List<Expando> rows,
+            int nextId,
+            List<DynamicFieldInfo> detailSchema,
+            List<Expando> detailRows,
+            int nextDetailId)
         {
             if (_filePath == null)
             {
@@ -386,7 +553,10 @@ namespace RIAppDemo.BLL.DataServices
             {
                 Schema = schema,
                 Rows = rows.Select(r => new Dictionary<string, object>(r)).ToList(),
-                NextId = nextId
+                NextId = nextId,
+                DetailSchema = detailSchema,
+                DetailRows = detailRows.Select(r => new Dictionary<string, object>(r)).ToList(),
+                NextDetailId = nextDetailId
             };
             File.WriteAllText(_filePath, JsonSerializer.Serialize(data, JsonOptions));
         }
@@ -436,6 +606,34 @@ namespace RIAppDemo.BLL.DataServices
                 throw new DomainServiceException("The record has no Id value.");
             }
             return Convert.ToInt32(value, CultureInfo.InvariantCulture);
+        }
+
+        private static bool TryGetItemId(Expando row, out int itemId)
+        {
+            itemId = 0;
+            if (row == null || !row.TryGetValue(ItemIdField, out object value) || value == null)
+            {
+                return false;
+            }
+            itemId = Convert.ToInt32(value, CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        private static int GetItemId(Expando row)
+        {
+            if (!TryGetItemId(row, out int itemId))
+            {
+                throw new DomainServiceException("The detail record has no ItemId value.");
+            }
+            return itemId;
+        }
+
+        private static void EnsureParentExists(List<Expando> parentRows, int itemId)
+        {
+            if (!parentRows.Any(r => GetId(r) == itemId))
+            {
+                throw new DomainServiceException($"The parent DynamicItem with Id {itemId} does not exist.");
+            }
         }
 
         private static object GetSubmittedValue(Expando row, DynamicFieldInfo def)
@@ -608,6 +806,48 @@ namespace RIAppDemo.BLL.DataServices
                     ["Price"] = price,
                     ["Active"] = active,
                     ["LaunchDate"] = launch
+                });
+            }
+            return (schema, rows, id);
+        }
+
+        private static (List<DynamicFieldInfo> schema, List<Expando> rows, int nextId) CreateDetailSeed()
+        {
+            List<DynamicFieldInfo> schema =
+            [
+                new() { Name = ItemIdField, DataType = "Integer", IsNullable = false },
+                new() { Name = "Description", DataType = "String", IsNullable = false, MaxLength = 100 },
+                new() { Name = "Quantity", DataType = "Integer", IsNullable = false },
+                new() { Name = "UnitPrice", DataType = "Decimal", IsNullable = false }
+            ];
+
+            (int itemId, string description, int qty, decimal price)[] seedRows =
+            [
+                (1, "Standard finish", 2, 19.99m),
+                (1, "Rush handling", 1, 5.00m),
+                (2, "Gadget module", 1, 149.50m),
+                (3, "Sensor pack A", 2, 8.75m),
+                (3, "Sensor pack B", 5, 7.50m),
+                (3, "Calibration", 1, 12.00m),
+                (5, "Controller unit", 1, 59.00m),
+                (6, "Adapter cable", 2, 24.95m),
+                (6, "Mounting kit", 1, 6.50m),
+                (8, "Switch module", 4, 5.25m)
+            ];
+
+            List<Expando> rows = [];
+            int id = 1;
+            DateTime modified = new(2026, 1, 1, 9, 0, 0);
+            foreach ((int itemId, string description, int qty, decimal price) in seedRows)
+            {
+                rows.Add(new Expando
+                {
+                    [IdField] = id++,
+                    [ModifiedDateField] = modified,
+                    [ItemIdField] = itemId,
+                    ["Description"] = description,
+                    ["Quantity"] = qty,
+                    ["UnitPrice"] = price
                 });
             }
             return (schema, rows, id);

@@ -3,6 +3,8 @@ import { Injectable, Optional, SkipSelf } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { MessageService } from 'primeng/api';
 import {
+  AbortError,
+  ChildDataView,
   DataQuery,
   DbContext,
   DbSet,
@@ -19,12 +21,87 @@ class DynamicDbContext extends DbContext { }
 
 export const DYNAMIC_SERVICE_URL = '/api/dynamic';
 export const DYNAMIC_DBSET_NAME = 'DynamicItem';
+export const DYNAMIC_DETAIL_DBSET_NAME = 'DynamicItemDetail';
 export const DYNAMIC_QUERY_NAME = 'ReadDynamicItems';
+export const DYNAMIC_DETAIL_QUERY_NAME = 'ReadDynamicItemDetails';
+export const DYNAMIC_DETAIL_ASSOCIATION_NAME = 'DynamicItemDetail_DynamicItem';
 export const DYNAMIC_SYSTEM_FIELDS = ['Id', 'ModifiedDate'];
 export const DYNAMIC_DATA_TYPES = ['String', 'Integer', 'Decimal', 'Bool', 'Date', 'DateTime'];
 
 /** Runtime-created entity item: fields are exposed as accessors by metadata field name. */
 export type DynamicRecord = IEntityItem & { [fieldName: string]: any };
+
+/** Returns the numeric Id of a dynamic record, or null when it has no usable numeric key yet. */
+export function getDynamicId(item: any): number | null {
+  const raw = item?.Id;
+  if (raw === null || raw === undefined || raw === '') {
+    return null;
+  }
+  const id = Number(raw);
+  return Number.isFinite(id) ? id : null;
+}
+
+/** A dynamic parent row can own detail rows only after it has a persisted numeric Id and is live. */
+export function isDynamicParentEligible(parent: DynamicRecord | null | undefined): parent is DynamicRecord {
+  if (!parent) {
+    return false;
+  }
+  const aspect = parent._aspect;
+  if (!aspect || aspect.isDetached || aspect.isDeleted || aspect.isNew) {
+    return false;
+  }
+  return getDynamicId(parent) !== null;
+}
+
+/** Orders detail rows by Id ascending (deterministic for ChildDataView). */
+export function compareDynamicDetails(a: IEntityItem, b: IEntityItem): number {
+  return (getDynamicId(a) ?? 0) - (getDynamicId(b) ?? 0);
+}
+
+/** Client-calculated StockValue = Quantity * Price (null/invalid values contribute 0). */
+export function getItemStockValue(item: any): number {
+  const quantity = Number(item?.Quantity ?? 0);
+  const price = Number(item?.Price ?? 0);
+  return Number.isFinite(quantity) && Number.isFinite(price) ? quantity * price : 0;
+}
+
+/** Client-calculated LineTotal = Quantity * UnitPrice (null/invalid values contribute 0). */
+export function getDetailLineTotal(item: any): number {
+  const quantity = Number(item?.Quantity ?? 0);
+  const unitPrice = Number(item?.UnitPrice ?? 0);
+  return Number.isFinite(quantity) && Number.isFinite(unitPrice) ? quantity * unitPrice : 0;
+}
+
+/** Server filter/sort accepts stored fields and ServerCalculated fields; Calculated/Navigation are client-only. */
+export function isSortableField(field: IFieldInfo | null | undefined): boolean {
+  return !!field && (field.fieldType === 'None' || field.fieldType === 'ServerCalculated');
+}
+
+/** True for navigation fields, which are object/array references rather than scalar grid cells. */
+export function isNavigationField(field: IFieldInfo | null | undefined): boolean {
+  return !!field && field.fieldType === 'Navigation';
+}
+
+/** True for client-calculated read-only fields. */
+export function isCalculatedField(field: IFieldInfo | null | undefined): boolean {
+  return !!field && field.fieldType === 'Calculated';
+}
+
+/** Metadata fields rendered as scalar grid columns (navigation fields are shown by dedicated UI). */
+export function getDisplayFields(fields: IFieldInfo[] | null | undefined): IFieldInfo[] {
+  return (fields ?? []).filter(field => !isNavigationField(field));
+}
+
+const DYNAMIC_CALCULATED_GETTERS: {
+  [setName: string]: { [fieldName: string]: (item: any) => any };
+} = {
+  [DYNAMIC_DBSET_NAME]: {
+    StockValue: getItemStockValue
+  },
+  [DYNAMIC_DETAIL_DBSET_NAME]: {
+    LineTotal: getDetailLineTotal
+  }
+};
 
 /** Wire shape expected by the server's AddField invoke method (PascalCase, case-sensitive serializer). */
 export interface DynamicFieldDef {
@@ -309,9 +386,16 @@ export function validateFieldDef(def: DynamicFieldDefInput, existingFields: IFie
 export class DynamicService {
   private _dbContext!: DbContext;
   private _dbSet!: DbSet;
+  private _detailDbSet!: DbSet;
+  private _detailFields: IFieldInfo[] = [];
   private readonly _uniqueID: string;
   private _initPromise: Promise<void>;
   private _reinitializing = false;
+
+  private _detailViews = new Map<number, ChildDataView<IEntityItem>>();
+  private _detailRequests = new Map<number, Promise<IQueryResult<IEntityItem> | null>>();
+  private _detailLoaded = new Set<number>();
+  private _detailGeneration = 0;
 
   private _pageIndex = 0;
   private _pageSize = 50;
@@ -359,6 +443,9 @@ export class DynamicService {
       http: this.http
     });
     this._dbSet = ctx.dbSets.getDbSet(DYNAMIC_DBSET_NAME);
+    this._detailDbSet = ctx.dbSets.getDbSet(DYNAMIC_DETAIL_DBSET_NAME);
+    this._detailFields = this._detailDbSet ? this._detailDbSet.getFieldInfos() : [];
+    this._registerCalculatedFields();
     this._query = null;
     this._queryKey = '';
     this._sort = null;
@@ -366,6 +453,24 @@ export class DynamicService {
     this._searchField = this._defaultSearchField();
     this._pageIndex = 0;
     this._bindEvents();
+  }
+
+  /** Registers client implementations for metadata Calculated fields on both dynamic sets. */
+  private _registerCalculatedFields(): void {
+    this._registerSetCalculatedFields(this._dbSet, DYNAMIC_DBSET_NAME);
+    this._registerSetCalculatedFields(this._detailDbSet, DYNAMIC_DETAIL_DBSET_NAME);
+  }
+
+  private _registerSetCalculatedFields(dbSet: DbSet | null | undefined, setName: string): void {
+    if (!dbSet) {
+      return;
+    }
+    const getters = DYNAMIC_CALCULATED_GETTERS[setName] ?? {};
+    for (const field of dbSet.getFieldInfos()) {
+      if (field.fieldType === 'Calculated' && getters[field.fieldName]) {
+        dbSet.defineCalculatedField(field.fieldName, getters[field.fieldName]);
+      }
+    }
   }
 
   private _bindEvents(): void {
@@ -449,6 +554,7 @@ export class DynamicService {
     }
     this._reinitializing = true;
     try {
+      this.clearDetails();
       const oldContext = this._dbContext;
       if (oldContext) {
         try {
@@ -459,6 +565,8 @@ export class DynamicService {
         }
       }
       this._dbSet = null as any;
+      this._detailDbSet = null as any;
+      this._detailFields = [];
       this._query = null;
       this._queryKey = '';
       this._changeCountSubject.next(0);
@@ -517,6 +625,7 @@ export class DynamicService {
   }
 
   load(pageIndex: number = 0, pageSize?: number): Promise<IQueryResult<IEntityItem>> {
+    this.clearDetails();
     const size = pageSize ?? this._pageSize;
     this._pageIndex = pageIndex;
     this._pageSize = size;
@@ -581,6 +690,145 @@ export class DynamicService {
 
   reject(): void {
     this._dbContext.rejectChanges();
+    this.clearDetails();
+  }
+
+  /** Returns a cached ChildDataView over the details of a live parent DynamicItem row. */
+  getDetailsView(parent: DynamicRecord | null | undefined): ChildDataView<IEntityItem> | null {
+    if (!isDynamicParentEligible(parent)) {
+      return null;
+    }
+    const id = getDynamicId(parent);
+    if (id === null) {
+      return null;
+    }
+    const existing = this._detailViews.get(id);
+    if (existing) {
+      try {
+        if (existing.parentItem !== parent) {
+          existing.parentItem = parent;
+        }
+      }
+      catch {
+        return null;
+      }
+      return existing;
+    }
+    try {
+      const association = this._dbContext.getAssociation(DYNAMIC_DETAIL_ASSOCIATION_NAME);
+      const view = new ChildDataView<IEntityItem>({
+        association,
+        fn_sort: compareDynamicDetails,
+        refreshTimeout: 0,
+        explicitRefresh: true
+      });
+      view.parentItem = parent;
+      this._detailViews.set(id, view);
+      return view;
+    }
+    catch {
+      return null;
+    }
+  }
+
+  /**
+   * Loads the DynamicItemDetail rows for one parent item from the backend and projects them through its cached
+   * ChildDataView. Details already loaded stay cached until cleared; concurrent requests share one promise.
+   */
+  async loadDetails(parent: DynamicRecord | null | undefined): Promise<IQueryResult<IEntityItem> | null> {
+    if (!isDynamicParentEligible(parent)) {
+      return null;
+    }
+    const id = getDynamicId(parent);
+    if (id === null) {
+      return null;
+    }
+    const existingRequest = this._detailRequests.get(id);
+    if (existingRequest) {
+      return existingRequest;
+    }
+    if (this._detailLoaded.has(id) && this._detailViews.has(id)) {
+      const view = this.getDetailsView(parent);
+      if (view) {
+        view.refreshSync();
+      }
+      return null;
+    }
+    const generation = this._detailGeneration;
+    const view = this.getDetailsView(parent);
+    if (!view) {
+      return null;
+    }
+    const request = this._loadDetailsNow(id, generation);
+    this._detailRequests.set(id, request);
+    try {
+      return await request;
+    }
+    finally {
+      if (this._detailRequests.get(id) === request) {
+        this._detailRequests.delete(id);
+      }
+    }
+  }
+
+  private async _loadDetailsNow(id: number, generation: number): Promise<IQueryResult<IEntityItem> | null> {
+    try {
+      const detailDbSet = this._detailDbSet;
+      if (!detailDbSet) {
+        return null;
+      }
+      const query = detailDbSet.createQuery(DYNAMIC_DETAIL_QUERY_NAME);
+      query.isClearPrevData = false;
+      query.isPagingEnabled = false;
+      query.isIncludeTotalCount = false;
+      query.pageIndex = -1;
+      query.where('ItemId', 'Equals', id);
+      query.orderBy('Id', 'ASC');
+      const result = await query.load();
+      if (generation !== this._detailGeneration) {
+        return null;
+      }
+      this._detailLoaded.add(id);
+      const view = this._detailViews.get(id);
+      if (view) {
+        view.refreshSync();
+      }
+      return result;
+    }
+    catch (err) {
+      if (generation !== this._detailGeneration || err instanceof AbortError ||
+          (err as { name?: string } | null)?.name === 'AbortError') {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  /** Clears cached detail views/rows and invalidates pending detail requests. */
+  clearDetails(): void {
+    this._detailGeneration++;
+    if (this._detailViews.size === 0 &&
+        this._detailRequests.size === 0 &&
+        this._detailLoaded.size === 0) {
+      return;
+    }
+    for (const view of this._detailViews.values()) {
+      try {
+        view.dispose();
+      }
+      catch {
+        // ignore disposal of an already disposed view
+      }
+    }
+    this._detailViews.clear();
+    this._detailRequests.clear();
+    this._detailLoaded.clear();
+    try {
+      this._detailDbSet?.clear();
+    }
+    catch {
+      // the set may not be initialized yet
+    }
   }
 
   private _invokeMethod(methodName: string, args?: Record<string, unknown>): Promise<any> {
@@ -616,8 +864,16 @@ export class DynamicService {
     return this._dbSet;
   }
 
+  get detailDbSet(): DbSet {
+    return this._detailDbSet;
+  }
+
   get fields(): IFieldInfo[] {
     return this._dbSet ? this._dbSet.getFieldInfos() : [];
+  }
+
+  get detailFields(): IFieldInfo[] {
+    return this._detailDbSet ? this._detailDbSet.getFieldInfos() : this._detailFields;
   }
 
   get metadata(): any {
