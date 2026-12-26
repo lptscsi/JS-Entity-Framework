@@ -102,7 +102,9 @@
         "serve": {
           "builder": "@angular-devkit/build-angular:dev-server",
           "options": {
-            "buildTarget": "ClientApp:build"
+            "buildTarget": "ClientApp:build",
+            "host": "127.0.0.1",
+            "proxyConfig": "proxy.conf.json"
           },
           "configurations": {
             "production": {

@@ -18,13 +18,14 @@ This implementation uses **Microsoft SQL Server** running the standard **Adventu
 The project follows a clean **Decoupled Architecture** split across distinct layers:
 
 ### 📱 Frontend Client (TypeScript / Angular)
-* **`Application/`**: Contains the Angular modules, viewmodels, and data-bound templates using the client framework. Includes components integrated with PrimeNG tables.
+* **`ClientApp/`**: Standalone Angular workspace containing the client framework library (`jriapp-lib`) and the demo application (`ClientApp`). It is started separately from the backend and consumes it through the `/api` endpoints. Includes components integrated with PrimeNG tables.
 
 ### ⚙️ Core Data & Transport Service (.NET Core / C#)
 * **`RIAPP.DataService/`**: The fundamental core backend package implementing the RIA-based data service. It marshals tracking changes, handles client change-sets, and serializes transactions.
 * **`RIAPP.DataService.EFCore/`**: The specialized extension package providing a robust translation bridge between the RIA transport layer and Entity Framework Core.
 
 ### 🏢 Demo Enterprise Application Layers (C#)
+* **`Application/`**: ASP.NET Core host that exposes the data services as an HTTP API (`/api/demo`, `/api/folders`). It does not embed or launch the frontend.
 * **`RIAppDemo.DAL/`**: Data Access Layer containing the EF Core context maps, database model scaffoldings, and configurations for the **AdventureWorksLT** database.
 * **`RIAppDemo.BLL/`**: Business Logic Layer containing data services, domain logic domain operations, custom validation rules, and the actual query processing endpoints.
 * **`Extensions.Logging.RollingFile/`**: Dedicated diagnostics module enabling safe server-side file rolling logs to trace incoming transaction sets.
@@ -33,42 +34,50 @@ The project follows a clean **Decoupled Architecture** split across distinct lay
 
 Before running the project, ensure you have the following installed:
 * [Node.js](https://nodejs.org) (LTS version)
-* [.NET 8.0 SDK](https://microsoft.com) or later
+* [.NET 9.0 SDK](https://microsoft.com) or later
 * [Microsoft SQL Server](https://microsoft.com) (Express, LocalDB, or Standard instance)
 * [SQL Server Management Studio (SSMS)](https://microsoft.com)
 
 ## Getting Started
 
 ### 1. Database Setup
-1. Download the `AdventureWorksLT.bak` backup file from the [Official Microsoft SQL Server Samples](https://microsoft.com).
-2. Restore the database file to your target SQL Server Instance.
-3. Update your server-side database connection string inside the `RIAppDemo.BLL` or `Application` settings (`appsettings.json`):
+1. Restore the database to your target SQL Server instance from the backup shipped with this repository: `DOCS/AdventureWorksLT.bak`.
+2. Update the connection string in `Application/appsettings.json` to point at your server:
 
 ```json
 {
   "ConnectionStrings": {
-    "AdventureWorksLTConnection": "Server=YOUR_SERVER_NAME;Database=AdventureWorksLT;Trusted_Connection=True;TrustServerCertificate=True;"
+    "DBConnectionStringADW": "Server=YOUR_SERVER_NAME;Database=AdventureWorksLT;Trusted_Connection=True;TrustServerCertificate=True;"
   }
 }
 ```
 
-### 2. Install Client Dependencies
-Navigate to the root directory of your repository and restore npm dependencies:
+### 2. Start the Backend
+The backend is a standalone HTTP API. From the repository root:
 ```bash
+dotnet run --project Application
+```
+It listens on `https://localhost:5001` (see `Application/Properties/launchSettings.json`).
+
+### 3. Install Client Dependencies
+The frontend lives in its own workspace. Navigate to the `ClientApp` directory and restore npm dependencies:
+```bash
+cd ClientApp
 npm install
 ```
 
-### 3. Build the Framework Library
-Compile the underlying `jriapp-lib` library via the Angular CLI before running the main app:
+### 4. Build the Framework Library
+Compile the underlying `jriapp-lib` library via the Angular CLI before running the main app (it must be rebuilt after every change under `projects/jriapp-lib/`):
 ```bash
 ng build jriapp-lib
 ```
 
-### 4. Run the Application
-Start compiling the main demo layout. The watch flag ensures hot-reloading during frontend development:
+### 5. Start the Frontend
+Start the Angular development server:
 ```bash
-ng build --watch
+npm start
 ```
+Open `http://localhost:4200`. The frontend is not served or launched by the backend, so it must be started explicitly. Its development server forwards `/api` requests to the backend (see `ClientApp/proxy.conf.json`), so both processes have to be running.
 
 ## Architectural Design Pattern
 
