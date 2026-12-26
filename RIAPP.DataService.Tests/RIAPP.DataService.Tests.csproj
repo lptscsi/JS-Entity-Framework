@@ -13,5 +13,6 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
     <ProjectReference Include="../RIAPP.DataService/RIAPP.DataService.csproj" />
     <ProjectReference Include="../RIAPP.DataService.EFCore/RIAPP.DataService.EFCore.csproj" />
+    <ProjectReference Include="../RIAppDemo.BLL/RIAppDemo.BLL.csproj" />
   </ItemGroup>
 </Project>

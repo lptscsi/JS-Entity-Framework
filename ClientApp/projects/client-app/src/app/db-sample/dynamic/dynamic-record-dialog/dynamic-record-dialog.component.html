@@ -1,0 +1,107 @@
+<p-dialog [visible]="visible"
+          (visibleChange)="onDialogVisibleChange($event)"
+          (onHide)="onHide()"
+          [modal]="true"
+          [draggable]="false"
+          [resizable]="false"
+          [style]="{ width: '760px' }"
+          [breakpoints]="{ '960px': '94vw' }"
+          styleClass="dynamic-record-dialog">
+  <ng-template pTemplate="header">
+    <div class="dialog-header">
+      <span class="dialog-title">{{ dialogTitle }}</span>
+      <p-tag *ngIf="statusLabel" [value]="statusLabel" [severity]="statusSeverity"></p-tag>
+    </div>
+  </ng-template>
+
+  <form *ngIf="item" [formGroup]="form" (ngSubmit)="save()" class="dynamic-form" novalidate>
+    <button type="submit" class="hidden-submit" tabindex="-1" aria-hidden="true"></button>
+
+    <div *ngIf="itemError" class="form-error-summary p-error" role="alert">{{ itemError }}</div>
+
+    <p class="dialog-meta" *ngIf="mode === 'edit' && recordId !== null">
+      Id {{ recordId }}<span *ngIf="modifiedDate"> - Modified {{ modifiedDate | date: 'dd.MM.yyyy HH:mm' }}</span>
+    </p>
+
+    <p class="dialog-hint">
+      Controls are generated from the runtime metadata: {{ editableFields.length }} editable field(s).
+    </p>
+
+    <div class="form-grid">
+      <div class="form-field col-12" [ngClass]="editableFields.length > 1 ? 'md:col-6' : ''" *ngFor="let field of editableFields">
+        <label *ngIf="field.dataType !== 'Bool'" [attr.for]="'dynamic-field-' + field.fieldName" class="field-label">
+          {{ field.fieldName }}<span *ngIf="isRequired(field)" class="required" aria-hidden="true"> *</span>
+          <span class="field-type">{{ field.dataType }}</span>
+        </label>
+        <span *ngIf="field.dataType === 'Bool'" class="field-label">
+          {{ field.fieldName }}<span *ngIf="isRequired(field)" class="required" aria-hidden="true"> *</span>
+          <span class="field-type">{{ field.dataType }}</span>
+        </span>
+
+        <ng-container [ngSwitch]="field.dataType">
+          <p-toggleswitch *ngSwitchCase="'Bool'"
+                          [formControlName]="field.fieldName"
+                          [attr.aria-label]="field.fieldName"
+                          [class.p-invalid]="fieldErrors(field.fieldName).length > 0"
+                          [attr.aria-invalid]="fieldErrors(field.fieldName).length > 0"></p-toggleswitch>
+          <input *ngSwitchCase="'Integer'" pInputText type="number" step="1" class="w-full"
+                 [id]="'dynamic-field-' + field.fieldName"
+                 [formControlName]="field.fieldName"
+                 [attr.aria-invalid]="fieldErrors(field.fieldName).length > 0"
+                 [attr.aria-describedby]="fieldErrors(field.fieldName).length ? 'dynamic-field-error-' + field.fieldName : null"
+                 [class.p-invalid]="fieldErrors(field.fieldName).length > 0" />
+          <input *ngSwitchCase="'Decimal'" pInputText type="number" step="any" class="w-full"
+                 [id]="'dynamic-field-' + field.fieldName"
+                 [formControlName]="field.fieldName"
+                 [attr.aria-invalid]="fieldErrors(field.fieldName).length > 0"
+                 [attr.aria-describedby]="fieldErrors(field.fieldName).length ? 'dynamic-field-error-' + field.fieldName : null"
+                 [class.p-invalid]="fieldErrors(field.fieldName).length > 0" />
+          <input *ngSwitchCase="'Float'" pInputText type="number" step="any" class="w-full"
+                 [id]="'dynamic-field-' + field.fieldName"
+                 [formControlName]="field.fieldName"
+                 [attr.aria-invalid]="fieldErrors(field.fieldName).length > 0"
+                 [attr.aria-describedby]="fieldErrors(field.fieldName).length ? 'dynamic-field-error-' + field.fieldName : null"
+                 [class.p-invalid]="fieldErrors(field.fieldName).length > 0" />
+          <input *ngSwitchCase="'Date'" type="date" class="p-inputtext w-full"
+                 [id]="'dynamic-field-' + field.fieldName"
+                 [formControlName]="field.fieldName"
+                 [attr.aria-invalid]="fieldErrors(field.fieldName).length > 0"
+                 [attr.aria-describedby]="fieldErrors(field.fieldName).length ? 'dynamic-field-error-' + field.fieldName : null"
+                 [class.p-invalid]="fieldErrors(field.fieldName).length > 0" />
+          <input *ngSwitchCase="'DateTime'" type="datetime-local" class="p-inputtext w-full"
+                 [id]="'dynamic-field-' + field.fieldName"
+                 [formControlName]="field.fieldName"
+                 [attr.aria-invalid]="fieldErrors(field.fieldName).length > 0"
+                 [attr.aria-describedby]="fieldErrors(field.fieldName).length ? 'dynamic-field-error-' + field.fieldName : null"
+                 [class.p-invalid]="fieldErrors(field.fieldName).length > 0" />
+          <input *ngSwitchDefault pInputText type="text" class="w-full" autocomplete="off"
+                 [id]="'dynamic-field-' + field.fieldName"
+                 [formControlName]="field.fieldName"
+                 [attr.maxlength]="field.maxLength > 0 ? field.maxLength : null"
+                 [attr.aria-invalid]="fieldErrors(field.fieldName).length > 0"
+                 [attr.aria-describedby]="fieldErrors(field.fieldName).length ? 'dynamic-field-error-' + field.fieldName : null"
+                 [class.p-invalid]="fieldErrors(field.fieldName).length > 0" />
+        </ng-container>
+
+        <small class="field-constraints" *ngIf="field.maxLength > 0 || field.range || field.regex">
+          <span *ngIf="field.maxLength > 0">max {{ field.maxLength }}</span>
+          <span *ngIf="field.range"> range {{ field.range }}</span>
+          <span *ngIf="field.regex"> pattern {{ field.regex }}</span>
+        </small>
+        <small [attr.id]="'dynamic-field-error-' + field.fieldName" class="p-error field-error"
+               *ngIf="fieldErrors(field.fieldName).length">{{ fieldErrors(field.fieldName).join(' ') }}</small>
+      </div>
+    </div>
+  </form>
+
+  <ng-template pTemplate="footer">
+    <button *ngIf="canRefresh" pButton pRipple type="button"
+            [icon]="isRefreshing ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" label="Refresh"
+            pTooltip="Reload this record from the server"
+            (click)="refresh()" [disabled]="isRefreshing"></button>
+    <button *ngIf="canDelete" pButton pRipple type="button" icon="pi pi-trash" label="Delete"
+            severity="danger" [outlined]="true" (click)="requestDelete()"></button>
+    <button pButton pRipple type="button" icon="pi pi-times" label="Cancel" class="p-button-text" (click)="cancel()"></button>
+    <button pButton pRipple type="button" icon="pi pi-check" label="Save" (click)="save()" [disabled]="hasErrors"></button>
+  </ng-template>
+</p-dialog>

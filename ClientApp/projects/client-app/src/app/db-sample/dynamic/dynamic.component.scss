@@ -1,0 +1,136 @@
+:host {
+  display: block;
+}
+
+.loading-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 2rem;
+}
+
+.dynamic-toolbar {
+  margin-bottom: 1rem;
+  gap: 0.75rem;
+}
+
+.toolbar-filters,
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.search-field-filter {
+  min-width: 150px;
+}
+
+.search-box input {
+  width: 220px;
+}
+
+.table-card {
+  padding: 0.75rem;
+}
+
+.table-wrap {
+  position: relative;
+}
+
+.table-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.dynamic-table ::ng-deep .p-datatable-tbody > tr {
+  cursor: pointer;
+}
+
+.dynamic-table ::ng-deep .p-datatable-tbody > tr.row-deleted td {
+  text-decoration: line-through;
+  color: var(--text-color-secondary, #6b7280);
+  background: var(--red-50, #fef2f2);
+}
+
+.dynamic-table ::ng-deep .p-datatable-tbody > tr.row-invalid td {
+  background: var(--red-50, #fef2f2);
+}
+
+.column-title {
+  margin-right: 0.35rem;
+}
+
+.column-type {
+  color: var(--text-color-secondary, #6b7280);
+  font-weight: 400;
+  font-size: 0.72rem;
+}
+
+.number-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.status-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.error-icon {
+  color: var(--red-500, #ef4444);
+  cursor: help;
+}
+
+.actions-header {
+  width: 8rem;
+}
+
+.empty-message {
+  text-align: center;
+  color: var(--text-color-secondary, #6b7280);
+}
+
+.metadata-card {
+  margin-top: 1rem;
+}
+
+.metadata-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.details-subtitle {
+  margin: 0.2rem 0 0;
+  color: var(--text-color-secondary, #6b7280);
+  font-size: 0.9rem;
+}
+
+.metadata-json {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem;
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--surface-border, #dee2e6);
+  border-radius: 6px;
+  background: var(--surface-ground, #f8f9fa);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  white-space: pre;
+}

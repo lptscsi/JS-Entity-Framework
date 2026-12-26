@@ -11,6 +11,9 @@ import { ProductsComponent } from './db-sample/products/products.component';
 import { ProductEditorDialogComponent } from './db-sample/products/product-editor-dialog/product-editor-dialog.component';
 import { CustomersComponent } from './db-sample/customers/customers.component';
 import { CustomerEditorDialogComponent } from './db-sample/customers/customer-editor-dialog/customer-editor-dialog.component';
+import { DynamicComponent } from './db-sample/dynamic/dynamic.component';
+import { DynamicRecordDialogComponent } from './db-sample/dynamic/dynamic-record-dialog/dynamic-record-dialog.component';
+import { DynamicSchemaDialogComponent } from './db-sample/dynamic/dynamic-schema-dialog/dynamic-schema-dialog.component';
 import { ReadOnlyEntityComponent } from './db-sample/readonly-entity/readonly-entity.component';
 import { TreeSampleComponent } from './tree-sample/tree-sample.component';
 import { AboutComponent } from './about/about.component';
@@ -79,6 +82,9 @@ const AppThemePreset = {
     ProductEditorDialogComponent,
     CustomersComponent,
     CustomerEditorDialogComponent,
+    DynamicComponent,
+    DynamicRecordDialogComponent,
+    DynamicSchemaDialogComponent,
     ReadOnlyEntityComponent,
     TreeSampleComponent,
     AboutComponent

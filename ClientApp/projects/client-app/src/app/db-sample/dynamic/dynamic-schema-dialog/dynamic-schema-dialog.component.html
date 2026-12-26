@@ -1,0 +1,88 @@
+<p-dialog [visible]="visible"
+          (visibleChange)="onDialogVisibleChange($event)"
+          [modal]="true"
+          [draggable]="false"
+          [resizable]="false"
+          [style]="{ width: '780px' }"
+          [breakpoints]="{ '960px': '94vw' }"
+          styleClass="dynamic-schema-dialog">
+  <ng-template pTemplate="header">
+    <div class="dialog-header">
+      <span class="dialog-title">Dynamic schema</span>
+      <p-tag [value]="fields.length + ' fields'" severity="info"></p-tag>
+    </div>
+  </ng-template>
+
+  <div class="schema-content">
+    <p class="dialog-hint">
+      The server builds the <code>DynamicItem</code> DbSet metadata from this schema. Changes invalidate the
+      metadata cache and the client re-initializes its <code>DbContext</code> with a fresh schema.
+    </p>
+
+    <div *ngIf="errorMessage" class="form-error-summary p-error" role="alert">{{ errorMessage }}</div>
+
+    <h3 class="section-title">Current fields</h3>
+    <ul class="schema-list">
+      <li *ngFor="let field of fields" class="schema-item">
+        <div class="schema-item-main">
+          <span class="schema-name">{{ field.fieldName }}</span>
+          <span class="schema-type">{{ field.dataType }}</span>
+          <span class="schema-flags">{{ fieldFlags(field) }}</span>
+        </div>
+        <p-tag *ngIf="isSystemField(field)" value="system" severity="secondary"></p-tag>
+        <button *ngIf="!isSystemField(field)" pButton pRipple type="button" icon="pi pi-trash" label="Remove"
+                class="p-button-text p-button-danger" [disabled]="busy" (click)="onRemove(field)"></button>
+      </li>
+    </ul>
+
+    <h3 class="section-title">Add field</h3>
+    <form [formGroup]="form" (ngSubmit)="onAdd()" class="schema-form" novalidate>
+      <div class="form-grid">
+        <div class="form-field col-12 md:col-6">
+          <label for="schema-field-name" class="field-label">Name <span class="required" aria-hidden="true">*</span></label>
+          <input id="schema-field-name" pInputText type="text" class="w-full" formControlName="name"
+                 placeholder="e.g. Notes" autocomplete="off" />
+        </div>
+        <div class="form-field col-12 md:col-6">
+          <span class="field-label" id="schema-field-type-label">Type</span>
+          <p-select styleClass="w-full" [options]="dataTypes" formControlName="dataType"
+                    ariaLabelledBy="schema-field-type-label"></p-select>
+        </div>
+        <div class="form-field col-12 md:col-4">
+          <span class="field-label">Nullable</span>
+          <p-toggleswitch formControlName="isNullable" aria-label="Nullable"></p-toggleswitch>
+        </div>
+        <div class="form-field col-12 md:col-4">
+          <label for="schema-field-maxlength" class="field-label">Max length</label>
+          <input id="schema-field-maxlength" pInputText type="number" min="0" class="w-full" formControlName="maxLength"
+                 placeholder="unlimited" />
+        </div>
+        <div class="form-field col-12 md:col-4">
+          <label for="schema-field-range" class="field-label">Range</label>
+          <input id="schema-field-range" pInputText type="text" class="w-full" formControlName="range"
+                 placeholder="min,max" autocomplete="off" />
+        </div>
+        <div class="form-field col-12">
+          <label for="schema-field-regex" class="field-label">Regex (String only)</label>
+          <input id="schema-field-regex" pInputText type="text" class="w-full" formControlName="regex"
+                 placeholder="^[A-Za-z ]+$" autocomplete="off" />
+        </div>
+      </div>
+
+      <ul class="validation-errors" *ngIf="addErrors.length" role="alert">
+        <li *ngFor="let error of addErrors" class="p-error">{{ error }}</li>
+      </ul>
+
+      <div class="form-actions">
+        <button pButton pRipple type="submit" icon="pi pi-plus" label="Add field" [disabled]="busy"></button>
+      </div>
+    </form>
+  </div>
+
+  <ng-template pTemplate="footer">
+    <button pButton pRipple type="button" icon="pi pi-undo" label="Reset schema"
+            severity="danger" [outlined]="true" (click)="onReset()" [disabled]="busy"></button>
+    <button pButton pRipple type="button" icon="pi pi-times" label="Close" class="p-button-text"
+            (click)="close()" [disabled]="busy"></button>
+  </ng-template>
+</p-dialog>

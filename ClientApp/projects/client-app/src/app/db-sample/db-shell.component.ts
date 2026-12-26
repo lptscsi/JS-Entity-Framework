@@ -19,6 +19,7 @@ export class DbShellComponent implements OnInit, OnDestroy {
   readonly items: DbTab[] = [
     { label: 'Products', icon: 'pi pi-box', value: '/db/products' },
     { label: 'Customers', icon: 'pi pi-users', value: '/db/customers' },
+    { label: 'Dynamic', icon: 'pi pi-table', value: '/db/dynamic' },
     { label: 'Product Categories', icon: 'pi pi-list', value: '/db/product-categories' },
     { label: 'Product Models', icon: 'pi pi-tags', value: '/db/product-models' }
   ];

@@ -14,7 +14,8 @@ Two independent processes in one repository:
   - `RIAPP.DataService/` — framework core (change-sets, query pipeline, metadata, code-gen); no EF dependency.
   - `RIAPP.DataService.EFCore/` — EF Core bridge (`EFDomainService<TContext>`).
   - `RIAppDemo.DAL/`, `RIAppDemo.BLL/` — demo layers built on the framework (EF model, domain services,
-    data managers, validators, metadata).
+    data managers, validators, metadata). The dynamic demo service (`DynamicDataService`, `DynamicStore`,
+    `DynamicItemDM`, `DynamicItemValidator`) lives here and is exposed at `/api/dynamic`.
   - `Extensions.Logging.RollingFile/` — file logger provider.
   - `RIAPP.DataService.Tests/` (xunit) — **not in `AngularTest.sln`**, so `dotnet test AngularTest.sln` runs nothing.
 - **Frontend** — Angular 19.2 workspace `ClientApp/` at the repo root (PrimeNG 19.1, `@primeuix/themes` 1.x, PrimeFlex 3,
@@ -24,7 +25,9 @@ Two independent processes in one repository:
   `/db` is a tab shell (`app/db-sample/db-shell`) with the editable Products workspace
   (`app/db-sample/products`) + `ProductEditorDialogComponent`, the editable Customers workspace
   (`app/db-sample/customers`) + `CustomerEditorDialogComponent` (showing/editing the owned `CustomerName`/`Contact`
-  complex property), and read-only Product Categories/Models views;
+  complex property), the Dynamic workspace (`app/db-sample/dynamic`) + `DynamicRecordDialogComponent` /
+  `DynamicSchemaDialogComponent` (runtime-generated metadata and dynamic entities), and read-only Product
+  Categories/Models views;
   `/tree` is a read-only PrimeNG folder tree (`app/tree-sample`) over the backend content root, backed by
   `FolderService` (`services/folder.service.ts`) and `/api/folders` (`FolderBrowserService`); `/about` is the
   other page.
@@ -36,8 +39,11 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 ### .NET — repo root
 
 - `dotnet build AngularTest.sln` — clean apart from 5 nullable warnings in `RIAppDemo.BLL`.
-- `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — **42 passed, 1 skipped**
-  (`PostgresTests`). `ComplexTypeTests` compares generated TypeScript against the snapshots in
+- `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — **49 passed, 1 skipped**
+  (`PostgresTests`). The dynamic demo tests (`DynamicMetadataTests.cs`, 7 tests) cover metadata cache
+  invalidation, `DynamicStore` persistence/schema mutations, `DynamicQueryHelper`, runtime metadata building and
+  the `Expando` validator; the test project references `RIAppDemo.BLL` for those tests. `ComplexTypeTests`
+  compares generated TypeScript against the snapshots in
   `ClientApp/projects/jriapp-lib/src/lib/jriapp_db/*.fixture.ts` (linked into the test project) and writes
   its actual output to the test output folder — copy from there after an intentional generator change.
 - One class or test: add `--filter "FullyQualifiedName~MetadataTests"`.
@@ -56,9 +62,9 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 40 app specs (`BindDirective`, 5
-  `ProductEditorDialogComponent`, 10 `TreeSampleComponent`, 5 `FolderService` tree-mapping helpers,
-  5 `CustomerService` helpers, 7 `CustomerEditorDialogComponent`, 7 `CustomersComponent`).
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 67 app specs (42 existing plus 25 dynamic
+  specs: 7 `DynamicService` helpers/init/reinitialize/invokes, 6 `DynamicRecordDialogComponent`, 4
+  `DynamicSchemaDialogComponent`, 8 `DynamicComponent`).
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
 ### Angular test notes
@@ -152,6 +158,27 @@ reverse-proxies `/api` to the backend.
   (`setNewCustomerDefaults`); `CustomerDM.Insert` overwrites them server-side. Paging gotcha: `DbSet._beforeLoad` resets
   `query.pageIndex` to 0 when a *new* `DataQuery` is loaded; `CustomerService` reuses the query for same-criteria page changes.
   AdventureWorksLT baseline is **440 customers**; clean up test customers after UI probes.
+
+- The Dynamic demo (`/db/dynamic`, `DynamicService` in `services/dynamic.service.ts`) is backed by
+  `/api/dynamic` (`DynamicDataService`), whose metadata is built at runtime from a mutable schema in the
+  singleton `DynamicStore` (JSON file `Application/App_Data/dynamic-demo.json`, gitignored; seeded with fields
+  `Name`, `Quantity`, `Price`, `Active`, `LaunchDate` and 8 sample rows). The single DbSet `DynamicItem` is
+  `Expando`-typed with fixed `Id`/`ModifiedDate` system fields; `DynamicItemDM` handles query/insert/update/delete/
+  refresh and `DynamicItemValidator` rejects blank required strings and negative numbers. `MetadataHelper` caches
+  runtime metadata by service CLR type — the schema invokes `AddField(DynamicFieldInfo)`, `RemoveField(string)` and
+  `ResetSchema()` mutate the store and call `MetadataHelper.ClearMetadataCache(typeof(DynamicDataService))`.
+  `DynamicFieldInfo` wire JSON is **PascalCase** (`Name`, `DataType`, `IsNullable`, `MaxLength`, `Range`, `Regex`)
+  because the server serializer is case-sensitive; `DataType` is a string (`String`, `Integer`, `Decimal`, `Bool`,
+  `Date`, `DateTime`). Framework `DbContext` is abstract, so `dynamic.service.ts` uses a minimal concrete
+  `DynamicDbContext extends DbContext`; no generated TS classes are used — `DbSet._buildEntityType` creates
+  `DynamicEntity` accessors from `fieldInfos`. After a schema change the client disposes the old context and
+  `DynamicService.reinitialize()` initializes a fresh one to fetch the new metadata. Dynamic LINQ cannot filter or
+  compare boxed `object` values on `IQueryable<Expando>` (`Contains`/`Gt` fail), so `DynamicQueryHelper` implements
+  metadata-aware in-memory filter/sort/paging (case-insensitive string comparisons, PK tie-breaker). Adding a
+  non-nullable field backfills existing rows with type defaults (`""`, `0`, `false`, today); the client sets new-row
+  defaults only for non-string non-nullable fields (`getFieldDefaults`) because empty required strings are rejected by
+  client validation. `DynamicService` reuses its `DataQuery` for same-criteria page changes (same paging gotcha as
+  `CustomerService`).
 
 ## Conventions
 

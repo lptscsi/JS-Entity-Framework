@@ -85,6 +85,11 @@ namespace AngularTest
                 options.ConnectionString = Configuration[$"ConnectionStrings:DBConnectionStringADW"];
             });
 
+            services.AddDynamicDemoService((options) =>
+            {
+                options.GetUser = getCurrentUser;
+            });
+
         }
 
         // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.

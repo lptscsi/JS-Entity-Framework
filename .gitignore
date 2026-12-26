@@ -396,3 +396,6 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# Runtime data of the demo backend (dynamic metadata store, rolling logs)
+Application/App_Data/
