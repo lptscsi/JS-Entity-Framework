@@ -1,0 +1,16 @@
+<div class="app-shell">
+  <header class="app-header">
+    <div class="app-header-inner">
+      <a class="brand" routerLink="/db" aria-label="JRIApp Demo home">
+        <i class="pi pi-database brand-icon" aria-hidden="true"></i>
+        <span class="brand-name">{{ appTitle }}</span>
+      </a>
+      <p-menubar [model]="menuItems"></p-menubar>
+    </div>
+  </header>
+  <main class="page-container">
+    <router-outlet></router-outlet>
+  </main>
+  <p-toast position="top-right"></p-toast>
+  <p-confirmDialog [style]="{ width: '460px' }"></p-confirmDialog>
+</div>

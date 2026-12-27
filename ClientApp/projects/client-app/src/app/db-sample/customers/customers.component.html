@@ -1,0 +1,335 @@
+<div class="customers-page">
+  <div *ngIf="!(initialized$ | async); else ready" class="loading-block">
+    <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+    <span>Loading customers...</span>
+  </div>
+
+  <ng-template #ready>
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Customers</h1>
+        <p class="page-subtitle">{{ customersCount }} {{ customersCount === 1 ? 'customer' : 'customers' }}</p>
+      </div>
+    </header>
+
+    <p-toolbar styleClass="customers-toolbar">
+      <ng-template pTemplate="start">
+        <div class="toolbar-filters">
+          <p-select [options]="searchFields" optionLabel="label" optionValue="field"
+                      [(ngModel)]="searchField" (onChange)="onSearchFieldChange()"
+                      [disabled]="hasChanges || isSubmitting"
+                      styleClass="search-field-filter" ariaLabel="Search field"></p-select>
+          <span class="p-input-icon-left search-box">
+            <i class="pi pi-search" aria-hidden="true"></i>
+            <input pInputText type="text" id="customer-search" name="customer-search"
+                   [placeholder]="searchPlaceholder"
+                   [ngModel]="searchTerm" (ngModelChange)="onSearchChange($event)"
+                   [disabled]="hasChanges || isSubmitting"
+                   aria-label="Search customers" />
+          </span>
+          <button *ngIf="searchTerm" pButton pRipple type="button" icon="pi pi-times"
+                  class="p-button-rounded p-button-text p-button-sm"
+                  aria-label="Clear search" pTooltip="Clear search"
+                  (click)="clearSearch()" [disabled]="hasChanges || isSubmitting"></button>
+        </div>
+      </ng-template>
+      <ng-template pTemplate="end">
+        <div class="toolbar-actions">
+          <button pButton pRipple type="button" icon="pi pi-plus" label="New customer"
+                  (click)="onNewCustomer()" [disabled]="isSubmitting"></button>
+          <button pButton pRipple type="button" icon="pi pi-refresh" label="Refresh"
+                  (click)="onRefresh()" [disabled]="hasChanges || isSubmitting || isBusy"
+                  [pTooltip]="hasChanges ? 'Submit or reject changes first' : 'Reload the current page'"></button>
+          <button pButton pRipple type="button" icon="pi pi-check" [label]="submitLabel"
+                  severity="success" (click)="onSubmit()" [disabled]="!hasChanges || isSubmitting"></button>
+          <button pButton pRipple type="button" icon="pi pi-undo" label="Reject changes"
+                  severity="danger" [outlined]="true" (click)="onReject()"
+                  [disabled]="!hasChanges || isSubmitting"></button>
+        </div>
+      </ng-template>
+    </p-toolbar>
+
+    <div class="customers-split">
+      <section class="split-panel customers-panel" aria-label="Customers">
+        <div class="surface-card table-card">
+          <div class="table-wrap" (keydown)="onCustomerGridKeydown($event)">
+            <div class="table-overlay" *ngIf="isBusy">
+              <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+            </div>
+            <p-table #dt
+                     [dbset]="customersView"
+                     [resizableColumns]="true"
+                     [scrollable]="true"
+                     scrollHeight="480px"
+                     styleClass="p-datatable-gridlines customers-table"
+                     dataKey="CustomerId"
+                     [metaKeySelection]="true"
+                     selectionMode="single"
+                     [(selection)]="selectedCustomer"
+                     (onRowSelect)="onCustomerSelected($event.data)"
+                     (onRowUnselect)="onCustomerUnselected()"
+                     (sortFunction)="customSort($event)" [customSort]="true"
+                     [tableStyle]="{ 'min-width': '24rem' }"
+                     [style.display]="'block'"
+                     [style.width.%]="100">
+              <ng-template pTemplate="header">
+                <tr>
+                  <th pSortableColumn="Name">Name <p-sortIcon field="Name" /></th>
+                  <th pSortableColumn="CompanyName">Company <p-sortIcon field="CompanyName" /></th>
+                  <th class="actions-header">Actions</th>
+                </tr>
+              </ng-template>
+              <ng-template pTemplate="body" let-customer>
+                <tr [class.row-deleted]="isDeleted(customer)"
+                    [class.row-invalid]="hasRowErrors(customer)"
+                    [pSelectableRow]="customer"
+                    (dblclick)="onRowDoubleClick(customer)">
+                  <td>
+                    <div class="name-cell-content">
+                      <span class="name-cell">{{ displayName(customer) || '-' }}</span>
+                      <span class="customer-id">#{{ customer.CustomerId ?? 'new' }}</span>
+                      <p-tag *ngIf="statusLabel(customer)" [value]="statusLabel(customer)"
+                             [severity]="statusSeverity(customer)"></p-tag>
+                      <i *ngIf="hasRowErrors(customer)"
+                         class="pi pi-exclamation-circle error-icon"
+                         [pTooltip]="rowErrorText(customer)"
+                         tooltipPosition="top"
+                         aria-label="Validation errors"></i>
+                    </div>
+                  </td>
+                  <td>{{ customer.CompanyName ?? '-' }}</td>
+                  <td>
+                    <div class="flex align-items-center gap-1">
+                      <button pButton pRipple type="button" icon="pi pi-pencil"
+                              (click)="onEditCustomer(customer); $event.stopPropagation()"
+                              class="p-button-rounded p-button-text"
+                              [disabled]="isDeleted(customer) || isSubmitting"
+                              aria-label="Edit customer" pTooltip="Edit"></button>
+                      <button pButton pRipple type="button" icon="pi pi-trash"
+                              (click)="onDeleteCustomer(customer); $event.stopPropagation()"
+                              class="p-button-rounded p-button-text p-button-danger"
+                              [disabled]="isDeleted(customer) || isSubmitting"
+                              aria-label="Delete customer" pTooltip="Delete"></button>
+                    </div>
+                  </td>
+                </tr>
+              </ng-template>
+              <ng-template pTemplate="emptymessage">
+                <tr>
+                  <td colspan="3" class="empty-message">{{ searchTerm ? 'No customers match the search.' : 'No customers found.' }}</td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </div>
+
+          <p-paginator (onPageChange)="onPageChange($event)"
+                       [first]="offset"
+                       [rows]="pageSize"
+                       [totalRecords]="customersCount"
+                       [rowsPerPageOptions]="[25, 50, 100]">
+          </p-paginator>
+        </div>
+
+        <div class="surface-card customer-details-card" *ngIf="selectedCustomer">
+          <div class="details-header">
+            <div>
+              <h2 class="card-title">Selected customer - CustomerName complex property</h2>
+              <p class="details-subtitle">{{ displayName(selectedCustomer) || '(no name)' }} (CustomerId {{ selectedCustomer.CustomerId }})</p>
+            </div>
+            <div class="details-actions">
+              <p-tag *ngIf="statusLabel(selectedCustomer)" [value]="statusLabel(selectedCustomer)" [severity]="statusSeverity(selectedCustomer)"></p-tag>
+              <button pButton pRipple type="button" icon="pi pi-pencil" label="Edit" class="p-button-sm"
+                      (click)="onEditCustomer(selectedCustomer)"
+                      [disabled]="isDeleted(selectedCustomer) || isSubmitting"
+                      aria-label="Edit selected customer"></button>
+              <button pButton pRipple type="button" icon="pi pi-trash" label="Delete" severity="danger" [outlined]="true"
+                      class="p-button-sm"
+                      (click)="onDeleteCustomer(selectedCustomer)"
+                      [disabled]="isDeleted(selectedCustomer) || isSubmitting"
+                      aria-label="Delete selected customer"></button>
+            </div>
+          </div>
+          <div class="details-grid">
+            <div class="detail-item">
+              <span class="detail-label">CustomerName.Name (calculated)</span>
+              <span class="detail-value">{{ displayName(selectedCustomer) || '-' }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">CustomerName.FirstName</span>
+              <span class="detail-value">{{ selectedCustomer.CustomerName.FirstName || '-' }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">CustomerName.MiddleName</span>
+              <span class="detail-value">{{ selectedCustomer.CustomerName.MiddleName || '-' }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">CustomerName.LastName</span>
+              <span class="detail-value">{{ selectedCustomer.CustomerName.LastName || '-' }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">CustomerName.Contact.EmailAddress</span>
+              <span class="detail-value">{{ selectedCustomer.CustomerName.Contact.EmailAddress || '-' }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">CustomerName.Contact.Phone</span>
+              <span class="detail-value">{{ selectedCustomer.CustomerName.Contact.Phone || '-' }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">CompanyName</span>
+              <span class="detail-value">{{ selectedCustomer.CompanyName ?? '-' }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">AddressCount</span>
+              <span class="detail-value">{{ selectedCustomer.AddressCount ?? 0 }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">NameStyle</span>
+              <span class="detail-value">{{ selectedCustomer.NameStyle ? 'Yes' : 'No' }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">ModifiedDate</span>
+              <span class="detail-value">{{ selectedCustomer.ModifiedDate | date: 'dd.MM.yyyy HH:mm' }}</span>
+            </div>
+          </div>
+          <div class="addresses-block" *ngIf="selectedAddresses.length > 0">
+            <h3 class="addresses-title">Addresses (loaded with includeNav)</h3>
+            <ul class="addresses-list">
+              <li *ngFor="let ca of selectedAddresses">{{ addressText(ca) }}</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="split-panel sales-panel" aria-label="Sales orders">
+        <div class="surface-card table-card">
+          <div class="sales-panel-header">
+            <div>
+              <h2 class="card-title">Sales orders</h2>
+              <p class="details-subtitle">
+                {{ selectedCustomerSubtitle }}<span *ngIf="selectedCustomer && !isSalesOrdersLoading"> - {{ salesOrdersCount }} {{ salesOrdersCount === 1 ? 'order' : 'orders' }}</span>
+              </p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <div class="table-overlay" *ngIf="isSalesOrdersLoading">
+              <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+            </div>
+            <p-table [dbset]="salesOrdersView"
+                     [expandedRowKeys]="expandedSalesOrderKeys"
+                     rowExpandMode="multiple"
+                     (onRowExpand)="onSalesOrderExpand($event.data)"
+                     (onRowCollapse)="onSalesOrderCollapse($event.data)"
+                     [scrollable]="true"
+                     scrollHeight="480px"
+                     styleClass="p-datatable-gridlines sales-table"
+                     dataKey="SalesOrderId"
+                     [tableStyle]="{ 'min-width': '38rem' }"
+                     [style.display]="'block'"
+                     [style.width.%]="100">
+              <ng-template pTemplate="header">
+                <tr>
+                  <th class="expander-header" aria-label="Expand"></th>
+                  <th>Sales order</th>
+                  <th>Order date</th>
+                  <th>Due date</th>
+                  <th>Status</th>
+                  <th class="number-header">Total due</th>
+                </tr>
+              </ng-template>
+              <ng-template pTemplate="body" let-order let-expanded="expanded">
+                <tr>
+                  <td class="expander-cell">
+                    <button type="button" pButton pRipple
+                            class="p-button-rounded p-button-text p-button-sm expander-button"
+                            [pRowToggler]="order"
+                            [attr.aria-expanded]="expanded"
+                            [attr.aria-label]="expanded ? 'Collapse order details' : 'Expand order details'"
+                            [pTooltip]="expanded ? 'Collapse details' : 'Expand details'"
+                            tooltipPosition="top">
+                      <i class="pi" [ngClass]="expanded ? 'pi-chevron-down' : 'pi-chevron-right'"></i>
+                    </button>
+                  </td>
+                  <td class="name-cell">{{ order.SalesOrderNumber || ('#' + order.SalesOrderId) }}</td>
+                  <td>{{ order.OrderDate | date: 'dd.MM.yyyy' }}</td>
+                  <td>{{ order.DueDate | date: 'dd.MM.yyyy' }}</td>
+                  <td>
+                    <p-tag [value]="salesOrderStatusLabel(order.Status)"
+                           [severity]="salesOrderStatusSeverity(order.Status)"></p-tag>
+                  </td>
+                  <td class="number-cell">{{ order.TotalDue | number: '1.2-2' }}</td>
+                </tr>
+              </ng-template>
+              <ng-template pTemplate="expandedrow" let-order>
+                <tr class="sales-details-row">
+                  <td [attr.colspan]="6">
+                    <div class="sales-details-container" role="region"
+                         [attr.aria-label]="'Details for sales order ' + (order.SalesOrderNumber || order.SalesOrderId)">
+                      <div class="sales-details-loading" *ngIf="isSalesOrderDetailLoading(order)">
+                        <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+                        <span>Loading order details...</span>
+                      </div>
+                      <ng-container *ngIf="!isSalesOrderDetailLoading(order)">
+                        <div class="sales-details-error" *ngIf="salesOrderDetailError(order)">
+                          {{ salesOrderDetailError(order) }}
+                        </div>
+                        <ng-container *ngIf="!salesOrderDetailError(order)">
+                          <ng-container *ngIf="salesOrderDetailsView(order) as detailsView">
+                            <p-table [dbset]="detailsView"
+                                     dataKey="SalesOrderDetailId"
+                                     styleClass="p-datatable-gridlines sales-details-table"
+                                     [scrollable]="true"
+                                     scrollHeight="320px"
+                                     [tableStyle]="{ 'min-width': '30rem' }"
+                                     [style.display]="'block'"
+                                     [style.width.%]="100">
+                              <ng-template pTemplate="header">
+                                <tr>
+                                  <th>Product name</th>
+                                  <th>Qty</th>
+                                  <th class="number-header">Unit price</th>
+                                  <th class="number-header">Discount</th>
+                                  <th class="number-header">Line total</th>
+                                </tr>
+                              </ng-template>
+                              <ng-template pTemplate="body" let-detail>
+                                <tr>
+                                  <td>{{ detail.ProductName }}</td>
+                                  <td>{{ detail.OrderQty }}</td>
+                                  <td class="number-cell">{{ detail.UnitPrice | number: '1.2-2' }}</td>
+                                  <td class="number-cell">{{ detail.UnitPriceDiscount | percent: '1.2-2' }}</td>
+                                  <td class="number-cell">{{ detail.LineTotal | number: '1.2-2' }}</td>
+                                </tr>
+                              </ng-template>
+                              <ng-template pTemplate="emptymessage">
+                                <tr>
+                                  <td colspan="5" class="empty-message">No details for this order.</td>
+                                </tr>
+                              </ng-template>
+                            </p-table>
+                          </ng-container>
+                        </ng-container>
+                      </ng-container>
+                    </div>
+                  </td>
+                </tr>
+              </ng-template>
+              <ng-template pTemplate="emptymessage">
+                <tr>
+                  <td colspan="6" class="empty-message">{{ salesOrdersEmptyMessage }}</td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <app-customer-editor-dialog [(visible)]="dialogVisible"
+                                [item]="editItem"
+                                [mode]="dialogMode"
+                                (saved)="onDialogSaved($event)"
+                                (cancelled)="onDialogCancelled()"
+                                (deleteRequested)="onDialogDelete($event)">
+    </app-customer-editor-dialog>
+  </ng-template>
+</div>

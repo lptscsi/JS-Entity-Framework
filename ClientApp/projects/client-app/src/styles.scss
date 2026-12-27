@@ -1,0 +1,123 @@
+/* You can add global styles to this file, and also import other style files */
+@import "primeicons/primeicons.css";
+@import "primeflex/primeflex.css";
+
+:root {
+  font-family: Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+  font-size: 16px;
+  color: var(--text-color, #333);
+  box-sizing: border-box;
+  width: 100%;
+  --app-header-height: 4rem;
+  --app-content-max-width: 1400px;
+  /* Map legacy app variables to PrimeNG 19 theme tokens. */
+  --primary-color: var(--p-primary-color, #3b82f6);
+  --primary-color-text: var(--p-primary-contrast-color, #ffffff);
+  --primary-50: var(--p-primary-50, #eff6ff);
+  --primary-100: var(--p-primary-100, #dbeafe);
+  --primary-200: var(--p-primary-200, #bfdbfe);
+  --primary-300: var(--p-primary-300, #93c5fd);
+  --primary-400: var(--p-primary-400, #60a5fa);
+  --primary-500: var(--p-primary-500, #3b82f6);
+  --primary-600: var(--p-primary-600, #2563eb);
+  --primary-700: var(--p-primary-700, #1d4ed8);
+  --surface-ground: var(--p-surface-50, #f4f7fa);
+  --surface-card: var(--p-surface-0, #ffffff);
+  --surface-border: var(--p-surface-200, #dee2e6);
+  --text-color: var(--p-text-color, #333333);
+  --text-color-secondary: var(--p-text-muted-color, #6b7280);
+  --red-50: var(--p-red-50, #fef2f2);
+  --red-300: var(--p-red-300, #fca5a5);
+  --red-500: var(--p-red-500, #ef4444);
+  --orange-500: var(--p-orange-500, #f97316);
+  --green-500: var(--p-green-500, #22c55e);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--surface-ground, #f4f7fa);
+  color: var(--text-color, #333);
+}
+
+.p-datatable .p-datatable-tbody > tr > td {
+  padding: 0 1rem;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 8px 0;
+}
+
+p {
+  margin: 0;
+}
+
+.spacer {
+  flex: 1;
+}
+
+a:not(.p-button),
+a:not(.p-button):visited,
+a:not(.p-button):hover {
+  color: #1976d2;
+  text-decoration: none;
+}
+
+a:not(.p-button):hover {
+  color: #125699;
+}
+
+a.p-button,
+a.p-button:visited,
+a.p-button:hover {
+  color: var(--primary-color-text, #ffffff);
+  text-decoration: none;
+}
+
+/* shared page layout helpers */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.page-subtitle {
+  margin: 0.25rem 0 0;
+  color: var(--text-color-secondary, #6b7280);
+}
+
+.surface-card {
+  background: var(--surface-card, #ffffff);
+  border: 1px solid var(--surface-border, #dee2e6);
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.ng-invalid {
+  outline: 2px solid #ef4444;
+}

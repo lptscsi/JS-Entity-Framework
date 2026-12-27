@@ -1,0 +1,14 @@
+﻿export class {{DICT_NAME}} extends RIAPP.BaseDictionary<{{ITEM_TYPE_NAME}}> {
+	constructor() {
+		super('{{KEY_NAME}}',{{PROPS}});
+	}
+	override itemFactory(aspect: RIAPP.ListItemAspect): {{ITEM_TYPE_NAME}} {
+		return new {{ITEM_TYPE_NAME}}(aspect);
+	}
+	findItem({{PK_VALS}}): {{ITEM_TYPE_NAME}} | null {
+		return this.findByPK(...arguments);
+	}
+	override toString() {
+		return '{{DICT_NAME}}';
+	}
+}

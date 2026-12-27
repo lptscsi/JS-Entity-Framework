@@ -1,0 +1,254 @@
+<div class="dynamic-page">
+  <div *ngIf="!(initialized$ | async); else ready" class="loading-block">
+    <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+    <span>Loading dynamic entities...</span>
+  </div>
+
+  <ng-template #ready>
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Dynamic entities</h1>
+        <p class="page-subtitle">
+          {{ dbSetName }} - {{ fields.length }} fields - {{ totalCount }} records
+        </p>
+      </div>
+    </header>
+
+    <p-toolbar styleClass="dynamic-toolbar">
+      <ng-template pTemplate="start">
+        <div class="toolbar-filters">
+          <p-select [options]="searchFields" optionLabel="fieldName" optionValue="fieldName"
+                    [(ngModel)]="searchField" (onChange)="onSearchFieldChange(searchField)"
+                    placeholder="Search field" [disabled]="hasChanges || isSubmitting || !searchFields.length"
+                    styleClass="search-field-filter" ariaLabel="Search field"></p-select>
+          <span class="p-input-icon-left search-box">
+            <i class="pi pi-search" aria-hidden="true"></i>
+            <input pInputText type="text" id="dynamic-search" name="dynamic-search" placeholder="Search records"
+                   [ngModel]="searchTerm" (ngModelChange)="onSearchChange($event)"
+                   [disabled]="hasChanges || isSubmitting || !searchFields.length"
+                   aria-label="Search records" />
+          </span>
+          <button pButton pRipple type="button" icon="pi pi-times"
+                  class="p-button-rounded p-button-text" aria-label="Clear search" pTooltip="Clear search"
+                  (click)="onClearSearch()" [disabled]="!searchTerm || hasChanges || isSubmitting"></button>
+        </div>
+      </ng-template>
+      <ng-template pTemplate="end">
+        <div class="toolbar-actions">
+          <button pButton pRipple type="button" icon="pi pi-plus" label="New record"
+                  (click)="onNewRecord()" [disabled]="isSubmitting"></button>
+          <button pButton pRipple type="button" icon="pi pi-refresh" label="Refresh"
+                  (click)="onRefresh()" [disabled]="hasChanges || isSubmitting || isBusy"
+                  [pTooltip]="hasChanges ? 'Submit or reject changes first' : 'Reload the current page'"></button>
+          <button pButton pRipple type="button" icon="pi pi-check" [label]="submitLabel"
+                  severity="success" (click)="onSubmit()" [disabled]="!hasChanges || isSubmitting"></button>
+          <button pButton pRipple type="button" icon="pi pi-undo" label="Reject changes"
+                  severity="danger" [outlined]="true" (click)="onReject()"
+                  [disabled]="!hasChanges || isSubmitting"></button>
+          <button pButton pRipple type="button" icon="pi pi-sliders-h" label="Schema"
+                  (click)="onOpenSchema()" [disabled]="isSubmitting"
+                  pTooltip="Add or remove fields at runtime"></button>
+        </div>
+      </ng-template>
+    </p-toolbar>
+
+    <div class="surface-card table-card">
+      <div class="table-wrap">
+        <div class="table-overlay" *ngIf="isBusy">
+          <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+        </div>
+        <p-table #dt
+                 [dbset]="dbSet"
+                 [resizableColumns]="true"
+                 [scrollable]="true"
+                 scrollHeight="480px"
+                 styleClass="p-datatable-gridlines dynamic-table"
+                 [dataKey]="primaryKeyField"
+                 [expandedRowKeys]="expandedItemKeys"
+                 rowExpandMode="multiple"
+                 (onRowExpand)="onItemExpand($event.data)"
+                 (onRowCollapse)="onItemCollapse($event.data)"
+                 [metaKeySelection]="true"
+                 selectionMode="single"
+                 [(selection)]="selectedRecord"
+                 (sortFunction)="customSort($event)" [customSort]="true"
+                 [tableStyle]="{ 'min-width': minTableWidth }"
+                 [style.display]="'block'"
+                 [style.width.%]="100">
+          <ng-template pTemplate="header">
+            <tr>
+              <th class="expander-header" aria-label="Expand"></th>
+              <ng-container *ngFor="let field of displayFields">
+                <th *ngIf="isSortableField(field)" [pSortableColumn]="field.fieldName">
+                  <span class="column-title">{{ field.fieldName }}</span>
+                  <small class="column-type">{{ field.dataType }}</small>
+                  <p-sortIcon [field]="field.fieldName" />
+                </th>
+                <th *ngIf="!isSortableField(field)">
+                  <span class="column-title">{{ field.fieldName }}</span>
+                  <small class="column-type">{{ field.dataType }}</small>
+                </th>
+              </ng-container>
+              <th class="details-count-header">Details</th>
+              <th>Status</th>
+              <th class="actions-header">Actions</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-record let-expanded="expanded">
+            <tr [class.row-deleted]="isDeleted(record)"
+                [class.row-invalid]="hasRowErrors(record)"
+                [pSelectableRow]="record"
+                (dblclick)="onRowDoubleClick(record)">
+              <td class="expander-cell">
+                <button type="button" pButton pRipple
+                        class="p-button-rounded p-button-text p-button-sm expander-button"
+                        [pRowToggler]="record"
+                        [disabled]="!canExpand(record)"
+                        [attr.aria-expanded]="expanded"
+                        [attr.aria-label]="expanded ? 'Collapse item details' : 'Expand item details'"
+                        [pTooltip]="expanded ? 'Collapse details' : 'Expand details'"
+                        tooltipPosition="top"
+                        (click)="$event.stopPropagation()"
+                        (keydown)="onExpanderKeydown($event, record)">
+                  <i class="pi" [ngClass]="expanded ? 'pi-chevron-down' : 'pi-chevron-right'"></i>
+                </button>
+              </td>
+              <td *ngFor="let field of displayFields" [class.number-cell]="isNumericField(field)">
+                <ng-container [ngSwitch]="field.dataType">
+                  <p-tag *ngSwitchCase="'Bool'"
+                         [value]="record[field.fieldName] ? 'Yes' : 'No'"
+                         [severity]="record[field.fieldName] ? 'success' : 'secondary'"></p-tag>
+                  <span *ngSwitchDefault>{{ cellText(record, field) }}</span>
+                </ng-container>
+              </td>
+              <td class="number-cell details-count-cell">{{ detailsCount(record) }}</td>
+              <td>
+                <div class="status-cell">
+                  <p-tag *ngIf="statusLabel(record)" [value]="statusLabel(record)" [severity]="statusSeverity(record)"></p-tag>
+                  <i *ngIf="hasRowErrors(record)"
+                     class="pi pi-exclamation-circle error-icon"
+                     [pTooltip]="rowErrorText(record)"
+                     tooltipPosition="top"
+                     aria-label="Validation errors"></i>
+                </div>
+              </td>
+              <td>
+                <div class="flex align-items-center gap-1">
+                  <button pButton pRipple type="button" icon="pi pi-pencil"
+                          (click)="onEditRecord(record); $event.stopPropagation()"
+                          class="p-button-rounded p-button-text"
+                          [disabled]="isDeleted(record) || isSubmitting"
+                          aria-label="Edit record" pTooltip="Edit"></button>
+                  <button pButton pRipple type="button" icon="pi pi-trash"
+                          (click)="onDeleteRecord(record); $event.stopPropagation()"
+                          class="p-button-rounded p-button-text p-button-danger"
+                          [disabled]="isDeleted(record) || isSubmitting"
+                          aria-label="Delete record" pTooltip="Delete"></button>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="expandedrow" let-record>
+            <tr class="dynamic-details-row">
+              <td [attr.colspan]="displayFields.length + 4">
+                <div class="dynamic-details-container" role="region"
+                     [attr.aria-label]="'Details for item ' + recordLabel(record)">
+                  <div class="dynamic-details-loading" *ngIf="isItemDetailLoading(record)">
+                    <p-progressSpinner strokeWidth="4"></p-progressSpinner>
+                    <span>Loading details...</span>
+                  </div>
+                  <ng-container *ngIf="!isItemDetailLoading(record)">
+                    <div class="dynamic-details-error" *ngIf="detailError(record)">{{ detailError(record) }}</div>
+                    <ng-container *ngIf="!detailError(record)">
+                      <ng-container *ngIf="detailsView(record) as detailView">
+                        <p-table [dbset]="detailView"
+                                 dataKey="Id"
+                                 styleClass="p-datatable-gridlines dynamic-details-table"
+                                 [scrollable]="true"
+                                 scrollHeight="320px"
+                                 [tableStyle]="{ 'min-width': '28rem' }"
+                                 [style.display]="'block'"
+                                 [style.width.%]="100">
+                          <ng-template pTemplate="header">
+                            <tr>
+                              <th *ngFor="let field of detailDisplayFields">{{ detailColumnLabel(field.fieldName) }}</th>
+                              <th>Item</th>
+                            </tr>
+                          </ng-template>
+                          <ng-template pTemplate="body" let-detail>
+                            <tr>
+                              <td *ngFor="let field of detailDisplayFields" [class.number-cell]="isNumericField(field)">
+                                {{ cellText(detail, field) }}
+                              </td>
+                              <td>{{ detailParentName(detail) }}</td>
+                            </tr>
+                          </ng-template>
+                          <ng-template pTemplate="emptymessage">
+                            <tr>
+                              <td [attr.colspan]="detailDisplayFields.length + 1" class="empty-message">
+                                No details for this item.
+                              </td>
+                            </tr>
+                          </ng-template>
+                        </p-table>
+                      </ng-container>
+                    </ng-container>
+                  </ng-container>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr>
+              <td [attr.colspan]="displayFields.length + 4" class="empty-message">
+                {{ searchTerm ? 'No records match the search.' : 'No records found.' }}
+              </td>
+            </tr>
+          </ng-template>
+        </p-table>
+      </div>
+
+      <p-paginator (onPageChange)="onPageChange($event)"
+                   [first]="offset"
+                   [rows]="pageSize"
+                   [totalRecords]="totalCount"
+                   [rowsPerPageOptions]="[25, 50, 100]">
+      </p-paginator>
+    </div>
+
+    <div class="surface-card metadata-card">
+      <div class="metadata-header">
+        <div>
+          <h3 class="card-title">Runtime metadata</h3>
+          <p class="details-subtitle">
+            Field definitions received from <code>/api/dynamic/metadata</code>; table columns and dialog controls
+            are generated from them.
+          </p>
+        </div>
+        <button pButton pRipple type="button"
+                [icon]="showMetadata ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
+                [label]="showMetadata ? 'Hide metadata JSON' : 'Show metadata JSON'"
+                class="p-button-text" (click)="showMetadata = !showMetadata"></button>
+      </div>
+      <pre *ngIf="showMetadata" class="metadata-json">{{ metadataJson }}</pre>
+    </div>
+
+    <app-dynamic-record-dialog [(visible)]="dialogVisible"
+                               [item]="editItem"
+                               [mode]="dialogMode"
+                               [fields]="fields"
+                               (saved)="onDialogSaved($event)"
+                               (cancelled)="onDialogCancelled()"
+                               (deleteRequested)="onDialogDeleteRequested($event)">
+    </app-dynamic-record-dialog>
+
+    <app-dynamic-schema-dialog [(visible)]="schemaVisible"
+                               [fields]="fields"
+                               [busy]="schemaBusy"
+                               [errorMessage]="schemaError"
+                               (addField)="onAddField($event)"
+                               (removeField)="onRemoveField($event)"
+                               (resetSchema)="onResetSchema()">
+    </app-dynamic-schema-dialog>
+  </ng-template>
+</div>

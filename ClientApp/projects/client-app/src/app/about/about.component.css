@@ -1,0 +1,9 @@
+.about-card {
+  max-width: 760px;
+}
+
+.about-list {
+  margin: 0.75rem 0 1.25rem;
+  padding-left: 1.25rem;
+  line-height: 1.7;
+}
