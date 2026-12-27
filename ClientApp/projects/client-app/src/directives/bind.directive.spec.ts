@@ -1,4 +1,4 @@
-import { Component, NgModule } from "@angular/core";
+import { Component } from "@angular/core";
 import { TestBed, fakeAsync, flush } from "@angular/core/testing";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { BaseObject } from "jriapp-lib";
@@ -23,9 +23,10 @@ const scale: IConverter = {
 };
 
 @Component({
-  standalone: false,
+  standalone: true,
+  imports: [ReactiveFormsModule, BindDirective, DataSourceDirective],
   template: `<div [datasource]="model">
-    <input [formControl]="control" [bind]="'value'" bindMode="TwoWay"
+    <input [formControl]="control" bind bindPath="value" bindMode="TwoWay"
       [converter]="converter" [converterParam]="factor">
   </div>`
 })
@@ -36,19 +37,28 @@ class Host {
   factor = 2;
 }
 
-@NgModule({
-  declarations: [Host, BindDirective, DataSourceDirective],
-  imports: [ReactiveFormsModule]
+@Component({
+  standalone: true,
+  imports: [ReactiveFormsModule, BindDirective, DataSourceDirective],
+  template: `
+    <div [datasource]="folder">
+      <input [formControl]="name" bind bindPath="Name" bindMode="TwoWay" />
+      <input [formControl]="otherName" [bind]="other" bindPath="Name" bindMode="TwoWay" />
+    </div>
+  `
 })
-class HostModule {
+class BindingHost {
+  readonly folder = { Name: "Folder" };
+  readonly other = { Name: "Other" };
+  readonly name = new FormControl("");
+  readonly otherName = new FormControl("");
 }
 
 describe("BindDirective", () => {
   it("updates Angular form controls without clearing them on destruction", fakeAsync(() => {
-    TestBed.configureTestingModule({ imports: [HostModule] });
+    TestBed.configureTestingModule({ imports: [Host] });
     const fixture = TestBed.createComponent(Host);
     fixture.detectChanges();
-    // BindDirective creates its Binding through the deferred task queue.
     flush();
     const host = fixture.componentInstance;
     expect(host.control.value).toBe(6);
@@ -60,4 +70,18 @@ describe("BindDirective", () => {
     fixture.destroy();
     expect(host.control.value).toBe(20);
   }));
+
+  it("inherits the enclosing datasource for bare bind and respects explicit sources", () => {
+    TestBed.configureTestingModule({ imports: [BindingHost] });
+    const fixture = TestBed.createComponent(BindingHost);
+    fixture.detectChanges();
+    const host = fixture.componentInstance;
+    expect(host.name.value).toBe("Folder");
+    expect(host.otherName.value).toBe("Other");
+
+    host.name.setValue("Updated folder");
+    host.otherName.setValue("Updated other");
+    expect(host.folder.Name).toBe("Updated folder");
+    expect(host.other.Name).toBe("Updated other");
+  });
 });

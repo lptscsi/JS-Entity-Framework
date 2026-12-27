@@ -73,8 +73,6 @@ const AppThemePreset = {
 @NgModule({
   declarations: [
     AppComponent,
-    BindDirective,
-    DataSourceDirective,
     TableJriapDirective,
     PageNotFoundComponent,
     DbShellComponent,
@@ -96,6 +94,8 @@ const AppThemePreset = {
     AppRoutingModule,
     FormsModule,
     ReactiveFormsModule,
+    BindDirective,
+    DataSourceDirective,
     TableModule,
     PaginatorModule,
     ButtonModule,
