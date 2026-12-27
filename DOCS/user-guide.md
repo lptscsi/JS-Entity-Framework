@@ -139,7 +139,7 @@ budget warning (2.06 MB initial bundle vs the 2.00 MB budget; exit code 0).
 | Library tests | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` (341 specs) |
 | App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` (105 specs) |
 | Backend build | `dotnet build AngularTest.sln` |
-| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` (52 passed, 1 skipped) |
+| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` (53 passed, 1 skipped) |
 
 `ng lint` has no configured target; the `tslint.json` files are leftovers.
 
@@ -259,7 +259,8 @@ client, with **no generated TypeScript classes** for its service.
 - There are two `Expando`-typed sets built from runtime metadata:
   - parent **`DynamicItem`**: fixed system fields `Id`, `ModifiedDate` plus fields `Name`, `Quantity`, `Price`,
     `Active`, `LaunchDate`, and 8 seeded rows. Calculated field **`StockValue`** (`Decimal`, `Calculated`,
-    `dependentOn="Quantity,Price"`) is `Quantity * Price`.
+    `dependentOn="Quantity,Price"`) is `Quantity * Price`; the backend omits `StockValue` from parent metadata while
+    either `Quantity` or `Price` is removed from the schema.
   - child **`DynamicItemDetail`**: fixed `Id`, `ModifiedDate` plus `ItemId`, `Description`, `Quantity`, `UnitPrice`,
     and 10 seeded rows (parents `Delta Module` / Id 4 and `Eta Relay` / Id 7 intentionally have none). Calculated
     field **`LineTotal`** (`Decimal`, `Calculated`, `dependentOn="Quantity,UnitPrice"`) is `Quantity * UnitPrice`.
@@ -2277,12 +2278,12 @@ subgrid are implemented.
 |---|---|---|
 | Library specs | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` | 341 passed |
 | App specs | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` | 105 passed (48 existing + 34 dynamic + 23 Customers) |
-| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` | 52 passed, 1 skipped |
+| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` | 53 passed, 1 skipped |
 
 `PostgresTests` is skipped unless `JRIAPP_TEST_POSTGRES` is set to a connection string for a **local** PostgreSQL
 database named `jriapp_*` (it refuses anything else). Other tests need no database; `TestService` builds EF models
 in memory with the Npgsql provider. `RIAPP.DataService.Tests` references `RIAppDemo.BLL` for the dynamic demo tests
-(`DynamicMetadataTests.cs`: 10 tests covering metadata cache invalidation, parent/detail store schema/seed/reset/
+(`DynamicMetadataTests.cs`: 11 tests covering metadata cache invalidation, parent/detail store schema/seed/reset/
 legacy migration/commit/cascade, query helper for parent and detail rows, runtime metadata with two sets/association/
 navigation/calculated fields, and the validator). `ComplexTypeTests` compares generated TypeScript against snapshots in
 `ClientApp/projects/jriapp-lib/src/lib/jriapp_db/*.fixture.ts` and writes actual output to the test output folder —

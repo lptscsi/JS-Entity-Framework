@@ -10,6 +10,7 @@ using RIAppDemo.BLL.Models;
 using RIAppDemo.BLL.Validators;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 #nullable enable
@@ -87,14 +88,20 @@ namespace RIAppDemo.BLL.DataServices
                 }
             ];
 
-            AddSchemaFields(fields, _store.GetSchema());
-            fields.Add(new Field
+            IReadOnlyList<DynamicFieldInfo> schema = _store.GetSchema();
+            AddSchemaFields(fields, schema);
+            bool hasQuantity = schema.Any(f => f.Name == "Quantity");
+            bool hasPrice = schema.Any(f => f.Name == "Price");
+            if (hasQuantity && hasPrice)
             {
-                fieldName = "StockValue",
-                dataType = DataType.Decimal,
-                fieldType = FieldType.Calculated,
-                dependentOn = "Quantity,Price"
-            });
+                fields.Add(new Field
+                {
+                    fieldName = "StockValue",
+                    dataType = DataType.Decimal,
+                    fieldType = FieldType.Calculated,
+                    dependentOn = "Quantity,Price"
+                });
+            }
 
             DbSetInfo dbSetInfo = new(DBSET_NAME, fields)
             {

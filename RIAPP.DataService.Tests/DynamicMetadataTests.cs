@@ -522,6 +522,38 @@ public class DynamicMetadataTests
     }
 
     [Fact]
+    public void RemovingCalculatedFieldDependencyKeepsMetadataValid()
+    {
+        DynamicStore store = CreateStore();
+        using DynamicDataService service = CreateDynamicService(store);
+
+        service.RemoveField("Price");
+        MetadataResult removed = service.ServiceGetMetadata();
+        DbSetInfo dbSet = removed.dbSets.Single(s => s.dbSetName == DynamicDataService.DBSET_NAME);
+        Assert.DoesNotContain(dbSet.fieldInfos, f => f.fieldName == "Price");
+        Assert.DoesNotContain(dbSet.fieldInfos, f => f.fieldName == "StockValue");
+        Assert.Equal(
+            ["Id", "ModifiedDate", "Name", "Quantity", "Active", "LaunchDate", "Details"],
+            dbSet.fieldInfos.Select(f => f.fieldName));
+        foreach (Field field in dbSet.fieldInfos.Where(f => f.fieldType == FieldType.Calculated))
+        {
+            foreach (string dependency in (field.dependentOn ?? "").Split(",", StringSplitOptions.RemoveEmptyEntries))
+            {
+                Assert.Contains(dbSet.fieldInfos, f => f.fieldName == dependency);
+            }
+        }
+
+        service.AddField(new DynamicFieldInfo { Name = "Price", DataType = "Decimal", IsNullable = true });
+        MetadataResult restored = service.ServiceGetMetadata();
+        Field stockValue = restored.dbSets
+            .Single(s => s.dbSetName == DynamicDataService.DBSET_NAME)
+            .fieldInfos
+            .Single(f => f.fieldName == "StockValue");
+        Assert.Equal(FieldType.Calculated, stockValue.fieldType);
+        Assert.Equal("Quantity,Price", stockValue.dependentOn);
+    }
+
+    [Fact]
     public void QueryHelperFiltersAndSortsDetailRowsByItemId()
     {
         DynamicStore store = CreateStore();

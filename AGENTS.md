@@ -40,8 +40,8 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 ### .NET — repo root
 
 - `dotnet build AngularTest.sln` — clean apart from the existing nullable warnings in `RIAppDemo.BLL`.
-- `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — **52 passed, 1 skipped**
-  (`PostgresTests`). The dynamic demo tests (`DynamicMetadataTests.cs`, 10 tests) cover metadata cache
+- `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — **53 passed, 1 skipped**
+  (`PostgresTests`). The dynamic demo tests (`DynamicMetadataTests.cs`, 11 tests) cover metadata cache
   invalidation, `DynamicStore` persistence/schema mutations, detail table seed/reset/legacy migration/commit/cascade,
   `DynamicQueryHelper` for parent and detail rows, runtime metadata with two sets/association/calculated fields and
   the `Expando` validator; the test project references `RIAppDemo.BLL` for those tests. `ComplexTypeTests`
@@ -203,7 +203,9 @@ reverse-proxies `/api` to the backend.
   singleton `DynamicStore` (JSON file `Application/App_Data/dynamic-demo.json`, gitignored). It has two
   `Expando`-typed sets: parent `DynamicItem` (fixed `Id`/`ModifiedDate` + schema fields `Name`, `Quantity`, `Price`,
   `Active`, `LaunchDate`, 8 seeded rows, client-calculated `StockValue = Quantity * Price` with
-  `dependentOn="Quantity,Price"`) and child `DynamicItemDetail` (fixed `Id`/`ModifiedDate` + fixed schema fields
+  `dependentOn="Quantity,Price"`; `StockValue` is omitted from parent metadata when either `Quantity` or `Price` is
+  removed from the schema (so calculated dependencies always reference existing fields), and returns when both fields
+  exist again) and child `DynamicItemDetail` (fixed `Id`/`ModifiedDate` + fixed schema fields
   `ItemId`, `Description`, `Quantity`, `UnitPrice`, client-calculated `LineTotal = Quantity * UnitPrice`, 10 seeded
   rows including zero-detail parents `Delta Module` (Id 4) and `Eta Relay` (Id 7)). Association
   `DynamicItemDetail_DynamicItem` links `DynamicItem.Id` -> `DynamicItemDetail.ItemId` with `childToParentName="Item"`,
