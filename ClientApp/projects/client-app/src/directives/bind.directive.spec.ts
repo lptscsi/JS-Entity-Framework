@@ -54,6 +54,20 @@ class BindingHost {
   readonly otherName = new FormControl("");
 }
 
+@Component({
+  standalone: true,
+  imports: [ReactiveFormsModule, BindDirective, DataSourceDirective],
+  template: `
+    <div [datasource]="folder">
+      <input [formControl]="name" bind="Name" bindMode="TwoWay" />
+    </div>
+  `
+})
+class LegacyBindingHost {
+  readonly folder = { Name: "Folder" };
+  readonly name = new FormControl("");
+}
+
 describe("BindDirective", () => {
   it("updates Angular form controls without clearing them on destruction", fakeAsync(() => {
     TestBed.configureTestingModule({ imports: [Host] });
@@ -83,5 +97,16 @@ describe("BindDirective", () => {
     host.otherName.setValue("Updated other");
     expect(host.folder.Name).toBe("Updated folder");
     expect(host.other.Name).toBe("Updated other");
+  });
+
+  it("supports legacy bind='Path' syntax with the enclosing datasource", () => {
+    TestBed.configureTestingModule({ imports: [LegacyBindingHost] });
+    const fixture = TestBed.createComponent(LegacyBindingHost);
+    fixture.detectChanges();
+    const host = fixture.componentInstance;
+    expect(host.name.value).toBe("Folder");
+
+    host.name.setValue("Updated legacy folder");
+    expect(host.folder.Name).toBe("Updated legacy folder");
   });
 });

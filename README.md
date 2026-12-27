@@ -118,7 +118,7 @@ The client-side DbContext consumes the server endpoints exposed by the RIA servi
 ```html
 <!-- Example of structural data binding mapping on client fields -->
 <form [formGroup]="customerForm" [datasource]="customer" (ngSubmit)="save()">
-  <input formControlName="firstName" bind="CustomerName.FirstName" bindMode="TwoWay" />
+  <input formControlName="firstName" bind bindPath="CustomerName.FirstName" bindMode="TwoWay" />
 </form>
 <button type="button" (click)="customerService.submit()">Submit Single Transaction</button>
 ```

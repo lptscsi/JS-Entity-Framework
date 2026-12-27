@@ -137,7 +137,7 @@ budget warning (2.06 MB initial bundle vs the 2.00 MB budget; exit code 0).
 | Build app (dev) | `cd ClientApp; npx ng build ClientApp` |
 | Build app (production) | `cd ClientApp; npx ng build ClientApp --configuration production` |
 | Library tests | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` (341 specs) |
-| App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` (99 specs) |
+| App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` (101 specs) |
 | Backend build | `dotnet build AngularTest.sln` |
 | Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` (52 passed, 1 skipped) |
 
@@ -929,35 +929,41 @@ The view has its own `currentItem` and paging. Use `ChildDataView` (above) for p
 
 ### 4.6 Angular integration: directives and converters
 
-The demo app declares two directives in `AppModule`:
+The demo app provides two standalone directives (imported by `AppModule` and by components that use them):
 
-- `[datasource]="item"` (`DataSourceDirective`) — exposes the source object to child `[bind]` directives and
-  notifies them when the source reference changes (`changes$`).
-- `[bind]="path"` (`BindDirective`) — two-way binding between an Angular `NgControl` (`formControlName`,
-  `[formControl]` or `[(ngModel)]`) and a path on the `[datasource]` object. Requires an Angular forms control
-  (`NgControl`) on the same element.
+- `[datasource]="item"` (`DataSourceDirective`) — exposes the source object to child bindings and notifies them
+  when the source reference changes (`changes$`).
+- `BindDirective` — two-way binding between an Angular `NgControl` (`formControlName`, `[formControl]` or
+  `[(ngModel)]`) and a path on the binding source. Requires an Angular forms control (`NgControl`) on the same
+  element.
+  - **Explicit form:** bare `bind` + `bindPath="Field"` inherits the enclosing `[datasource]`; `[bind]="source"`
+    + `bindPath="Field"` binds an explicit source object. If `bindPath` is omitted, the path falls back to the
+    Angular control name.
+  - **Legacy shorthand:** `bind="Field"` (without `bindPath`) is still supported and resolves the path against the
+    enclosing `[datasource]`; existing dialog templates use this form.
 
 ```html
 <form [formGroup]="productForm" [datasource]="item" (ngSubmit)="save()" novalidate>
-  <input id="product-name" pInputText formControlName="Name" bind="Name" bindMode="TwoWay"
+  <input id="product-name" pInputText formControlName="Name" bind bindPath="Name" bindMode="TwoWay"
          maxlength="50" autocomplete="off" />
 
-  <input id="product-price" pInputText formControlName="ListPrice" bind="ListPrice" bindMode="TwoWay"
-         [converter]="decimalConverter" inputmode="decimal" />
+  <input id="product-price" pInputText formControlName="ListPrice" bind bindPath="ListPrice"
+         bindMode="TwoWay" [converter]="decimalConverter" inputmode="decimal" />
 
   <input id="product-sell-start" type="date" class="p-inputtext" formControlName="SellStartDate"
-         bind="SellStartDate" bindMode="TwoWay" [converter]="dateConverter" />
+         bind bindPath="SellStartDate" bindMode="TwoWay" [converter]="dateConverter" />
 </form>
 ```
 
 `bindMode` values: `OneTime`, `OneWay` (default), `TwoWay`, `BackWay`. For nested complex properties, use dotted
-paths (`bind="CustomerName.FirstName"`, `bind="CustomerName.Contact.Phone"`). Each input still needs its own
-unique `formControlName` because Angular forms controls are per-field; `BindDirective` syncs that control with
-the entity path and forwards validation errors to the control.
+paths (`bindPath="CustomerName.FirstName"` / legacy `bind="CustomerName.FirstName"`,
+`bindPath="CustomerName.Contact.Phone"`). Each input still needs its own unique `formControlName` because Angular
+forms controls are per-field; `BindDirective` syncs that control with the entity path and forwards validation errors
+to the control.
 
-> `BindDirective` creates its `Binding` asynchronously through `Utils.queue.enque` (`setTimeout(0)`). In unit
-> tests call `tick()` after initializing the component before asserting bound values or `http.expectOne(...)`.
-> `BindDirective` is `standalone: false` and must be declared in an NgModule.
+> `BindDirective` creates its `Binding` synchronously in `ngOnInit` (no `Utils.queue` deferral), so binding tests
+> can assert immediately after `fixture.detectChanges()`. Both `BindDirective` and `DataSourceDirective` are
+> standalone; import them in `imports` (for NgModule apps import them in `AppModule.imports`).
 
 #### Converters
 
@@ -987,7 +993,7 @@ export const trimConverter: IConverter = {
 ```
 
 ```html
-<input pInputText formControlName="Name" bind="Name" bindMode="TwoWay" [converter]="trimConverter" />
+<input pInputText formControlName="Name" bind bindPath="Name" bindMode="TwoWay" [converter]="trimConverter" />
 ```
 
 The converters are used for text/number/date inputs; `BindDirective` converts in both directions. For
@@ -2269,7 +2275,7 @@ subgrid are implemented.
 | Suite | Command | Current result |
 |---|---|---|
 | Library specs | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` | 341 passed |
-| App specs | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` | 99 passed (42 existing + 34 dynamic + 23 Customers) |
+| App specs | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` | 101 passed (44 existing + 34 dynamic + 23 Customers) |
 | Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` | 52 passed, 1 skipped |
 
 `PostgresTests` is skipped unless `JRIAPP_TEST_POSTGRES` is set to a connection string for a **local** PostgreSQL
@@ -2283,11 +2289,14 @@ copy it back after an intentional generator change.
 
 ### Angular test notes
 
-- Specs use `fakeAsync`. Framework work queued through `Utils.queue.enque` (HTTP requests, submits,
-  `BindDirective` setup) runs on `setTimeout(0)`; call `tick()` before asserting and drain timers with
-  `tick()`/`flush()` to avoid "N timer(s) still in the queue". The library's `projects/jriapp-lib/src/test.ts`
-  resets the shared `Utils.queue` after each spec (the app test entry loads `zone.js/testing` via `src/test.ts`).
+- Specs use `fakeAsync`. Framework work queued through `Utils.queue.enque` (HTTP requests, submits) runs on
+  `setTimeout(0)`; call `tick()` before asserting and drain timers with `tick()`/`flush()` to avoid "N timer(s)
+  still in the queue". The library's `projects/jriapp-lib/src/test.ts` resets the shared `Utils.queue` after each
+  spec (the app test entry loads `zone.js/testing` via `src/test.ts`). `BindDirective` creates its `Binding`
+  synchronously in `ngOnInit` and is standalone; see `directives/bind.directive.spec.ts`.
 - Components/directives declared in an `NgModule` must be `standalone: false` (Angular 19 defaults to standalone).
+  `BindDirective` and `DataSourceDirective` are standalone and imported in `AppModule.imports`; `TableJriapDirective`
+  remains NgModule-declared.
 - `jriapp-lib` has no global configuration or debug diagnostics: `jriapp_config`, `Config`, `DebugLevel`, `IConfig`,
   `JRIAppConfig`, `DEBUG_LEVEL` and `DEBUG`/`Utils.debug` (`utils/debug.ts`) were removed, and debug call sites were
   stripped from binding/event helpers. `index.html` and `main.ts` define no JRIApp config global.
@@ -2365,7 +2374,7 @@ PrimeNG. Use this mapping when reading the old guide:
 | `jriapp_shared.js` / `jriapp.js` / `jriapp_db.js` / `jriapp_ui.js` / `jriapp_langs.js` script bundles loaded with RequireJS | Angular workspace `ClientApp/` with npm packages; `jriapp-lib` (`jriapp_shared`, `jriapp_db`, `lang`) built by ng-packagr and imported as `import { ... } from 'jriapp-lib'`. No `jriapp_ui` bundle, no jQuery/Bootstrap/QTip/RequireJS/AMD. |
 | `Application`, `Bootstrap`, `Command`, element views, data templates, data contents (`dynacontent`), MVVM view models | Not present. Use Angular components, services, Router, RxJS, Angular forms and PrimeNG 19 components. |
 | `DataGrid`, `StackPanel`, `ListBox`, `DataForm` controls | Not present. Demo uses PrimeNG `p-table` with `TableJriapDirective` (`p-table[dbset]`), `p-paginator`, `p-dialog` + Angular reactive forms, `p-select`, `p-toggleswitch`, `p-tree`, `p-tabs`, `p-toolbar`, toasts/confirm dialogs. |
-| `Binding` class + `data-bind` HTML attributes | `BindDirective` (`[bind]`, `[bindMode]`, `[converter]`, `[converterParam]`) used with Angular `NgControl` inside an element carrying `[datasource]` (`DataSourceDirective`). `Binding` remains available as a library class. |
+| `Binding` class + `data-bind` HTML attributes | `BindDirective` (`[bind]`/`bindPath`, `[bindMode]`, `[converter]`, `[converterParam]`) used with Angular `NgControl` inside an element carrying `[datasource]` (`DataSourceDirective`); legacy `bind="Path"` is also supported. `Binding` remains available as a library class. |
 | `DataServiceController` with `[ActionName]` and `ValidateAntiForgeryToken` | Attribute-routed controller `DataServiceController<TService>` with `[Route("api/...")]` and `/metadata`, `/permissions`, `/query`, `/save`, `/refresh`, `/invoke`, `/ts`, `/xaml`, `/csharp`, `/code/{lang?}`; no antiforgery attributes. |
 | `IDomainService` with `ServiceRefreshRow(RefreshInfo)` / `ChangeSet` types | Same interface shape with current names: `ServiceRefreshRow(RefreshRequest)`, `ChangeSetRequest`/`ChangeSetResponse`, `RefreshRequest`/`RefreshResponse`, `InvokeRequest`/`InvokeResponse`, `QueryRequest`/`QueryResponse`, `MetadataResult`, `Permissions`. |
 | `DbContext<DbSets, ISvcMethods, IAssocs>` (old generic order) | `DbContext<TMethods, TAssoc, TDbSets>`; generated contexts use `DbContext<ISvcMethods, IAssocs, DbSets>`. `DbContext` is abstract; `initialize({ serviceUrl, http })` (no `permissions` parameter; permissions are not fetched automatically). |

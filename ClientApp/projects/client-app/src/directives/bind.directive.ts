@@ -62,16 +62,18 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
 
   /** Object that supplies the value at the binding path. */
   get dataSource(): any {
-    // Angular passes an empty string for a bare bind attribute.
-    if (this.localDataSource == null || this.localDataSource === "") {
-      return this.dataSourceDirective?.datasource() ?? null;
-    }
-    else {
+    if (this.hasExplicitDataSource) {
       return this.localDataSource;
     }
+    // Angular passes an empty string for a bare bind attribute.
+    return this.dataSourceDirective?.datasource() ?? null;
   }
 
-  /** Source supplied directly to this control. */
+  /**
+   * Source supplied directly to this control. A non-empty string without a
+   * `bindPath` is treated as a legacy property path using the enclosing
+   * datasource.
+   */
   @Input('bind') localDataSource: any | null = null;
 
   /** Property path to read or update on the source. */
@@ -143,7 +145,7 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
   private bindDataSource(): Binding {
     let bindInfo: TBindingInfo = {
       targetPath: "value",
-      sourcePath: this.path || this.controlName || undefined,
+      sourcePath: this.resolvedPath || undefined,
       source: this.dataSource,
       target: this.target,
       mode: this.mode,
@@ -153,5 +155,23 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
     const bindOptions = getBindingOptions(bindInfo, this.target!, this.dataSource);
 
     return new Binding(bindOptions);
+  }
+
+  private get hasExplicitDataSource(): boolean {
+    if (this.localDataSource == null || this.localDataSource === "") {
+      return false;
+    }
+    // Legacy `bind="Field"` syntax: a string without `bindPath` is a property path.
+    return !(typeof this.localDataSource === "string" && !this.path);
+  }
+
+  private get resolvedPath(): string | null {
+    if (this.path) {
+      return this.path;
+    }
+    if (typeof this.localDataSource === "string" && this.localDataSource.length > 0) {
+      return this.localDataSource;
+    }
+    return this.controlName;
   }
 }
