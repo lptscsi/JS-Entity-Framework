@@ -1,5 +1,6 @@
-import { Directive, forwardRef, InjectionToken, input, effect, OnDestroy } from "@angular/core";
-import { Subject } from "rxjs";
+import { Directive, forwardRef, InjectionToken, input } from "@angular/core";
+import { toObservable } from "@angular/core/rxjs-interop";
+import { Observable } from "rxjs";
 
 /** Injection token for the enclosing data source directive. */
 export const DATASOURCE = new InjectionToken<DataSourceDirective>(
@@ -19,22 +20,14 @@ export const datasourceBinding: any = {
   selector: "[datasource]",
   providers: [datasourceBinding]
 })
-export class DataSourceDirective implements OnDestroy {
-  /** Notifies subscribers when the source changes. */
-  readonly changes$ = new Subject<any>();
+export class DataSourceDirective {
+  /** Object exposed to descendant bindings. Assign a new source to update them. */
+  readonly datasource = input.required<any>();
+
+  /** Emits the current data source whenever the signal input changes. */
+  readonly changes$: Observable<any>;
 
   constructor() {
-    effect(() => {
-      this.changes$.next(this.datasource());
-    });
-  }
-
-  /** Object exposed to descendant bindings. Assign a new source to update them. */
-  datasource = input.required<any>();
-
-  /** Releases subscriptions when Angular removes the directive. */
-  ngOnDestroy() {
-    this.changes$.next({});
-    this.changes$.complete();
+    this.changes$ = toObservable(this.datasource);
   }
 }
