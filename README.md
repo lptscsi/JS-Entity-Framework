@@ -12,8 +12,8 @@ This implementation uses **Microsoft SQL Server** running the standard **Adventu
 
 * **Client-Side DbContext:** Full support for tracking entities, data modifications, and operational states natively in the browser.
 * **Unit of Work Pattern:** Modify multiple records across detached data models or distinct forms, then **reject or submit updates in a single transaction**.
-* **Two-Way Data Binding:** Seamlessly synchronize HTML form inputs with Entity properties using custom Angular directives.
-* **Component UI Ready:** Validated to support data editing and change tracking on advanced table components like **PrimeNG DataTables**.
+* **Two-Way Data Binding:** Seamlessly synchronize HTML form inputs with Entity properties using the `[bind]` / `[datasource]` Angular directives.
+* **Component UI Ready:** Validated with PrimeNG 19 `p-table` components for data editing, change tracking, and nested detail grids.
 
 ## Repository Architecture Breakdown
 
@@ -27,18 +27,19 @@ The project follows a clean **Decoupled Architecture** split across distinct lay
 * **`RIAPP.DataService.EFCore/`**: The specialized extension package providing a robust translation bridge between the RIA transport layer and Entity Framework Core.
 
 ### 🏢 Demo Enterprise Application Layers (C#)
-* **`Application/`**: ASP.NET Core host that exposes the data services as an HTTP API (`/api/demo`, `/api/folders`). It does not embed or launch the frontend.
+* **`Application/`**: ASP.NET Core host that exposes the data services as an HTTP API (`/api/demo`, `/api/folders`, and `/api/dynamic`). It does not embed or launch the frontend.
 * **`RIAppDemo.DAL/`**: Data Access Layer containing the EF Core context maps, database model scaffoldings, and configurations for the **AdventureWorksLT** database.
-* **`RIAppDemo.BLL/`**: Business Logic Layer containing data services, domain logic domain operations, custom validation rules, and the actual query processing endpoints.
+* **`RIAppDemo.BLL/`**: Business Logic Layer containing data services, domain logic operations, custom validation rules, query processing endpoints, and the runtime-metadata dynamic demo (persisted to `Application/App_Data/dynamic-demo.json`).
 * **`Extensions.Logging.RollingFile/`**: Dedicated diagnostics module enabling safe server-side file rolling logs to trace incoming transaction sets.
 
 ## Prerequisites
 
 Before running the project, ensure you have the following installed:
-* [Node.js](https://nodejs.org) (LTS version)
-* [.NET 9.0 SDK](https://microsoft.com) or later
-* [Microsoft SQL Server](https://microsoft.com) (Express, LocalDB, or Standard instance)
-* [SQL Server Management Studio (SSMS)](https://microsoft.com)
+* [Node.js](https://nodejs.org) (LTS version) and npm
+* [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
+* [Microsoft SQL Server](https://www.microsoft.com/sql-server) (Express, LocalDB, or Standard instance)
+* [SQL Server Management Studio (SSMS)](https://learn.microsoft.com/ssms/) for restoring the demo database
+* [Google Chrome](https://www.google.com/chrome/) for running the Karma unit tests
 
 ## Getting Started
 
@@ -59,7 +60,7 @@ The backend is a standalone HTTP API. From the repository root:
 ```bash
 dotnet run --project Application
 ```
-It listens on `https://localhost:5001` (see `Application/Properties/launchSettings.json`).
+It listens on `https://localhost:5001` and `http://localhost:5000` (see `Application/Properties/launchSettings.json`); the frontend dev proxy targets `https://127.0.0.1:5001`. The backend serves API routes only (`/` is not a web page).
 
 ### 3. Install Client Dependencies
 The frontend lives in its own workspace. Navigate to the `ClientApp` directory and restore npm dependencies:
@@ -69,17 +70,20 @@ npm install
 ```
 
 ### 4. Build the Framework Library
-Compile the underlying `jriapp-lib` library via the Angular CLI before running the main app (it must be rebuilt after every change under `projects/jriapp-lib/`):
+Compile the underlying `jriapp-lib` library via the Angular CLI before building or serving the main app (it must be rebuilt after every change under `projects/jriapp-lib/`):
 ```bash
-ng build jriapp-lib
+cd ClientApp
+npx ng build jriapp-lib
 ```
+If you start the app with `npm start`, its `prestart` script runs this build automatically. Do not run `ng build jriapp-lib` while `ng serve` is running — ng-packagr recreates `dist/jriapp-lib` and can break the running dev server; restart `npm start` if that happens.
 
 ### 5. Start the Frontend
 Start the Angular development server:
 ```bash
+cd ClientApp
 npm start
 ```
-Open `http://localhost:4200`. The frontend is not served or launched by the backend, so it must be started explicitly. Its development server forwards `/api` requests to the backend (see `ClientApp/proxy.conf.json`), so both processes have to be running.
+Open `http://127.0.0.1:4200` (the root redirects to `/db` → `/db/products`). The frontend is not served or launched by the backend, so it must be started explicitly. Its development server forwards `/api` requests to the backend (see `ClientApp/proxy.conf.json`), so both processes have to be running. The dev server host and proxy target are pinned to `127.0.0.1` on purpose (Node may resolve `localhost` to `[::1]` and connections to `[::1]` can fail in restricted environments).
 
 ## Architectural Design Pattern
 
@@ -109,12 +113,14 @@ public class AdventureWorksContext : DbContext
 ```
 
 ### 2. Frontend Consumption (Angular)
-The JRIApp DB component consumes the server endpoint exposed by the RIA service layer to populate properties seamlessly. Data elements utilize specialized properties to mirror state tracking instantly:
+The client-side DbContext consumes the server endpoints exposed by the RIA service layer to populate entity properties seamlessly. Data elements utilize specialized properties to mirror state tracking instantly:
 
 ```html
 <!-- Example of structural data binding mapping on client fields -->
-<input [myBindDirective]="customer.FirstName" />
-<button (click)="dbContext.submitChanges()">Submit Single Transaction</button>
+<form [formGroup]="customerForm" [datasource]="customer" (ngSubmit)="save()">
+  <input formControlName="firstName" bind="CustomerName.FirstName" bindMode="TwoWay" />
+</form>
+<button type="button" (click)="customerService.submit()">Submit Single Transaction</button>
 ```
 
 ## License
