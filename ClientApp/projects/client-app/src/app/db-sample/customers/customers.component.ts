@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { BehaviorSubject, Observable, Subject, Subscription } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { ConfirmationService, MessageService, SortEvent } from 'primeng/api';
@@ -68,13 +68,56 @@ export class CustomersComponent implements OnInit, OnDestroy {
   private sortState: { field: string; order: number } | null = null;
   private readonly searchSubject = new Subject<string>();
   private readonly subs = new Subscription();
+  private pendingKeyboardCustomer: Customer | null = null;
+  private tableWrapEl: HTMLElement | null = null;
 
   constructor(
     private readonly customerService: CustomerService,
     private readonly confirmService: ConfirmationService,
     private readonly messageService: MessageService,
-    private readonly cdr: ChangeDetectorRef
+    private readonly cdr: ChangeDetectorRef,
+    private readonly ngZone: NgZone
   ) { }
+
+  @ViewChild('customersTableWrap')
+  set customersTableWrap(ref: ElementRef<HTMLElement> | undefined) {
+    this.detachTableWrapListeners();
+    this.tableWrapEl = ref?.nativeElement ?? null;
+    if (this.tableWrapEl) {
+      this.ngZone.runOutsideAngular(() => {
+        this.tableWrapEl!.addEventListener('keydown', this.tableKeydownCapture, true);
+        this.tableWrapEl!.addEventListener('keyup', this.tableKeyupCapture, true);
+        this.tableWrapEl!.addEventListener('focusout', this.tableFocusoutCapture, true);
+      });
+    }
+  }
+
+  private readonly tableKeydownCapture = (event: KeyboardEvent): void => {
+    if (this.handleCustomerGridKeydown(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
+  private readonly tableKeyupCapture = (event: KeyboardEvent): void => {
+    this.onCustomerGridKeyup(event);
+  };
+
+  private readonly tableFocusoutCapture = (event: FocusEvent): void => {
+    const next = event.relatedTarget as Node | null;
+    if (!next || !this.tableWrapEl?.contains(next)) {
+      this.commitPendingKeyboardSelection();
+    }
+  };
+
+  private detachTableWrapListeners(): void {
+    if (!this.tableWrapEl) {
+      return;
+    }
+    this.tableWrapEl.removeEventListener('keydown', this.tableKeydownCapture, true);
+    this.tableWrapEl.removeEventListener('keyup', this.tableKeyupCapture, true);
+    this.tableWrapEl.removeEventListener('focusout', this.tableFocusoutCapture, true);
+  }
 
   async ngOnInit(): Promise<void> {
     const initialized = new BehaviorSubject<boolean>(false);
@@ -129,6 +172,8 @@ export class CustomersComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.detachTableWrapListeners();
+    this.pendingKeyboardCustomer = null;
     try {
       this.customerService.dbSet.objEvents.offNS(this.uniqueID);
     }
@@ -270,37 +315,57 @@ export class CustomersComponent implements OnInit, OnDestroy {
   /**
    * ArrowUp/ArrowDown move the selection through the customer grid, scroll the focused row into view and
    * refresh the sales-order detail grid (through the debounced selection handler).
+   *
+   * The native capture listeners are attached outside Angular's zone so auto-repeat keydowns only move
+   * DOM focus/scroll without triggering a full change-detection pass. Repeated keys are committed to
+   * `selectedCustomer` on keyup (or when focus leaves the grid); single presses still update immediately.
    */
   onCustomerGridKeydown(event: KeyboardEvent): void {
+    if (this.handleCustomerGridKeydown(event)) {
+      event.preventDefault();
+    }
+  }
+
+  onCustomerGridKeyup(event: KeyboardEvent): void {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
       return;
     }
+    this.commitPendingKeyboardSelection();
+  }
+
+  private handleCustomerGridKeydown(event: KeyboardEvent): boolean {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return false;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey || this.dialogVisible) {
-      return;
+      return false;
     }
     const target = event.target as HTMLElement | null;
     if (!target || typeof target.closest !== 'function') {
-      return;
+      return false;
     }
     if (target.closest('input, textarea, select, [contenteditable="true"]')) {
-      return;
+      return false;
     }
     const targetRow = target.closest('tr.p-datatable-selectable-row') as HTMLElement | null;
     if (!targetRow) {
-      return;
+      return false;
     }
     const items = this.customersView.items;
     if (!items || items.length === 0) {
-      return;
+      return false;
     }
     const host = event.currentTarget as HTMLElement | null;
     const rows = host
       ? Array.from(host.querySelectorAll('tr.p-datatable-selectable-row')) as HTMLElement[]
       : [];
     const selected = this.selectedCustomer;
-    let currentIndex = selected
-      ? items.findIndex(item => item === selected || (!!item._key && item._key === selected._key))
-      : -1;
+    let currentIndex = rows.indexOf(targetRow);
+    if (currentIndex < 0) {
+      currentIndex = selected
+        ? items.findIndex(item => item === selected || (!!item._key && item._key === selected._key))
+        : -1;
+    }
     if (currentIndex < 0) {
       currentIndex = rows.indexOf(targetRow);
     }
@@ -313,25 +378,48 @@ export class CustomersComponent implements OnInit, OnDestroy {
     }
     const next = items[nextIndex];
     if (!next) {
-      return;
+      return false;
     }
-    event.preventDefault();
     const alreadySelected = selected === next || (!!selected && !!next._key && selected._key === next._key);
-    if (!alreadySelected) {
-      this.onCustomerSelected(next);
+    if (event.repeat) {
+      this.pendingKeyboardCustomer = alreadySelected ? null : next;
+    }
+    else {
+      this.pendingKeyboardCustomer = null;
+      if (!alreadySelected) {
+        this.ngZone.run(() => this.onCustomerSelected(next));
+      }
     }
     const row = rows[nextIndex];
     if (row) {
       try {
-        row.focus({ preventScroll: true });
+        if (document.activeElement !== row) {
+          row.focus({ preventScroll: true });
+        }
       }
       catch {
-        row.focus();
+        if (document.activeElement !== row) {
+          row.focus();
+        }
       }
       if (typeof row.scrollIntoView === 'function') {
         row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     }
+    return true;
+  }
+
+  private commitPendingKeyboardSelection(): void {
+    const pending = this.pendingKeyboardCustomer;
+    if (!pending) {
+      return;
+    }
+    this.pendingKeyboardCustomer = null;
+    const selected = this.selectedCustomer;
+    if (selected === pending || (!!selected && !!pending._key && selected._key === pending._key)) {
+      return;
+    }
+    this.ngZone.run(() => this.onCustomerSelected(pending));
   }
 
   onCustomerUnselected(): void {

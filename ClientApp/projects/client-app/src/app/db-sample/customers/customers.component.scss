@@ -73,6 +73,12 @@
   cursor: pointer;
 }
 
+.customers-table ::ng-deep .p-datatable-tbody > tr.p-datatable-selectable-row:focus {
+  background-color: var(--p-datatable-row-selected-background, var(--p-primary-50, #eff6ff));
+  color: var(--p-datatable-row-selected-color, var(--p-primary-color, #1d4ed8));
+  outline: none;
+}
+
 .customers-table ::ng-deep .p-datatable-tbody > tr.row-deleted td {
   text-decoration: line-through;
   color: var(--text-color-secondary, #6b7280);

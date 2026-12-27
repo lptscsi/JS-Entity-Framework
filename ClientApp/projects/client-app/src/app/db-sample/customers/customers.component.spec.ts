@@ -134,11 +134,16 @@ function createComponent(hasChanges = false) {
     markForCheck: () => undefined,
     detectChanges: () => undefined
   } as unknown as ChangeDetectorRef;
+  const ngZone = {
+    run: (fn: () => any) => fn(),
+    runOutsideAngular: (fn: () => any) => fn()
+  } as any;
   const component = new CustomersComponent(
     stub as CustomerService,
     confirmService,
     messageService,
-    cdr
+    cdr,
+    ngZone
   );
   return {
     component, stub, confirmService, messageService, changeCount$, isSubmitting$,
@@ -451,6 +456,61 @@ describe('CustomersComponent', () => {
     const otherKey = makeEvent('Enter', 2);
     component.onCustomerGridKeydown(otherKey);
     expect(otherKey.preventDefault).not.toHaveBeenCalled();
+    component.ngOnDestroy();
+  });
+
+  it('defers repeated arrow-key selection until keyup and keeps focus scrolling responsive', async () => {
+    const { component, stub } = createComponent();
+    await component.ngOnInit();
+    const customers = [
+      makeCustomer('Ada Lovelace', { CustomerId: 24 }),
+      makeCustomer('Grace Hopper', { CustomerId: 25 }),
+      makeCustomer('Alan Turing', { CustomerId: 26 })
+    ];
+    stub.customersView.items = customers;
+    component.selectedCustomer = customers[1];
+    stub.loadSalesOrdersForCustomer.calls.reset();
+    const rows = customers.map(() => ({
+      focus: jasmine.createSpy('focus'),
+      scrollIntoView: jasmine.createSpy('scrollIntoView')
+    }));
+    const host: any = { querySelectorAll: () => rows };
+    const makeEvent = (key: string, rowIndex: number, repeat = false) => {
+      const target: any = {
+        closest: (selector: string) => {
+          if (selector === 'input, textarea, select, [contenteditable="true"]') {
+            return null;
+          }
+          if (selector === 'tr.p-datatable-selectable-row') {
+            return rows[rowIndex];
+          }
+          return null;
+        }
+      };
+      return {
+        key,
+        code: key,
+        repeat,
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        preventDefault: jasmine.createSpy('preventDefault'),
+        target,
+        currentTarget: host
+      } as any;
+    };
+
+    const repeatDown = makeEvent('ArrowDown', 1, true);
+    component.onCustomerGridKeydown(repeatDown);
+    expect(repeatDown.preventDefault).toHaveBeenCalled();
+    expect(component.selectedCustomer).toBe(customers[1]);
+    expect(stub.loadSalesOrdersForCustomer).not.toHaveBeenCalled();
+    expect(rows[2].focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(rows[2].scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+
+    component.onCustomerGridKeyup(makeEvent('ArrowDown', 2));
+    expect(component.selectedCustomer).toBe(customers[2]);
+    expect(stub.loadSalesOrdersForCustomer).toHaveBeenCalledWith(customers[2]);
     component.ngOnDestroy();
   });
 

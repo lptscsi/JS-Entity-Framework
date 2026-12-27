@@ -68,11 +68,11 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 105 app specs (48 existing, including 4
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 106 app specs (48 existing, including 4
   `BindDirective`, 2 `DataSourceDirective`, and 1 `TableJriapDirective` specs; 34 dynamic
   specs: 12 `DynamicService` helpers/init/reinitialize/invokes/detail-views/calculated-fields, 6
-  `DynamicRecordDialogComponent`, 4 `DynamicSchemaDialogComponent`, 12 `DynamicComponent`; plus 23 Customers
-  master-detail specs: 9 `CustomersComponent` selection/refresh/delete/state/keyboard/detail-subgrid tests and 14
+  `DynamicRecordDialogComponent`, 4 `DynamicSchemaDialogComponent`, 12 `DynamicComponent`; plus 24 Customers
+  master-detail specs: 10 `CustomersComponent` selection/refresh/delete/state/keyboard/detail-subgrid tests and 14
   `CustomerService` sales-order view/helper/debounce/detail tests).
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
@@ -211,7 +211,11 @@ reverse-proxies `/api` to the backend.
   stale responses are ignored/aborted, and Refresh reloads the selected customer's orders (re-binding selection to the
   reloaded entity instance by key). `ArrowUp`/`ArrowDown` on a focused customer row select the adjacent row, focus it,
   scroll it into view and refresh the sales headers through the same debounced selection path (ignored in inputs, dialogs
-  and with modifier keys). Rapid keyboard scrolling coalesces in `CustomerService`: only the first selection of a pending
+  and with modifier keys). The keyboard handlers are attached as native capture listeners on the table wrapper
+  **outside Angular's zone** (so they also suppress PrimeNG `pSelectableRow`'s duplicate arrow-key `focus()` handling);
+  single presses select immediately, while auto-repeat keydowns only move focus/scroll (the focused row gets the
+  selection style) and commit the final `selectedCustomer` on keyup/focusout. This avoids a full change-detection pass
+  on every repeat keydown. Rapid keyboard scrolling coalesces in `CustomerService`: only the first selection of a pending
   300 ms burst changes `salesOrdersView.parentItem`, clears detail state and flips loading/count (emissions are deduped);
   subsequent selections only reset the `Debounce` timer and the latest customer's parent/query runs when it fires, so the
   sales grid/tables are not rebuilt per row. `clearSalesOrderDetails` fast-paths when no detail views/rows are cached.

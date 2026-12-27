@@ -161,7 +161,7 @@ budget warning (2.07 MB initial bundle vs the 2.00 MB budget; exit code 0).
 | Build app (dev) | `cd ClientApp; npx ng build ClientApp` |
 | Build app (production) | `cd ClientApp; npx ng build ClientApp --configuration production` |
 | Library tests | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` (341 specs) |
-| App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` (105 specs) |
+| App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` (106 specs) |
 | Backend build | `dotnet build AngularTest.sln` |
 | Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` (54 passed, 2 skipped; 56 passed with both PostgreSQL env vars set) |
 
@@ -223,7 +223,10 @@ All editing workspaces follow the same pattern:
   headers are server-sortable; search/paging/guards/dialog editing are unchanged. With focus on a customer row,
   `ArrowUp`/`ArrowDown` select the previous/next row, scroll it into view and refresh the sales-order grid; rapid
   keyboard scrolling coalesces sales-header loading through the 300 ms debounce (only the first selection of a burst
-  clears the sales/detail view, subsequent rows just reset the timer) so scrolling stays smooth.
+  clears the sales/detail view, subsequent rows just reset the timer) so scrolling stays smooth. The grid keydown/keyup
+  listeners run as native capture handlers outside Angular's zone: auto-repeat keydowns move focus/scroll and show the
+  focus highlight without a full change-detection pass, committing the final selection on keyup/focusout (single presses
+  still select immediately); this also avoids PrimeNG `pSelectableRow`'s duplicate arrow-key focus handling.
 - Below the customer grid in the left panel, the selected-customer details card shows the `CustomerName` breakdown,
   addresses, style, modified date and edit/delete actions.
 - The right **Sales orders** panel is a read-only grid backed by `ChildDataView<SalesOrderHeader>` (association
@@ -2301,8 +2304,8 @@ subgrid are implemented.
 | Suite | Command | Current result |
 |---|---|---|
 | Library specs | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` | 341 passed |
-| App specs | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` | 105 passed (48 existing + 34 dynamic + 23 Customers) |
-| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` | 53 passed, 1 skipped |
+| App specs | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` | 106 passed (48 existing + 34 dynamic + 24 Customers) |
+| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` | 54 passed, 2 skipped (56 passed with both PostgreSQL env vars set) |
 
 `PostgresTests` is skipped unless `JRIAPP_TEST_POSTGRES` is set to a connection string for a **local**
 disposable PostgreSQL database named `jriapp_*` other than `jriapp-demo-db` (e.g. `jriapp_test`; it refuses

@@ -3,7 +3,7 @@
 Workspace: `ClientApp/` (Angular 19.2, PrimeNG 19.1, Node 26.15.1, Chrome installed). Run single-shot headless from `ClientApp/`:
 
 - `npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` → 341 specs, ~10 s, all pass.
-- `npx ng test ClientApp --watch=false --browsers=ChromeHeadless` → 105 specs, all pass: 48 existing (including 4 `BindDirective`, 2 `DataSourceDirective`, 1 `TableJriapDirective` specs), 34 dynamic (`DynamicService` 12, `DynamicRecordDialogComponent` 6, `DynamicSchemaDialogComponent` 4, `DynamicComponent` 12), 23 Customers master-detail (`CustomersComponent` 9, `CustomerService` 14).
+- `npx ng test ClientApp --watch=false --browsers=ChromeHeadless` → 106 specs, all pass: 48 existing (including 4 `BindDirective`, 2 `DataSourceDirective`, 1 `TableJriapDirective` specs), 34 dynamic (`DynamicService` 12, `DynamicRecordDialogComponent` 6, `DynamicSchemaDialogComponent` 4, `DynamicComponent` 12), 24 Customers master-detail (`CustomersComponent` 10, `CustomerService` 14).
 - `npx ng build ClientApp` / `npx ng build ClientApp --configuration production` should exit 0; production may show the pre-existing bundle budget warning (initial ~2.06 MB vs 2.00 MB).
 - `angular.json` references `projects/*/karma.conf.js`, which do not exist; the CLI falls back to its built-in defaults, so no karma.conf.js is needed.
 - Spec order is Jasmine-random; tests must not depend on order or leak state.
