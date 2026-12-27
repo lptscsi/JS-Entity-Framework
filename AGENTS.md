@@ -276,6 +276,7 @@ reverse-proxies `/api` to the backend.
 ## Conventions
 
 - `Extensions.Logging.RollingFile` builds with `TreatWarningsAsErrors` — any new warning there fails the build.
+- File logging is wired in `Startup.ConfigureServices` (`services.AddLogging(logging => logging.AddFile(options => ...))`), with `FileLoggerOptions` bound from `FileLoggingOptions` in `Application/appsettings.json`; relative `LogDirectory` resolves against `IWebHostEnvironment.ContentRootPath` (default `Application/App_Data/Logs/log-YYYYMMDD_NNNNN.txt`, batched by `FlushPeriod` 2 s, UTF-8 XML fragments without BOM). `Logging` controls levels/filtering for console + file; background write errors are swallowed, so check path/permissions/console if files are missing.
 - `RIAPP.DataService` exposes internals to the test project (`InternalsVisibleTo`); tests drive them through
   `TestService`.
 - Auth is a stub: `Startup.ConfigureServices` injects a hard-coded dummy `ClaimsPrincipal`; there is no login flow.

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using RIAPP.DataService.Core.CodeGen;
 using RIAPP.DataService.Utils;
 using RIAppDemo.BLL.DataServices.Config;
@@ -10,15 +11,19 @@ using RIAppDemo.BLL.Utils;
 using RIAppDemo.Services;
 using RIAppDemo.Utils;
 using System;
+using System.IO;
 using System.Security.Claims;
 
 namespace AngularTest
 {
     public class Startup
     {
-        public Startup(IConfiguration configuration)
+        private readonly IWebHostEnvironment _env;
+
+        public Startup(IConfiguration configuration, IWebHostEnvironment env)
         {
             Configuration = configuration;
+            _env = env;
         }
 
         public IConfiguration Configuration { get; }
@@ -26,6 +31,18 @@ namespace AngularTest
         public void ConfigureServices(IServiceCollection services)
         {
             services.AddControllersWithViews();
+
+            services.AddLogging(logging =>
+            {
+                logging.AddFile(options =>
+                {
+                    Configuration.GetSection("FileLoggingOptions").Bind(options);
+                    if (!string.IsNullOrWhiteSpace(options.LogDirectory) && !Path.IsPathRooted(options.LogDirectory))
+                    {
+                        options.LogDirectory = Path.GetFullPath(Path.Combine(_env.ContentRootPath, options.LogDirectory));
+                    }
+                });
+            });
 
             services.AddHttpContextAccessor();
 

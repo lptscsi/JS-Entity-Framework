@@ -51,7 +51,7 @@ PostgreSQL 16 (AdventureWorksLT, database "jriapp-demo-db") or custom storage (J
 | `RIAPP.DataService.EFCore/` | EF Core bridge: `EFDomainService<TContext>` (metadata draft from the EF model, transactional `SaveChangesAsync`, EF helpers). |
 | `RIAppDemo.DAL/` | EF Core model and mappings for the AdventureWorksLT database (`AdventureWorksLT2012Context`). |
 | `RIAppDemo.BLL/` | Demo business layer: `RIAppDemoServiceEF`, `FolderBrowserService`, `DynamicDataService`, data managers, validators, models and embedded metadata (`Metadata/MainDemo.xml`, `Metadata/FolderBrowser.xml`). |
-| `Extensions.Logging.RollingFile/` | Optional rolling-file logger provider (`AddFile(...)`). It is referenced by `Application`, but the current `Program.cs`/`Startup.cs` do not call `AddFile`; logs use the default console logger unless you wire it. |
+| `Extensions.Logging.RollingFile/` | Rolling-file logger provider (`AddFile(...)`), wired in `Startup.ConfigureServices` via `services.AddLogging(logging => logging.AddFile(options => ...))` and bound from `FileLoggingOptions` (`Application/App_Data/Logs` by default; relative `LogDirectory` resolves against the content root). Logs are written asynchronously in batches (`FlushPeriod`). |
 | `RIAPP.DataService.Tests/` | xUnit tests. **Not part of `AngularTest.sln`**; run it explicitly. |
 
 ### Frontend workspace (`ClientApp/`)
@@ -2131,10 +2131,12 @@ replace it), or configure ASP.NET Core policies/claims in `Startup`. `GET /api/d
   `ILogger<RIAppDemoServiceEF>`; the `Product` DbSet is tracked.
 - **Error logging**: override `OnError(Exception ex)` in the domain service. The demo services log through
   `ILogger<T>` (`RIAppDemoServiceEF`, `FolderBrowserService`, `DynamicDataService`). The
-  `Extensions.Logging.RollingFile` project offers a file logger (`builder.Logging.AddFile(...)` / `AddFile(options)`
-  with `FileLoggerOptions`; `Application/appsettings.json` has a `FileLoggingOptions` section), but the current
-  `Program.cs`/`Startup.cs` do not wire it — add `logging.AddFile(...)` in `Program.CreateHostBuilder` if you want
-  rolling files (and set `TreatWarningsAsErrors`-clean code in that project, which builds with warnings as errors).
+  `Extensions.Logging.RollingFile` provider is wired in `Startup.ConfigureServices` via
+  `services.AddLogging(logging => logging.AddFile(options => ...))`, with `FileLoggerOptions` bound from
+  `FileLoggingOptions` in `Application/appsettings.json`; relative `LogDirectory` (`App_Data/Logs`) resolves against
+  the content root, so files are written to `Application/App_Data/Logs/log-YYYYMMDD_NNNNN.txt` (XML fragments, UTF-8
+  without BOM, flushed in batches per `FlushPeriod`, default configured 2 s). The provider builds with
+  `TreatWarningsAsErrors`.
 - **Friendly messages**: override `GetFriendlyErrorMessage(Exception ex)` to control text sent to clients; by
   default `ex.GetFriendlyMessage()` is used.
 - **Disposal**: override `protected virtual void Dispose(bool isDisposing)` in the service to release resources;
@@ -2390,7 +2392,7 @@ expect(service.getDetailsView(parent)!.items.map((d: any) => d.Id)).toEqual([1])
 | Dynamic detail schema cannot be edited | The `DynamicItemDetail` schema is fixed/seeded; the Schema dialog edits only `DynamicItem` scalar fields. Use `ResetSchema` to restore both tables; adding a parent field named `Details`/`StockValue` (or another metadata-generated field) is rejected. |
 | Product creation fails with date range validation | `SellStartDate` must be between `2000-01-01` and `2025-01-01`; new rows default to `2000-01-01`. |
 | Customer count is not 440 after manual tests | Delete test customers created during probes; 440 is the AdventureWorksLT baseline. |
-| File logger produces no files | `Program.cs`/`Startup.cs` do not call `AddFile`; add `logging.AddFile(...)` in `Program.CreateHostBuilder` if needed. |
+| File logger produces no files | Check `Application/App_Data/Logs` (or the configured `FileLoggingOptions:LogDirectory`; relative paths resolve against the content root). The provider is wired in `Startup` and flushes in batches every `FlushPeriod` (2 s), so wait a moment after the log line; check the content root/path, permissions, and console output (background write errors are swallowed). |
 | Codegen URLs fail in non-Development | Code generation is intentionally disabled outside `Development` (`CodeGenConfig`). |
 | `dotnet test AngularTest.sln` runs nothing | The test project is not in the solution; run `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj`. |
 | Production build reports initial bundle exceeded budget | Current build is 2.06 MB vs the 2.00 MB budget (non-fatal warning, exit 0). Adjust budgets in `angular.json` or reduce bundle size if needed. |
@@ -2447,7 +2449,7 @@ Not available in this codebase:
 - Login/authentication UI (auth is a hard-coded development principal).
 - Automatic client permission loading/UI gating from `/permissions`.
 - Active localization/i18n wiring (`jriapp_ru` is not exported/loaded).
-- Rolling file logger wiring in the host (project and config exist; `AddFile` is not called).
+- Rolling file logger wiring is configured in the host (`Extensions.Logging.RollingFile` via `Startup`, `FileLoggingOptions` in `appsettings.json`, files under `Application/App_Data/Logs`).
 - Startup warm-up execution (`IWarmUp` is implemented/registered by services but not invoked by the host).
 - SQL-backed dynamic schema (`/api/dynamic` stores its schema and rows in a JSON file).
 - Dynamic nested/complex fields, user-authored calculated field formulas, detail schema editing, or schema

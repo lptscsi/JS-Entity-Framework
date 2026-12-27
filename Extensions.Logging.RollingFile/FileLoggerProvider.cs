@@ -12,6 +12,7 @@ namespace Extensions.Logging.RollingFile
     [ProviderAlias("File")]
     public class FileLoggerProvider : BatchingLoggerProvider
     {
+        private static readonly System.Text.Encoding Utf8NoBom = new System.Text.UTF8Encoding(false);
         private readonly byte[] _bufferPool = new byte[64 * 1024];
         private readonly string _path;
         private readonly string _fileName;
@@ -136,7 +137,7 @@ namespace Extensions.Logging.RollingFile
                     foreach (LogMessage item in group)
                     {
                         using (MemoryStream memStream = new MemoryStream(_bufferPool, 0, _bufferPool.Length, true, true))
-                        using (StreamWriter streamWriter = new StreamWriter(memStream, System.Text.Encoding.UTF8, 4096, true))
+                        using (StreamWriter streamWriter = new StreamWriter(memStream, Utf8NoBom, 4096, true))
                         {
                             int dataLength = 0;
                             try
