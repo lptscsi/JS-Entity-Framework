@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Directive, Host, Input, OnChanges, OnDestroy, Optional, Self, SimpleChanges } from "@angular/core";
+import { ChangeDetectorRef, Directive, Host, OnDestroy, Optional, Self, effect, input } from "@angular/core";
 import { DbSet, IErrors, Utils } from "jriapp-lib";
 import { Table } from 'primeng/table';
 import { BehaviorSubject, Observable } from "rxjs";
@@ -8,8 +8,9 @@ import { BehaviorSubject, Observable } from "rxjs";
   standalone: false,
   selector: "p-table[dbset]",
 })
-export class TableJriapDirective implements OnChanges, OnDestroy {
-  @Input({ alias: 'dbset', required: true }) dbSet: any;
+export class TableJriapDirective implements OnDestroy {
+  /** DbSet or DataView projected by the host PrimeNG table. */
+  readonly dbSet = input.required<any>({ alias: "dbset" });
 
   constructor(
     private cdr: ChangeDetectorRef,
@@ -19,9 +20,15 @@ export class TableJriapDirective implements OnChanges, OnDestroy {
     this._dbSetErrorsSubject = new BehaviorSubject<{
       [key: string]: IErrors;
     } | null>(null);
+
+    effect(() => {
+      const dbSet = this.dbSet();
+      this.updateDbSet(dbSet);
+    });
   }
 
   private uniqueID: string;
+  private _dbSet: DbSet | null = null;
   private _dbSetErrorsSubject: BehaviorSubject<{
     [key: string]: IErrors;
   } | null>;
@@ -42,45 +49,35 @@ export class TableJriapDirective implements OnChanges, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    if (!!this.dbSet) {
-      this.dbSet.objEvents.offNS(this.uniqueID);
-    }
+    this._dbSet?.objEvents.offNS(this.uniqueID);
+    this._dbSet = null;
   }
 
-  ngOnChanges(changes: SimpleChanges): void {
-    if (changes['dbSet']) {
-      this.updateDbSet();
+  private updateDbSet(dbSet: DbSet | null | undefined) {
+    if (this._dbSet) {
+      this._dbSet.objEvents.offNS(this.uniqueID);
     }
-  }
-
-  private updateDbSet() {
-    if (!this.dt) {
+    this._dbSet = dbSet ?? null;
+    if (!this.dt || !this._dbSet) {
       return;
     }
 
-    const dbSet: DbSet = this.dbSet;
-    if (!!dbSet) {
-      dbSet.objEvents.offNS(this.uniqueID);
-    }
-    if (!dbSet) {
-      return;
-    }
-
-    dbSet.addOnCollChanged((args) => {
-      this.dt.value = dbSet.items;
+    const activeDbSet = this._dbSet;
+    activeDbSet.addOnCollChanged((args) => {
+      this.dt.value = activeDbSet.items;
       this.cdr.markForCheck();
     }, this.uniqueID);
 
     // The collection may already hold rows when the table is created (e.g. after an awaited load).
-    this.dt.value = dbSet.items;
+    this.dt.value = activeDbSet.items;
     this.cdr.markForCheck();
 
-    dbSet.addOnErrorsChanged((args) => {
-      const itemsWithErrors = dbSet.errors.getItemsWithErrors();
+    activeDbSet.addOnErrorsChanged((args) => {
+      const itemsWithErrors = activeDbSet.errors.getItemsWithErrors();
       const errs: { [key: string]: IErrors } = Object.create(null);
       let cnt = 0;
       for (const item of itemsWithErrors) {
-        const itemErrors = dbSet.errors.getErrors(item);
+        const itemErrors = activeDbSet.errors.getErrors(item);
         if (itemErrors) {
           errs[item._key] = itemErrors;
         }

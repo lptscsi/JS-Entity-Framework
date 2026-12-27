@@ -64,8 +64,8 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 101 app specs (44 existing, including 3
-  `BindDirective` specs; 34 dynamic
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 105 app specs (48 existing, including 4
+  `BindDirective`, 2 `DataSourceDirective`, and 1 `TableJriapDirective` specs; 34 dynamic
   specs: 12 `DynamicService` helpers/init/reinitialize/invokes/detail-views/calculated-fields, 6
   `DynamicRecordDialogComponent`, 4 `DynamicSchemaDialogComponent`, 12 `DynamicComponent`; plus 23 Customers
   master-detail specs: 9 `CustomersComponent` selection/refresh/delete/state/keyboard/detail-subgrid tests and 14
@@ -83,8 +83,10 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
   no `polyfills` entry (the app project loads it in `polyfills.ts`).
 - Angular 19 defaults components/directives to standalone: every component/directive declared in an
   `NgModule` needs explicit `standalone: false` (including test host components). `BindDirective` and
-  `DataSourceDirective` are standalone (imported in `AppModule.imports`); `BindDirective` supports both legacy
-  `bind="Path"` and explicit `bind` + `bindPath` / `[bind]="source"` and creates its `Binding` synchronously.
+  `DataSourceDirective` are standalone (imported in `AppModule.imports`); `TableJriapDirective` remains
+  NgModule-declared. All three directives use signal inputs (`input()`/`input.required()`) with `effect()` to react
+  to input changes; `BindDirective` supports legacy `bind="Path"` and explicit `bind` + `bindPath` /
+  `[bind]="source"` and creates its `Binding` synchronously.
 
 ### PrimeNG 19 notes
 

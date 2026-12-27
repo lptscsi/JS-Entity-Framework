@@ -202,14 +202,14 @@ export class ProductEditorDialogComponent implements OnInit, OnChanges, OnDestro
     this.productForm.patchValue({
       Name: item.Name,
       ProductNumber: item.ProductNumber,
-      ListPrice: item.ListPrice,
-      StandardCost: item.StandardCost,
-      SellStartDate: item.SellStartDate,
-      SellEndDate: item.SellEndDate,
-      DiscontinuedDate: item.DiscontinuedDate,
+      ListPrice: this.decimalConverter.convertToTarget(item.ListPrice, null),
+      StandardCost: this.decimalConverter.convertToTarget(item.StandardCost, null),
+      SellStartDate: this.dateConverter.convertToTarget(item.SellStartDate, null),
+      SellEndDate: this.dateConverter.convertToTarget(item.SellEndDate, null),
+      DiscontinuedDate: this.dateConverter.convertToTarget(item.DiscontinuedDate, null),
       Color: item.Color,
       Size: item.Size,
-      Weight: item.Weight,
+      Weight: this.decimalConverter.convertToTarget(item.Weight, null),
       ProductCategoryId: item.ProductCategoryId,
       ProductModelId: item.ProductModelId
     }, { emitEvent: false });

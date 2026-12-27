@@ -3,6 +3,7 @@ import { UntypedFormBuilder } from '@angular/forms';
 import { fakeAsync, tick } from '@angular/core/testing';
 import { ProductEditorDialogComponent } from './product-editor-dialog.component';
 import { AdwService } from '../../../../services/adw.service';
+import { dateConverter } from '../../../../logic/converter';
 
 function makeItem(overrides: any = {}) {
   const aspect: any = {
@@ -83,7 +84,9 @@ describe('ProductEditorDialogComponent', () => {
     component.ngOnDestroy();
   }));
 
-  it('refreshes the current persisted product and syncs the form values', async () => {
+  it('refreshes the current persisted product and keeps converted form values', async () => {
+    // The app test target does not load the Day.js UMD scripts, so isolate date formatting here.
+    spyOn(dateConverter, 'convertToTarget').and.callFake((val: any) => val ? '2001-01-16' : '');
     const item = makeItem({
       Name: 'Old name',
       ProductNumber: 'TW-1',
@@ -94,7 +97,11 @@ describe('ProductEditorDialogComponent', () => {
     });
     item._aspect.refresh = jasmine.createSpy('refresh').and.callFake(() => {
       item.Name = 'Refreshed name';
-      item.ListPrice = 25;
+      item.ListPrice = 1081;
+      item.StandardCost = 59.47;
+      item.SellStartDate = new Date(2001, 0, 16);
+      item.SellEndDate = null;
+      item.Weight = 3.5;
       return Promise.resolve(item);
     });
     const component = createComponent(undefined);
@@ -108,7 +115,11 @@ describe('ProductEditorDialogComponent', () => {
 
     expect(item._aspect.refresh).toHaveBeenCalled();
     expect(component.productForm.get('Name')?.value).toBe('Refreshed name');
-    expect(component.productForm.get('ListPrice')?.value).toBe(25);
+    expect(component.productForm.get('ListPrice')?.value).toBe('1 081.00');
+    expect(component.productForm.get('StandardCost')?.value).toBe('59.47');
+    expect(component.productForm.get('SellStartDate')?.value).toBe('2001-01-16');
+    expect(component.productForm.get('SellEndDate')?.value).toBe('');
+    expect(component.productForm.get('Weight')?.value).toBe('3.50');
     expect(component.isRefreshing).toBeFalse();
 
     component.mode = 'create';

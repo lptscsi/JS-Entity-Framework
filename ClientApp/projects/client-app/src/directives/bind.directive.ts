@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Directive, Input, OnChanges, OnDestroy, inject, OnInit, SimpleChanges } from "@angular/core";
+import { ChangeDetectorRef, Directive, OnDestroy, OnInit, effect, inject, input } from "@angular/core";
 import { NgControl } from "@angular/forms";
 import { BaseObject, Binding, getBindingOptions, TBindingInfo } from "jriapp-lib";
 import { IConverter } from "../logic/converter";
@@ -51,8 +51,7 @@ export type TBindingMode = "OneTime" | "OneWay" | "TwoWay" | "BackWay";
 @Directive({
   selector: "[bind]"
 })
-export class BindDirective implements OnDestroy, OnInit, OnChanges {
-  private readonly subscription: Subscription = new Subscription();
+export class BindDirective implements OnDestroy, OnInit {
   private readonly ngControl = inject(NgControl, { optional: true });
   private readonly dataSourceDirective = inject(DATASOURCE, { optional: true });
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
@@ -63,30 +62,29 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
   /** Object that supplies the value at the binding path. */
   get dataSource(): any {
     if (this.hasExplicitDataSource) {
-      return this.localDataSource;
+      return this.localDataSource();
     }
-    // Angular passes an empty string for a bare bind attribute.
     return this.dataSourceDirective?.datasource() ?? null;
   }
 
   /**
    * Source supplied directly to this control. A non-empty string without a
    * `bindPath` is treated as a legacy property path using the enclosing
-   * datasource.
+   * datasource. Angular passes an empty string for a bare bind attribute.
    */
-  @Input('bind') localDataSource: any | null = null;
+  readonly localDataSource = input<any | null>(null, { alias: "bind" });
 
   /** Property path to read or update on the source. */
-  @Input('bindPath') path: string = "";
+  readonly path = input<string>("", { alias: "bindPath" });
 
   /** Selects which side can propagate changes. */
-  @Input('bindMode') mode: TBindingMode = "OneWay";
+  readonly mode = input<TBindingMode>("OneWay", { alias: "bindMode" });
 
   /** Converts between source values and values displayed by the control. */
-  @Input('converter') converter: IConverter | null = null;
+  readonly converter = input<IConverter | null>(null, { alias: "converter" });
 
   /** Additional value passed to the converter. */
-  @Input('converterParam') converterParam: any = null;
+  readonly converterParam = input<any>(null, { alias: "converterParam" });
 
   constructor() {
     if (!this.ngControl) {
@@ -94,19 +92,25 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
         `NgControl not injected in ${this.constructor.name}!\n Use [(ngModel)] or [formControl] or formControlName for correct work.`,
       );
     }
+
+    // Track input and datasource signal changes and update the live binding.
+    effect(() => {
+      const source = this.dataSource;
+      const converter = this.converter();
+      const converterParam = this.converterParam();
+      if (!this.binding) {
+        return;
+      }
+      this.binding.source = source;
+      this.binding.converter = converter;
+      this.binding.param = converterParam;
+    });
   }
 
   /** Sets up the binding once Angular has assigned the inputs. */
   ngOnInit() {
     this.target = new BindTarget(this.ngControl!, this.changeDetectorRef);
     this.binding = this.bindDataSource();
-    if (!!this.dataSourceDirective) {
-      this.subscription.add(this.dataSourceDirective.changes$.subscribe(() => { 
-        if (!!this.binding) { 
-          this.binding.source = this.dataSource; 
-        } 
-      }));
-    }
   }
 
   /** Releases subscriptions when Angular removes the directive. */
@@ -116,25 +120,6 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
 
     this.target?.dispose();
     this.target = null;
-    this.subscription.unsubscribe();
-  }
-
-  /** Updates the binding when its inputs change. */
-  ngOnChanges(changes: SimpleChanges): void {
-    if (!this.target || !this.binding) {
-      return;
-    }
-    if (changes["converterParam"]) {
-      this.binding.param = this.converterParam;
-    }
-
-    if (changes["converter"]) {
-      this.binding.converter = this.converter;
-    }
-
-    if (changes["localDataSource"]) {
-      this.binding.source = this.dataSource;
-    }
   }
 
   /** Name used to identify the bound form control. */
@@ -148,9 +133,9 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
       sourcePath: this.resolvedPath || undefined,
       source: this.dataSource,
       target: this.target,
-      mode: this.mode,
-      converter: this.converter,
-      converterParam: this.converterParam
+      mode: this.mode(),
+      converter: this.converter(),
+      converterParam: this.converterParam()
     };
     const bindOptions = getBindingOptions(bindInfo, this.target!, this.dataSource);
 
@@ -158,19 +143,22 @@ export class BindDirective implements OnDestroy, OnInit, OnChanges {
   }
 
   private get hasExplicitDataSource(): boolean {
-    if (this.localDataSource == null || this.localDataSource === "") {
+    const localDataSource = this.localDataSource();
+    if (localDataSource == null || localDataSource === "") {
       return false;
     }
     // Legacy `bind="Field"` syntax: a string without `bindPath` is a property path.
-    return !(typeof this.localDataSource === "string" && !this.path);
+    return !(typeof localDataSource === "string" && !this.path());
   }
 
   private get resolvedPath(): string | null {
-    if (this.path) {
-      return this.path;
+    const path = this.path();
+    if (path) {
+      return path;
     }
-    if (typeof this.localDataSource === "string" && this.localDataSource.length > 0) {
-      return this.localDataSource;
+    const localDataSource = this.localDataSource();
+    if (typeof localDataSource === "string" && localDataSource.length > 0) {
+      return localDataSource;
     }
     return this.controlName;
   }

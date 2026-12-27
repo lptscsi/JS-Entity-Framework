@@ -137,7 +137,7 @@ budget warning (2.06 MB initial bundle vs the 2.00 MB budget; exit code 0).
 | Build app (dev) | `cd ClientApp; npx ng build ClientApp` |
 | Build app (production) | `cd ClientApp; npx ng build ClientApp --configuration production` |
 | Library tests | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` (341 specs) |
-| App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` (101 specs) |
+| App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` (105 specs) |
 | Backend build | `dotnet build AngularTest.sln` |
 | Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` (52 passed, 1 skipped) |
 
@@ -1002,7 +1002,8 @@ Product and Customer dialogs (`p-select`, `p-toggleswitch`).
 
 #### Binding PrimeNG tables to a DbSet
 
-`TableJriapDirective` (`p-table[dbset]`) sets the table's `value` to `dbSet.items`, updates it on
+`TableJriapDirective` (`p-table[dbset]`) uses a signal input (`input.required({ alias: 'dbset' })`) and an `effect`
+to react to `dbset` changes. It sets the table's `value` to `dbSet.items`, updates it on
 `addOnCollChanged`, and exposes `errors$` / `getErrors(itemKey)` for row error display:
 
 ```html
@@ -2275,7 +2276,7 @@ subgrid are implemented.
 | Suite | Command | Current result |
 |---|---|---|
 | Library specs | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` | 341 passed |
-| App specs | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` | 101 passed (44 existing + 34 dynamic + 23 Customers) |
+| App specs | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` | 105 passed (48 existing + 34 dynamic + 23 Customers) |
 | Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` | 52 passed, 1 skipped |
 
 `PostgresTests` is skipped unless `JRIAPP_TEST_POSTGRES` is set to a connection string for a **local** PostgreSQL
@@ -2292,11 +2293,13 @@ copy it back after an intentional generator change.
 - Specs use `fakeAsync`. Framework work queued through `Utils.queue.enque` (HTTP requests, submits) runs on
   `setTimeout(0)`; call `tick()` before asserting and drain timers with `tick()`/`flush()` to avoid "N timer(s)
   still in the queue". The library's `projects/jriapp-lib/src/test.ts` resets the shared `Utils.queue` after each
-  spec (the app test entry loads `zone.js/testing` via `src/test.ts`). `BindDirective` creates its `Binding`
-  synchronously in `ngOnInit` and is standalone; see `directives/bind.directive.spec.ts`.
+  spec (the app test entry loads `zone.js/testing` via `src/test.ts`). All app directives use signal inputs
+  (`input()`/`input.required()`) and `effect()`; `BindDirective` creates its `Binding` synchronously in
+  `ngOnInit` and is standalone. See `directives/bind.directive.spec.ts`,
+  `directives/datasource.directive.spec.ts`, `directives/table-jriap.directive.spec.ts`.
 - Components/directives declared in an `NgModule` must be `standalone: false` (Angular 19 defaults to standalone).
   `BindDirective` and `DataSourceDirective` are standalone and imported in `AppModule.imports`; `TableJriapDirective`
-  remains NgModule-declared.
+  remains NgModule-declared (also signal-based input/effect).
 - `jriapp-lib` has no global configuration or debug diagnostics: `jriapp_config`, `Config`, `DebugLevel`, `IConfig`,
   `JRIAppConfig`, `DEBUG_LEVEL` and `DEBUG`/`Utils.debug` (`utils/debug.ts`) were removed, and debug call sites were
   stripped from binding/event helpers. `index.html` and `main.ts` define no JRIApp config global.

@@ -48,8 +48,8 @@ class Host {
   `
 })
 class BindingHost {
-  readonly folder = { Name: "Folder" };
-  readonly other = { Name: "Other" };
+  folder = { Name: "Folder" };
+  other = { Name: "Other" };
   readonly name = new FormControl("");
   readonly otherName = new FormControl("");
 }
@@ -108,5 +108,28 @@ describe("BindDirective", () => {
 
     host.name.setValue("Updated legacy folder");
     expect(host.folder.Name).toBe("Updated legacy folder");
+  });
+
+  it("reacts to datasource and explicit source input changes", () => {
+    TestBed.configureTestingModule({ imports: [BindingHost] });
+    const fixture = TestBed.createComponent(BindingHost);
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    const host = fixture.componentInstance;
+    expect(host.name.value).toBe("Folder");
+    expect(host.otherName.value).toBe("Other");
+
+    host.folder = { Name: "Folder 2" };
+    host.other = { Name: "Other 2" };
+    fixture.detectChanges();
+    TestBed.flushEffects();
+
+    expect(host.name.value).toBe("Folder 2");
+    expect(host.otherName.value).toBe("Other 2");
+
+    host.name.setValue("Folder 3");
+    host.otherName.setValue("Other 3");
+    expect(host.folder.Name).toBe("Folder 3");
+    expect(host.other.Name).toBe("Other 3");
   });
 });
