@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using System;
 
 namespace RIAppDemo.DAL.EF
@@ -21,8 +22,6 @@ namespace RIAppDemo.DAL.EF
         public virtual DbSet<ProductModelProductDescription> ProductModelProductDescription { get; set; }
         public virtual DbSet<SalesOrderDetail> SalesOrderDetail { get; set; }
         public virtual DbSet<SalesOrderHeader> SalesOrderHeader { get; set; }
-
-        // Unable to generate entity type for table 'dbo.BuildVersion'. Please see the warning messages.
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
@@ -60,12 +59,10 @@ namespace RIAppDemo.DAL.EF
 
                 entity.Property(e => e.CountryRegion)
                     .IsRequired()
-                    .HasColumnType("Name")
                     .HasMaxLength(50);
 
                 entity.Property(e => e.ModifiedDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.PostalCode)
                     .IsRequired()
@@ -73,11 +70,10 @@ namespace RIAppDemo.DAL.EF
 
                 entity.Property(e => e.Rowguid)
                     .HasColumnName("rowguid")
-                    .HasDefaultValueSql("(newid())");
+                    .HasDefaultValueSql("gen_random_uuid()");
 
                 entity.Property(e => e.StateProvince)
                     .IsRequired()
-                    .HasColumnType("Name")
                     .HasMaxLength(50);
             });
 
@@ -100,15 +96,12 @@ namespace RIAppDemo.DAL.EF
                 Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<Customer, CustomerName> ownedCustName = entity.OwnsOne(x => x.CustomerName);
 
                 ownedCustName.Property(c => c.FirstName).HasColumnName("FirstName").IsRequired()
-                    .HasColumnType("Name")
                     .HasMaxLength(50);
 
                 ownedCustName.Property(c => c.MiddleName).HasColumnName("MiddleName")
-                    .HasColumnType("Name")
                     .HasMaxLength(50);
 
                 ownedCustName.Property(c => c.LastName).HasColumnName("LastName").IsRequired()
-                    .HasColumnType("Name")
                     .HasMaxLength(50);
 
                 Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<CustomerName, CustomerContact> ownedContact = ownedCustName.OwnsOne(x => x.Contact);
@@ -117,29 +110,24 @@ namespace RIAppDemo.DAL.EF
 
                 ownedContact.Property(c => c.EmailAddress).HasColumnName("EmailAddress").HasMaxLength(50);
 
-                ownedContact.Property(c => c.Phone).HasColumnName("Phone").HasColumnType("Phone")
+                ownedContact.Property(c => c.Phone).HasColumnName("Phone")
                     .HasMaxLength(25);
                 #endregion
 
                 entity.Property(e => e.ModifiedDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
-
-                entity.Property(e => e.NameStyle).HasColumnType("NameStyle");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.PasswordHash)
                     .IsRequired()
-                    .HasMaxLength(128)
-                    .IsUnicode(false);
+                    .HasMaxLength(128);
 
                 entity.Property(e => e.PasswordSalt)
                     .IsRequired()
-                    .HasMaxLength(10)
-                    .IsUnicode(false);
+                    .HasMaxLength(10);
 
                 entity.Property(e => e.Rowguid)
                     .HasColumnName("rowguid")
-                    .HasDefaultValueSql("(newid())");
+                    .HasDefaultValueSql("gen_random_uuid()");
 
                 entity.Property(e => e.SalesPerson).HasMaxLength(256);
 
@@ -164,16 +152,14 @@ namespace RIAppDemo.DAL.EF
 
                 entity.Property(e => e.AddressType)
                     .IsRequired()
-                    .HasColumnType("Name")
                     .HasMaxLength(50);
 
                 entity.Property(e => e.ModifiedDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.Rowguid)
                     .HasColumnName("rowguid")
-                    .HasDefaultValueSql("(newid())");
+                    .HasDefaultValueSql("gen_random_uuid()");
 
                 entity.HasOne(d => d.Address)
                     .WithMany(p => p.CustomerAddress)
@@ -188,6 +174,8 @@ namespace RIAppDemo.DAL.EF
 
             modelBuilder.Entity<ErrorLog>(entity =>
             {
+                entity.ToTable("ErrorLog", "SalesLT");
+
                 entity.Property(e => e.ErrorLogId).HasColumnName("ErrorLogID");
 
                 entity.Property(e => e.ErrorMessage)
@@ -197,8 +185,7 @@ namespace RIAppDemo.DAL.EF
                 entity.Property(e => e.ErrorProcedure).HasMaxLength(126);
 
                 entity.Property(e => e.ErrorTime)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
             });
 
             modelBuilder.Entity<Product>(entity =>
@@ -221,17 +208,11 @@ namespace RIAppDemo.DAL.EF
 
                 entity.Property(e => e.Color).HasMaxLength(15);
 
-                entity.Property(e => e.DiscontinuedDate).HasColumnType("datetime");
-
-                entity.Property(e => e.ListPrice).HasColumnType("money");
-
                 entity.Property(e => e.ModifiedDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.Name)
                     .IsRequired()
-                    .HasColumnType("Name")
                     .HasMaxLength(50);
 
                 entity.Property(e => e.ProductCategoryId).HasColumnName("ProductCategoryID");
@@ -244,19 +225,13 @@ namespace RIAppDemo.DAL.EF
 
                 entity.Property(e => e.Rowguid)
                     .HasColumnName("rowguid")
-                    .HasDefaultValueSql("(newid())");
-
-                entity.Property(e => e.SellEndDate).HasColumnType("datetime");
-
-                entity.Property(e => e.SellStartDate).HasColumnType("datetime");
+                    .HasDefaultValueSql("gen_random_uuid()");
 
                 entity.Property(e => e.Size).HasMaxLength(5);
 
-                entity.Property(e => e.StandardCost).HasColumnType("money");
-
                 entity.Property(e => e.ThumbnailPhotoFileName).HasMaxLength(50);
 
-                entity.Property(e => e.Weight).HasColumnType("decimal(8, 2)");
+                entity.Property(e => e.Weight).HasColumnType("numeric(8,2)");
 
                 entity.HasOne(d => d.ProductCategory)
                     .WithMany(p => p.Product)
@@ -282,19 +257,17 @@ namespace RIAppDemo.DAL.EF
                 entity.Property(e => e.ProductCategoryId).HasColumnName("ProductCategoryID");
 
                 entity.Property(e => e.ModifiedDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.Name)
                     .IsRequired()
-                    .HasColumnType("Name")
                     .HasMaxLength(50);
 
                 entity.Property(e => e.ParentProductCategoryId).HasColumnName("ParentProductCategoryID");
 
                 entity.Property(e => e.Rowguid)
                     .HasColumnName("rowguid")
-                    .HasDefaultValueSql("(newid())");
+                    .HasDefaultValueSql("gen_random_uuid()");
 
                 entity.HasOne(d => d.ParentProductCategory)
                     .WithMany(p => p.InverseParentProductCategory)
@@ -317,20 +290,16 @@ namespace RIAppDemo.DAL.EF
                     .HasMaxLength(400);
 
                 entity.Property(e => e.ModifiedDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.Rowguid)
                     .HasColumnName("rowguid")
-                    .HasDefaultValueSql("(newid())");
+                    .HasDefaultValueSql("gen_random_uuid()");
             });
 
             modelBuilder.Entity<ProductModel>(entity =>
             {
                 entity.ToTable("ProductModel", "SalesLT");
-
-                entity.HasIndex(e => e.CatalogDescription)
-                    .HasDatabaseName("PXML_ProductModel_CatalogDescription");
 
                 entity.HasIndex(e => e.Name)
                     .HasDatabaseName("AK_ProductModel_Name")
@@ -342,20 +311,18 @@ namespace RIAppDemo.DAL.EF
 
                 entity.Property(e => e.ProductModelId).HasColumnName("ProductModelID");
 
-                entity.Property(e => e.CatalogDescription).HasColumnType("xml");
+                entity.Property(e => e.CatalogDescription).HasColumnType("text");
 
                 entity.Property(e => e.ModifiedDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.Name)
                     .IsRequired()
-                    .HasColumnType("Name")
                     .HasMaxLength(50);
 
                 entity.Property(e => e.Rowguid)
                     .HasColumnName("rowguid")
-                    .HasDefaultValueSql("(newid())");
+                    .HasDefaultValueSql("gen_random_uuid()");
             });
 
             modelBuilder.Entity<ProductModelProductDescription>(entity =>
@@ -375,12 +342,11 @@ namespace RIAppDemo.DAL.EF
                 entity.Property(e => e.Culture).HasMaxLength(6);
 
                 entity.Property(e => e.ModifiedDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.Rowguid)
                     .HasColumnName("rowguid")
-                    .HasDefaultValueSql("(newid())");
+                    .HasDefaultValueSql("gen_random_uuid()");
 
                 entity.HasOne(d => d.ProductDescription)
                     .WithMany(p => p.ProductModelProductDescription)
@@ -412,22 +378,17 @@ namespace RIAppDemo.DAL.EF
                     .ValueGeneratedOnAdd();
 
                 entity.Property(e => e.LineTotal)
-                    .HasColumnType("numeric(38, 6)")
-                    .HasComputedColumnSql("(isnull(([UnitPrice]*((1.0)-[UnitPriceDiscount]))*[OrderQty],(0.0)))");
+                    .HasColumnType("numeric(38,6)")
+                    .HasComputedColumnSql("COALESCE(\"UnitPrice\" * (1.0 - \"UnitPriceDiscount\") * \"OrderQty\", 0.0)", stored: true);
 
                 entity.Property(e => e.ModifiedDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.ProductId).HasColumnName("ProductID");
 
                 entity.Property(e => e.Rowguid)
                     .HasColumnName("rowguid")
-                    .HasDefaultValueSql("(newid())");
-
-                entity.Property(e => e.UnitPrice).HasColumnType("money");
-
-                entity.Property(e => e.UnitPriceDiscount).HasColumnType("money");
+                    .HasDefaultValueSql("gen_random_uuid()");
 
                 entity.HasOne(d => d.Product)
                     .WithMany(p => p.SalesOrderDetail)
@@ -458,50 +419,40 @@ namespace RIAppDemo.DAL.EF
                 entity.Property(e => e.SalesOrderId).HasColumnName("SalesOrderID");
 
                 entity.Property(e => e.AccountNumber)
-                    .HasColumnType("AccountNumber")
                     .HasMaxLength(15);
 
                 entity.Property(e => e.BillToAddressId).HasColumnName("BillToAddressID");
 
                 entity.Property(e => e.CreditCardApprovalCode)
-                    .HasMaxLength(15)
-                    .IsUnicode(false);
+                    .HasMaxLength(15);
 
                 entity.Property(e => e.CustomerId).HasColumnName("CustomerID");
 
-                entity.Property(e => e.DueDate).HasColumnType("datetime");
-
                 entity.Property(e => e.Freight)
-                    .HasColumnType("money")
-                    .HasDefaultValueSql("((0.00))");
+                    .HasDefaultValueSql("0.00");
 
                 entity.Property(e => e.ModifiedDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.OnlineOrderFlag)
                     .IsRequired()
-                    .HasColumnType("Flag")
-                    .HasDefaultValueSql("((1))");
+                    .HasDefaultValueSql("true");
 
                 entity.Property(e => e.OrderDate)
-                    .HasColumnType("datetime")
-                    .HasDefaultValueSql("(getdate())");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 entity.Property(e => e.PurchaseOrderNumber)
-                    .HasColumnType("OrderNumber")
                     .HasMaxLength(25);
 
                 entity.Property(e => e.Rowguid)
                     .HasColumnName("rowguid")
-                    .HasDefaultValueSql("(newid())");
+                    .HasDefaultValueSql("gen_random_uuid()");
 
                 entity.Property(e => e.SalesOrderNumber)
                     .IsRequired()
                     .HasMaxLength(25)
-                    .HasComputedColumnSql("(isnull(N'SO'+CONVERT([nvarchar](23),[SalesOrderID],0),N'*** ERROR ***'))");
-
-                entity.Property(e => e.ShipDate).HasColumnType("datetime");
+                    .HasColumnType("varchar(25)")
+                    .HasComputedColumnSql("('SO' || \"SalesOrderID\"::text)::varchar(25)", stored: true);
 
                 entity.Property(e => e.ShipMethod)
                     .IsRequired()
@@ -509,19 +460,17 @@ namespace RIAppDemo.DAL.EF
 
                 entity.Property(e => e.ShipToAddressId).HasColumnName("ShipToAddressID");
 
-                entity.Property(e => e.Status).HasDefaultValueSql("((1))");
+                entity.Property(e => e.Status).HasDefaultValueSql("1");
 
                 entity.Property(e => e.SubTotal)
-                    .HasColumnType("money")
-                    .HasDefaultValueSql("((0.00))");
+                    .HasDefaultValueSql("0.00");
 
                 entity.Property(e => e.TaxAmt)
-                    .HasColumnType("money")
-                    .HasDefaultValueSql("((0.00))");
+                    .HasDefaultValueSql("0.00");
 
                 entity.Property(e => e.TotalDue)
-                    .HasColumnType("money")
-                    .HasComputedColumnSql("(isnull(([SubTotal]+[TaxAmt])+[Freight],(0)))");
+                    .HasColumnType("numeric")
+                    .HasComputedColumnSql("COALESCE(\"SubTotal\" + \"TaxAmt\" + \"Freight\", 0)", stored: true);
 
                 entity.HasOne(d => d.BillToAddress)
                     .WithMany(p => p.SalesOrderHeaderBillToAddress)
@@ -538,6 +487,17 @@ namespace RIAppDemo.DAL.EF
                     .HasForeignKey(d => d.ShipToAddressId)
                     .HasConstraintName("FK_SalesOrderHeader_Address_ShipTo_AddressID");
             });
+
+            foreach (IMutableEntityType entityType in modelBuilder.Model.GetEntityTypes())
+            {
+                foreach (IMutableProperty property in entityType.GetProperties())
+                {
+                    if (property.ClrType == typeof(DateTime) || property.ClrType == typeof(DateTime?))
+                    {
+                        property.SetColumnType("timestamp without time zone");
+                    }
+                }
+            }
         }
     }
 }

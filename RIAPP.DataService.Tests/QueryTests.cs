@@ -61,6 +61,9 @@ public class QueryTests
         Assert.Equal([3, 1], Filter("Id", FilterType.Equals, "1", "3").Select(i => i.Id));
         Assert.Equal([2, 1], Filter("Id", FilterType.Between, "1", "2").Select(i => i.Id));
         Assert.Equal(2, Filter("Detail.Name", FilterType.StartsWith, "a").Single().Id);
+        Assert.Equal([2, 1], Filter("Name", FilterType.StartsWith, "a").Select(i => i.Id));
+        Assert.Equal([2, 1], Filter("Name", FilterType.Contains, "a").Select(i => i.Id));
+        Assert.Equal([2, 1], Filter("Name", FilterType.EndsWith, "a").Select(i => i.Id));
         Assert.Throws<DomainServiceException>(() => Filter("Unknown", FilterType.Equals, "1"));
         Assert.Throws<DomainServiceException>(() => Filter("Id", FilterType.Between, "1"));
         Assert.Throws<DomainServiceException>(() => Filter("Id", FilterType.Equals));

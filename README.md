@@ -6,7 +6,7 @@ An enterprise-grade, client-side Entity Framework that brings the power of a com
 
 Inspired by the structured data-management patterns of Silverlight RIA Services, this framework bridges the gap between complex HTML5 client-side applications (like Angular) and .NET Core backend ecosystems.
 
-This implementation uses **Microsoft SQL Server** running the standard **AdventureWorksLT (Lightweight)** sample database.
+This implementation uses **PostgreSQL 16** running the standard **AdventureWorksLT (Lightweight)** sample database.
 
 ## Key Features
 
@@ -37,23 +37,31 @@ The project follows a clean **Decoupled Architecture** split across distinct lay
 Before running the project, ensure you have the following installed:
 * [Node.js](https://nodejs.org) (LTS version) and npm
 * [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
-* [Microsoft SQL Server](https://www.microsoft.com/sql-server) (Express, LocalDB, or Standard instance)
-* [SQL Server Management Studio (SSMS)](https://learn.microsoft.com/ssms/) for restoring the demo database
+* [PostgreSQL 16](https://www.postgresql.org/download/) with `psql` available on `PATH`
 * [Google Chrome](https://www.google.com/chrome/) for running the Karma unit tests
 
 ## Getting Started
 
 ### 1. Database Setup
-1. Restore the database to your target SQL Server instance from the backup shipped with this repository: `DOCS/AdventureWorksLT.bak`.
-2. Update the connection string in `Application/appsettings.json` to point at your server:
+1. Create and seed the `"jriapp-demo-db"` database with the checked-in script (it drops/recreates that disposable demo database and touches only its `"SalesLT"` schema; run it from the repository root):
 
-```json
-{
-  "ConnectionStrings": {
-    "DBConnectionStringADW": "Server=YOUR_SERVER_NAME;Database=AdventureWorksLT;Trusted_Connection=True;TrustServerCertificate=True;"
-  }
-}
-```
+   ```powershell
+   $env:PGPASSWORD = '<local-postgres-password>'
+   psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f DOCS/postgresql/create-jriapp-demo-db.sql
+   ```
+
+   The script creates the `"SalesLT"` schema/tables/constraints/indexes/generated columns/identity sequences and loads the AdventureWorksLT baseline (294 products, 440 customers, 32 sales-order headers, 542 sales-order details, 41 product categories, 128 product models). Do not commit the password anywhere. The seed data was exported from the existing AdventureWorksLT baseline.
+2. The default local connection is configured under `ConnectionStrings:DBConnectionStringADW` in `Application/appsettings.json`:
+
+   ```json
+   {
+     "ConnectionStrings": {
+       "DBConnectionStringADW": "Host=localhost;Database=jriapp-demo-db;Username=postgres;Password=YOUR_PASSWORD;Include Error Detail=true"
+     }
+   }
+   ```
+
+   For another local PostgreSQL account or server, override it with the `ConnectionStrings__DBConnectionStringADW` environment variable (or user secrets) instead of committing credentials. The backend uses `Npgsql.EntityFrameworkCore.PostgreSQL` (`UseNpgsql`) only.
 
 ### 2. Start the Backend
 The backend is a standalone HTTP API. From the repository root:
@@ -96,7 +104,7 @@ Open `http://127.0.0.1:4200` (the root redirects to `/db` → `/db/products`). T
 [ EF Core DbContext ] <=============== [ RIAPP.DataService.EFCore Layer ]
 ||
 /
-[ SQL Server (AdventureWorksLT) ]
+[ PostgreSQL 16 (AdventureWorksLT) ]
 ```
 
 

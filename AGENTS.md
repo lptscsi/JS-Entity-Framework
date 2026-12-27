@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Notes for working in this repo, verified against the code on 2026-12-26. Where prose (README included) and
+Notes for working in this repo, verified against the code on 2026-12-27. Where prose (README included) and
 config files disagree, the config files win.
 
 ## Layout
@@ -39,19 +39,23 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 
 ### .NET — repo root
 
-- `dotnet build AngularTest.sln` — clean apart from the existing nullable warnings in `RIAppDemo.BLL`.
-- `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — **53 passed, 1 skipped**
-  (`PostgresTests`). The dynamic demo tests (`DynamicMetadataTests.cs`, 11 tests) cover metadata cache
-  invalidation, `DynamicStore` persistence/schema mutations, detail table seed/reset/legacy migration/commit/cascade,
-  `DynamicQueryHelper` for parent and detail rows, runtime metadata with two sets/association/calculated fields and
-  the `Expando` validator; the test project references `RIAppDemo.BLL` for those tests. `ComplexTypeTests`
-  compares generated TypeScript against the snapshots in
+- `dotnet build AngularTest.sln` — clean (0 warnings/0 errors).
+- `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — **54 passed, 2 skipped**
+  (`PostgresTests` and `PostgresDemoTests`). The dynamic demo tests (`DynamicMetadataTests.cs`, 11 tests) cover
+  metadata cache invalidation, `DynamicStore` persistence/schema mutations, detail table seed/reset/legacy
+  migration/commit/cascade, `DynamicQueryHelper` for parent and detail rows, runtime metadata with two sets/
+  association/calculated fields and the `Expando` validator; `PostgresModelTests` checks the demo context's
+  PostgreSQL mappings/computed columns/defaults without a database; `PostgresDemoTests` is a read-only baseline
+  check against the seeded `jriapp-demo-db`. The test project references `RIAppDemo.BLL` for those tests.
+  `ComplexTypeTests` compares generated TypeScript against the snapshots in
   `ClientApp/projects/jriapp-lib/src/lib/jriapp_db/*.fixture.ts` (linked into the test project) and writes
   its actual output to the test output folder — copy from there after an intentional generator change.
 - One class or test: add `--filter "FullyQualifiedName~MetadataTests"`.
-- Tests need no database; they reference the Npgsql provider only to build EF models. The exception,
-  `PostgresTests`, is skipped unless `JRIAPP_TEST_POSTGRES` is a connection string to a **local** PostgreSQL
-  database named `jriapp_*` (it refuses anything else).
+- Tests need no database by default; `MetadataTests`/`PostgresModelTests` use `UseNpgsql("Host=localhost")` only to
+  build EF models. `PostgresTests` is skipped unless `JRIAPP_TEST_POSTGRES` is a connection string to a **local**
+  disposable PostgreSQL database named `jriapp_*` other than `jriapp-demo-db` (use e.g. `jriapp_test`).
+  `PostgresDemoTests` is skipped unless `JRIAPP_TEST_POSTGRES_DEMO` points at the seeded local `jriapp-demo-db`
+  (read-only checks). With both env vars set the suite is **56 passed**.
 
 ### Angular — `ClientApp/`
 
@@ -107,9 +111,16 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 
 Backend and frontend are started separately; both must be up for the app to work.
 
-1. Database: SQL Server with AdventureWorksLT, restored from `DOCS/AdventureWorksLT.bak`. The connection string
-   key is `ConnectionStrings:DBConnectionStringADW` in `Application/appsettings.json` (committed with
-   credentials — change it locally, and don't copy them into other files or logs).
+1. Database: PostgreSQL 16 with the demo database `"jriapp-demo-db"`, created/seeded by
+   `DOCS/postgresql/create-jriapp-demo-db.sql`:
+   ```powershell
+   $env:PGPASSWORD = '<local-postgres-password>'
+   psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f DOCS/postgresql/create-jriapp-demo-db.sql
+   ```
+   The script drops/recreates only that disposable database and its `"SalesLT"` schema (generated columns,
+   defaults, identity sequences advanced past the seeded IDs, baseline data). The connection string key is
+   `ConnectionStrings:DBConnectionStringADW` in `Application/appsettings.json` (local demo credentials;
+   override via `ConnectionStrings__DBConnectionStringADW` or user secrets; do not copy credentials elsewhere).
 2. Backend: `dotnet run --project Application` → `https://localhost:5001` (`Development`; no browser opens).
    It serves nothing at `/` — API routes only.
 3. Frontend: `npm start` in `ClientApp/` → `http://localhost:4200`. `ng serve` proxies `/api` to the backend
@@ -124,6 +135,25 @@ The `ng serve` host and the proxy target are pinned to `127.0.0.1` on purpose: N
 
 A production frontend build is not hosted by the backend — serve `dist/ClientApp` from a static host that also
 reverse-proxies `/api` to the backend.
+
+## PostgreSQL notes
+
+- The demo backend uses `Npgsql.EntityFrameworkCore.PostgreSQL` 9.0.4 (`UseNpgsql`) only; the EF model maps to
+  schema `"SalesLT"` with PostgreSQL types/defaults (`gen_random_uuid()`, `CURRENT_TIMESTAMP`), identity columns,
+  and stored generated columns for `SalesOrderDetail.LineTotal`, `SalesOrderHeader.SalesOrderNumber` and
+  `SalesOrderHeader.TotalDue`. `ErrorLog` is also in `SalesLT` (empty baseline table).
+- All `DateTime` columns are `timestamp without time zone` to preserve the original naive local wall-clock
+  semantics: writes accept `DateTime.Now`/Unspecified values, reads return `DateTimeKind.Unspecified`, and the
+  wire protocol still converts local times to UTC `Z` strings (client converts back to local, so UI dates match
+  the baseline). Avoid changing mappings to `timestamptz` without reviewing `DateTimeHelper`/UI behavior.
+- `QueryEx.PerformFilter` normalizes string `Contains`/`StartsWith`/`EndsWith` filters to lower case on both the
+  column and the parameter, preserving the previous case-insensitive search behavior on PostgreSQL (covered by
+  `QueryTests`). PostgreSQL ordering remains collation-based.
+- The JSON-backed dynamic demo (`Application/App_Data/dynamic-demo.json`) and folder tree are unaffected by the
+  database migration; `ResetSchema` restores the 8 parent rows / 10 detail rows baseline.
+- `DOCS/postgresql/create-jriapp-demo-db.sql` is deterministic and fails fast with `-v ON_ERROR_STOP=1`; rerun it
+  to restore the baseline after manual probes. The computed generated columns and sequences match
+  `AdventureWorksLT2012Context` (regenerate the DDL if the context mappings change).
 
 ## Generated code and metadata (don't hand-edit)
 

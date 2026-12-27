@@ -1,4 +1,8 @@
-# UI workspaces & demo behaviors (verified 2026-12-26)
+# UI workspaces & demo behaviors (verified 2026-12-27)
+
+## Database-backed demo baseline
+
+- The demo app (`/api/demo`) uses PostgreSQL 16 (`jriapp-demo-db`, schema `SalesLT`) via Npgsql; baseline 294 products / 440 customers / 32 sales-order headers / 542 details / 41 categories / 128 models. String `Contains`/`StartsWith`/`EndsWith` filters are normalized to lower case in `QueryEx.PerformFilter` to keep case-insensitive search; DateTime columns are naive `timestamp without time zone` and display with local date/time values matching the baseline. Rerun `DOCS/postgresql/create-jriapp-demo-db.sql` to restore seeded data after probes.
 
 ## Shell & PrimeNG 19
 - `AppComponent` renders a PrimeNG Menubar with `routerLink` items (Database `/db`, Tree `/tree`, About `/about`) and sets `document.title` from route data.

@@ -51,18 +51,6 @@ namespace RIAppDemo.BLL.DataServices
 
         string IWarmUp.Name => "RIAppDemoServiceEF";
 
-        /*
-        protected override AdventureWorksLT2012Context CreateDataContext()
-        {
-            var connection = _connectionFactory.GetRIAppDemoConnectionString();
-            DbContextOptionsBuilder<AdventureWorksLT2012Context> optionsBuilder = new DbContextOptionsBuilder<AdventureWorksLT2012Context>();
-            optionsBuilder.UseSqlServer(connection, (options)=> {
-                // to support SQL SERVER 2008
-                // options.UseRowNumberForPaging();
-            });
-            return new AdventureWorksLT2012Context(optionsBuilder.Options);
-        }
-        */
         /// <inheritdoc/>
         protected override DesignTimeMetadata GetDesignTimeMetadata(bool isDraft, List<Type>? dataServiceEntityTypes = null)
         {

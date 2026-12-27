@@ -18,7 +18,7 @@ public class PostgresTests
         public DatabaseFactAttribute()
         {
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(Variable)))
-                Skip = $"Set {Variable} to a disposable local jriapp_* PostgreSQL database.";
+                Skip = $"Set {Variable} to a disposable local jriapp_* PostgreSQL database (not jriapp-demo-db).";
         }
     }
 
@@ -45,8 +45,10 @@ public class PostgresTests
     {
         string connection = Environment.GetEnvironmentVariable(Variable);
         var config = new NpgsqlConnectionStringBuilder(connection);
-        if (config.Host != "localhost" || config.Database?.StartsWith("jriapp_", StringComparison.Ordinal) != true)
-            throw new InvalidOperationException("Use a disposable local jriapp_* database.");
+        if (config.Host != "localhost"
+            || config.Database?.StartsWith("jriapp_", StringComparison.Ordinal) != true
+            || string.Equals(config.Database, "jriapp-demo-db", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Use a disposable local jriapp_* database other than jriapp-demo-db.");
 
         using var db = new Context(connection);
         await db.Database.EnsureCreatedAsync();

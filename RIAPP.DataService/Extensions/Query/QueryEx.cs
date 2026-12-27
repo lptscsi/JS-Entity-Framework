@@ -163,17 +163,20 @@ namespace RIAPP.DataService.Core.Query
                         }
                         break;
                     case FilterType.StartsWith:
-                        sb.AppendFormat("{0}.StartsWith(@{1})", filterItem.fieldName, cnt++);
-                        filterParams.AddLast(dataHelper.DeserializeField(owner, field, filterItem.values.FirstOrDefault()));
-                        break;
                     case FilterType.EndsWith:
-                        sb.AppendFormat("{0}.EndsWith(@{1})", filterItem.fieldName, cnt++);
-                        filterParams.AddLast(dataHelper.DeserializeField(owner, field, filterItem.values.FirstOrDefault()));
-                        break;
                     case FilterType.Contains:
-                        sb.AppendFormat("{0}.Contains(@{1})", filterItem.fieldName, cnt++);
-                        filterParams.AddLast(dataHelper.DeserializeField(owner, field, filterItem.values.FirstOrDefault()));
+                    {
+                        string methodName = filterItem.kind switch
+                        {
+                            FilterType.StartsWith => nameof(string.StartsWith),
+                            FilterType.EndsWith => nameof(string.EndsWith),
+                            _ => nameof(string.Contains)
+                        };
+                        sb.AppendFormat("{0}.ToLower().{1}(@{2})", filterItem.fieldName, methodName, cnt++);
+                        string value = (string)dataHelper.DeserializeField(owner, field, filterItem.values.FirstOrDefault());
+                        filterParams.AddLast(value.ToLowerInvariant());
                         break;
+                    }
                     case FilterType.Gt:
                         sb.AppendFormat("{0}>@{1}", filterItem.fieldName, cnt++);
                         filterParams.AddLast(dataHelper.DeserializeField(owner, field, filterItem.values.FirstOrDefault()));

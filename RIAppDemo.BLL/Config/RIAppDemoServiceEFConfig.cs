@@ -29,11 +29,7 @@ namespace RIAppDemo.BLL.DataServices.Config
 
                 services.AddDbContext<AdventureWorksLT2012Context>((dbOptions) =>
                 {
-                    dbOptions.UseSqlServer(connString, (sqlOptions) =>
-                    {
-                        sqlOptions.UseCompatibilityLevel(120);
-                        // sqlOptions.UseRowNumberForPaging();
-                    }).AddInterceptors(new CommandInterceptor());
+                    dbOptions.UseNpgsql(connString).AddInterceptors(new CommandInterceptor());
                 }, ServiceLifetime.Transient);
             });
 
