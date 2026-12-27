@@ -2,6 +2,8 @@
 
 An enterprise-grade, client-side Entity Framework that brings the power of a complete `DbContext` to the browser, backed by a robust .NET RIA Data Service backend. 
 
+📖 **[Project Wiki](https://github.com/lptscsi/JS-Entity-Framework/wiki)** — documentation, guides, and examples.
+
 Inspired by the structured data-management patterns of Silverlight RIA Services, this framework bridges the gap between complex HTML5 client-side applications (like Angular) and .NET Core backend ecosystems.
 
 This implementation uses **Microsoft SQL Server** running the standard **AdventureWorksLT (Lightweight)** sample database.
