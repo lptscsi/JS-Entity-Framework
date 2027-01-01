@@ -78,7 +78,7 @@ footer{padding:28px 0 42px;font-size:15px}
 <body id="top">
 <header>
 <div class="brand"><svg viewBox="0 0 40 36" aria-hidden="true"><rect x="1" y="7" width="38" height="28" rx="3" fill="#123b38"/><path d="M5 8V1H18L22 5H35V8" fill="#ba4d26"/><path d="M6 13H34M15 20H25" stroke="#ffcb6b" stroke-width="3"/></svg> JRIAPP / Archive</div>
-<nav aria-label="Chapters"><a href="#browse">Find a record</a><a href="#history">History</a><a href="#forms">Forms</a><a href="#inside">How it runs</a></nav>
+<nav aria-label="Chapters"><a href="#browse">Find a record</a><a href="#history">History</a><a href="#forms">Forms</a><a href="#inside">How it runs</a><a href="#worker">Background worker</a></nav>
 <button id="print" type="button">Print / PDF</button>
 </header>
 <main>
@@ -260,6 +260,148 @@ footer{padding:28px 0 42px;font-size:15px}
 <text x="359" y="341">Current view</text><text x="359" y="366" class="small">Indexed for</text><text x="359" y="387" class="small">search and sort</text>
 </svg></div>
 <figcaption>04 / The current view can be rebuilt from history</figcaption>
+</figure>
+</section>
+<section id="worker" class="flip">
+<article>
+<div class="eyebrow">05 &nbsp; / &nbsp; Background worker</div>
+<h2>Who starts the work?</h2>
+<p class="lead">Suppose you add a required Contractor field. Before you publish, the archive checks every contract and tells you how many need a name. You can close the browser while it works.</p>
+<h3>The backend starts the worker</h3>
+<p>When ASP.NET Core starts, it runs <code>ArchiveWorker</code> as a hosted service. The worker keeps looking for work until the backend stops. PostgreSQL holds its progress.</p>
+<h3>Preview requests a job</h3>
+<p><b>Save draft</b> saves the form, then the UI opens <b>Preview</b>. Preview asks the API to start a job or reconnect to the existing one. The database allows one job per entity definition. Reopening Preview keeps the progress already made.</p>
+<p>The job gets a <b>generation</b> number. This identifies a separate set of searchable rows built for the draft. People keep browsing the published generation.</p>
+<details><summary>Which request does what?</summary>
+<p><code>POST /api/archive-schema/drafts</code> saves the definition. Editing or discarding a draft retires its previous job. Preview then uses <code>POST /api/archive-schema/jobs/{entityId}/start</code> with the draft token.</p>
+<p>While scanning or indexing, the browser requests <code>status</code> about every 900 ms. Closing Preview stops those checks. The worker has its own schedule.</p>
+<p>With no draft, an administrator can use <code>POST /api/archive-schema/jobs/{entityId}/repair</code> to rebuild the published view from saved records.</p></details>
+<details><summary>How does the worker choose a job?</summary>
+<p>Each pass tries to obtain PostgreSQL advisory lock <code>20270102</code>. Only one worker at a time can hold it. The worker selects the eligible job with the oldest heartbeat. It considers Scanning, Indexing and any Ready job with pending edits.</p>
+<p>After one unit of work it releases the lock and checks again immediately. If the lock is busy or there is nothing to do, it waits 750 ms. A polling failure is logged and delays the next attempt by 30 seconds.</p></details>
+</article>
+<figure>
+<div class="diagram">
+<svg viewBox="0 0 480 446" role="img" aria-labelledby="dispatch-title dispatch-desc">
+<title id="dispatch-title">Two requests can create a job</title>
+<desc id="dispatch-desc">Preview and administrative repair share the jobs table. A hosted worker polls it, independently of browser status checks.</desc>
+<g transform="translate(10 12)">
+<rect width="216" height="72" rx="7" fill="#ffcb6b" stroke="#123b38" stroke-width="2"/>
+<text x="108" y="29">Save draft</text><text x="108" y="54" class="small">opens Preview</text></g>
+<g transform="translate(254 12)">
+<rect width="216" height="72" rx="7" fill="#d6ebe0" stroke="#123b38" stroke-width="2"/>
+<text x="108" y="29">Admin repair</text><text x="108" y="54" class="small">no draft</text></g>
+<path class="wire" d="M118 84V115H184V146"/>
+<path class="wire" d="M362 84V115H296V146"/>
+<g transform="translate(61 150)">
+<rect width="358" height="72" rx="7" fill="#ffcb6b" stroke="#123b38" stroke-width="2"/>
+<text x="179" y="29">PostgreSQL · jobs</text><text x="179" y="54" class="small">entity + generation + stage</text></g>
+<path class="wire" d="M241 302V226"/>
+<path class="wire" d="M241 374V399"/>
+<text x="138" y="269" class="small">Poll for work</text>
+<g transform="translate(61 302)">
+<rect width="358" height="72" rx="7" fill="#d6ebe0" stroke="#123b38" stroke-width="2"/>
+<text x="179" y="29">ArchiveWorker</text><text x="179" y="54" class="small">runs with the backend</text></g>
+<text x="240" y="425">Run one step, then poll again</text>
+</svg></div>
+<figcaption>05 / A browser can request work and then disconnect</figcaption>
+</figure>
+</section>
+<section id="batch">
+<article>
+<div class="eyebrow">06 &nbsp; / &nbsp; Inside a batch</div>
+<h2>Where do the records come from?</h2>
+<p>Each scan starts with the job’s entity ID. For contracts, that ID selects the contract partition of <code>entity-data.store</code>. The worker takes one of two paths.</p>
+<ol>
+<li><b>Catch up on edits first.</b> If there are rows in <code>pending</code> for this generation, claim up to 500 UUIDs. Look up their latest revisions in <code>store</code>.</li>
+<li><b>Otherwise continue the scan.</b> Read up to 500 rows from <code>store</code> in UUID order, starting just after the saved checkpoint. A new job starts at the beginning.</li>
+</ol>
+<p>Each store row points to one snapshot in <code>store-version</code>. The worker matches the entity ID, record UUID and revision to read the saved JSON attributes, original form version and document reference.</p>
+<p>It applies the form changes in order, then inserts or updates the result in <code>store-current</code> under the new generation. A missing Contractor becomes a correction issue in Preview. The original snapshot stays intact.</p>
+<details><summary>What makes a batch safe to retry?</summary>
+<p>The worker commits the queue claims, calculated rows and progress together. If the transaction fails, PostgreSQL rolls them back together. The key <code>(entity_id, generation, record_id)</code> ensures that processing the same record again updates the prepared row.</p>
+<p>Only an ordinary scan advances the checkpoint to its last UUID and increments the processed count. Replaying edits leaves the scan position alone. The values in these diagrams use the <code>entity-data</code> schema unless indicated otherwise.</p></details>
+</article>
+<figure>
+<div class="diagram">
+<svg viewBox="0 0 480 558" role="img" aria-labelledby="batch-flow-title batch-flow-desc">
+<title id="batch-flow-title">How one batch becomes searchable</title>
+<desc id="batch-flow-desc">Pending changes or the next 500 record IDs select store rows. The worker joins to the saved revision, converts its fields and writes to the next generation.</desc>
+<text x="240" y="29">Are any changes waiting?</text>
+<path class="wire" d="M240 41V54H118V80"/>
+<path class="wire" d="M240 54H362V80"/>
+<g transform="translate(10 84)">
+<rect width="216" height="72" rx="7" fill="#ffcb6b" stroke="#123b38" stroke-width="2"/>
+<text x="108" y="29">Yes · pending</text><text x="108" y="54" class="small">up to 500 IDs</text></g>
+<g transform="translate(254 84)">
+<rect width="216" height="72" rx="7" fill="#fffdf7" stroke="#123b38" stroke-width="2"/>
+<text x="108" y="29">No · next page</text><text x="108" y="54" class="small">up to 500 IDs</text></g>
+<path class="wire" d="M118 156V176H240V196"/>
+<path class="wire" d="M362 156V176H240V196"/>
+<g transform="translate(52 200)">
+<rect width="376" height="72" rx="7" fill="#fffdf7" stroke="#123b38" stroke-width="2"/>
+<text x="188" y="29">store</text><text x="188" y="54" class="small">record UUID + current revision</text></g>
+<path class="wire" d="M240 272V295"/>
+<path class="wire" d="M240 371V394"/>
+<path class="wire" d="M240 470V478"/>
+<g transform="translate(52 299)">
+<rect width="376" height="72" rx="7" fill="#fffdf7" stroke="#123b38" stroke-width="2"/>
+<text x="188" y="29">store-version</text><text x="188" y="54" class="small">JSON + saved form version</text></g>
+<g transform="translate(52 398)">
+<rect width="376" height="72" rx="7" fill="#d6ebe0" stroke="#123b38" stroke-width="2"/>
+<text x="188" y="29">Apply form changes</text><text x="188" y="54" class="small">values + correction issues</text></g>
+<g transform="translate(52 482)">
+<rect width="376" height="72" rx="7" fill="#ffcb6b" stroke="#123b38" stroke-width="2"/>
+<text x="188" y="29">store-current</text><text x="188" y="54" class="small">new generation only</text></g>
+</svg></div>
+<figcaption>06 / Both paths read the latest saved revision</figcaption>
+</figure>
+</section>
+<section id="publish" class="flip">
+<article>
+<div class="eyebrow">07 &nbsp; / &nbsp; Catch-up and publication</div>
+<h2>What if someone edits a contract?</h2>
+<p>Imagine the worker has checked the first 500 contracts. Someone changes the title of a contract it already checked. The save updates the live view immediately.</p>
+<p>In that same transaction, inserting the new snapshot fires the PostgreSQL trigger <code>track_projection</code>. If this entity has a job, the trigger adds its generation and the record UUID to <code>pending</code>. Several edits can share one queue entry. The worker always reads the latest revision.</p>
+<p class="note"><b>Why the queue matters</b><br>A new UUID can sort before the checkpoint. The queue catches that record even when the ordinary scan has already passed its position.</p>
+<h3>When is it safe to publish?</h3>
+<p>When a scan runs out of rows, the worker builds indexes, checks the prepared revisions against the store and counts correction issues. It checks again for pending changes under the archive write lock. New work sends it back to scanning.</p>
+<p><b>Ready</b> lets you review the result. <b>Publish</b> checks the draft token, base version, preview and acknowledged count, then switches the definition and generation together. If the preview has changed, reopen it and review the new counts. A successful repair switches automatically.</p>
+<details><summary>Pause, failure and recovery</summary>
+<p><b>Pause</b> retains the last committed checkpoint. A running index command can finish first. A job that fails records its error and enters <b>Failed</b>. Check the error, resolve the cause and choose <b>Resume</b> to return to scanning. If the backend restarts, it picks up eligible jobs from PostgreSQL.</p></details>
+<details><summary>What happens to the old generation?</summary>
+<p>After the switch, the old generation goes into <code>obsolete</code>. When there is no eligible job, the worker drops obsolete indexes and removes up to 2,000 old projection rows per pass. History stays in <code>store-version</code> and <code>edge-version</code>.</p></details>
+<details><summary>Where is this implemented?</summary>
+<p><code>Application/Startup.cs</code> registers the worker. <code>Application/ArchiveWorker.cs</code> runs the loop. In <code>RIAppDemo.BLL/DataServices/Archive</code>, follow <code>ArchiveJobs.cs</code> from Work to Scan and Finish, then <code>ArchiveDrafts.cs</code> for publication. The trigger is in <code>DOCS/postgresql/create-archive.sql</code>.</p></details>
+</article>
+<figure>
+<div class="diagram">
+<svg viewBox="0 0 480 530" role="img" aria-labelledby="publish-flow-title publish-flow-desc">
+<title id="publish-flow-title">Worker stages and publication</title>
+<desc id="publish-flow-desc">Scanning leads to Indexing and Ready. Either can return to Scanning after an edit. Publishing switches the live generation and queues cleanup.</desc>
+<g transform="translate(24 12)">
+<rect width="286" height="72" rx="7" fill="#d6ebe0" stroke="#123b38" stroke-width="2"/>
+<text x="143" y="29">Scanning</text><text x="143" y="54" class="small">read and convert</text></g>
+<path class="wire" d="M167 84V123"/>
+<path class="wire" d="M167 199V238"/>
+<path class="wire" d="M167 314V357"/>
+<path class="wire" d="M167 433V453"/>
+<g transform="translate(24 127)">
+<rect width="286" height="72" rx="7" fill="#fffdf7" stroke="#123b38" stroke-width="2"/>
+<text x="143" y="29">Indexing</text><text x="143" y="54" class="small">build and verify</text></g>
+<g transform="translate(24 242)">
+<rect width="286" height="72" rx="7" fill="#ffcb6b" stroke="#123b38" stroke-width="2"/>
+<text x="143" y="29">Ready</text><text x="143" y="54" class="small">review the preview</text></g>
+<path class="wire" d="M310 278H436V48H314"/><path class="wire" d="M310 163H432"/>
+<text class="small" transform="translate(395 163) rotate(-90)">Pending edits</text>
+<g transform="translate(24 361)">
+<rect width="286" height="72" rx="7" fill="#d6ebe0" stroke="#123b38" stroke-width="2"/>
+<text x="143" y="29">Publish</text><text x="143" y="54" class="small">switch both together</text></g>
+<g transform="translate(24 457)">
+<rect width="286" height="72" rx="7" fill="#fffdf7" stroke="#123b38" stroke-width="2"/>
+<text x="143" y="29">Cleanup</text><text x="143" y="54" class="small">retire old rows</text></g>
+</svg></div>
+<figcaption>07 / Draft publication waits for your approval</figcaption>
 </figure>
 </section>
 </main>
