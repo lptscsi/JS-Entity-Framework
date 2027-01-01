@@ -12,8 +12,10 @@ using Npgsql;
 
 namespace RIAppDemo.Controllers;
 
+/// <summary>Applies archive request scope and error handling to both JRIAPP and custom actions.</summary>
 public abstract class ArchiveEndpoint<T>(T service) : DataServiceController<T>(service), IAsyncActionFilter where T : ArchiveDomain
 {
+    /// <summary>Loads route-specific metadata before binding changes and restricts historical routes to reads.</summary>
     [NonAction]
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
@@ -48,6 +50,7 @@ public abstract class ArchiveEndpoint<T>(T service) : DataServiceController<T>(s
         catch (Exception ex) when (Friendly(ex) != null) { context.Result = Friendly(ex); }
     }
 
+    /// <summary>Maps known validation and conflict failures to HTTP responses while hiding PostgreSQL details.</summary>
     private static IActionResult Friendly(Exception error) => error switch
     {
         InvalidOperationException ex => new ConflictObjectResult(new { message = ex.Message }),
@@ -58,54 +61,69 @@ public abstract class ArchiveEndpoint<T>(T service) : DataServiceController<T>(s
     };
 }
 
+/// <summary>Exposes the static catalog and the draft lifecycle shared by all navigation contexts.</summary>
 [Route("api/archive-schema")]
 public class ArchiveSchemaController(ArchiveSchemaService service) : ArchiveEndpoint<ArchiveSchemaService>(service)
 {
+    /// <summary>Reports whether this database supports substring indexes.</summary>
     [HttpGet("trigram")]
     public Task<bool> Trigram() => DomainService.Trigram();
 
+    /// <summary>Starts, inspects, pauses or resumes projection work for one entity.</summary>
     [HttpPost("jobs/{entity:int}/{command}")]
     public Task<object> Job(int entity, string command, Guid expected) => DomainService.Job(entity, command, expected);
 
+    /// <summary>Lists unpublished forms with their edit tokens so editors can detect competing changes.</summary>
     [HttpGet("drafts")]
     public Task<List<ArchiveSession.Draft>> Drafts() => DomainService.Drafts();
 
+    /// <summary>Returns published definitions in revision order, including retired field names.</summary>
     [HttpGet("versions/{entity:int}")]
     public async Task<object> Versions(int entity) =>
         (await DomainService.Versions(entity)).Select(v => new { v.Revision, v.Name, fields = v.Metadata });
 
+    /// <summary>Saves a form without changing the metadata used by current readers.</summary>
     [HttpPost("drafts")]
     public Task<ArchiveSession.Draft> SaveDraft([FromBody] ArchiveSession.Draft draft) => DomainService.SaveDraft(draft);
 
+    /// <summary>Removes the draft only if the caller still holds its latest edit token.</summary>
     [HttpDelete("drafts/{entity:int}/{token:guid}")]
     public Task<bool> Discard(int entity, Guid token) => DomainService.Discard(entity, token);
 
+    /// <summary>Returns conversion counts and samples for a prepared draft that has caught up with writes.</summary>
     [HttpGet("preview/{entity:int}")]
     public Task<object> Preview(int entity) => DomainService.Preview(entity);
 
+    /// <summary>Activates the reviewed form and its projection after verifying the preview and acknowledgement.</summary>
     [HttpPost("publish/{entity:int}")]
     public Task<object> Publish(int entity, [FromBody] ArchiveSession.Confirm confirm) => DomainService.Preview(entity, confirm);
 }
 
+/// <summary>Serves dynamic records for a navigation context or a read-only historical definition.</summary>
 [Route("api/archive/{navigationId:int}")]
 [Route("api/archive/{navigationId:int}/original/{historyEntity:int}/{historySchema:int}")]
 public class ArchiveController(ArchiveService service) : ArchiveEndpoint<ArchiveService>(service)
 {
+    /// <summary>Continues the relationship list at the selected change using the last edge ID.</summary>
     [HttpGet("edges/{entity:int}/{id:int}/{change:long}")]
     public Task<List<object>> Edges(int entity, int id, long change, int after = 0) =>
         DomainService.HistoricalEdges(entity, id, change, after);
 
+    /// <summary>Pages record and relationship events in descending change order.</summary>
     [HttpGet("history/{entity:int}/{id:int}")]
     public Task<object> History(int entity, int id, int offset = 0) => DomainService.History(entity, id, offset);
 
+    /// <summary>Lists deleted or incompatible records, or evaluates one revision against the current form.</summary>
     [HttpGet("inspect/{entity:int}")]
     public Task<List<object>> Inspect(int entity, bool deleted = false, int id = 0, int revision = 0, int after = 0, string search = "", int link = 0, int parent = 0, bool incoming = false) =>
         DomainService.Inspect(entity, deleted, id, revision, after, search, link, parent, incoming);
 
+    /// <summary>Submits up to twenty distinct upgrades or restores as one transaction.</summary>
     [HttpPost("upgrade/{entity:int}")]
     public Task<List<ArchiveSession.Saved>> Upgrade(int entity, [FromBody] ArchiveSession.Mutation[] batch) =>
         DomainService.Upgrade(entity, batch);
 
+    /// <summary>Returns fresh simulated content only for a visible, current document reference.</summary>
     [HttpGet("documents/{typeId:int}/{id:int}/{documentId:guid}")]
     [ResponseCache(NoStore = true)]
     public async Task<IActionResult> Download(int typeId, int id, Guid documentId)

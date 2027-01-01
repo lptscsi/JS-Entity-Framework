@@ -8,6 +8,10 @@ namespace RIAppDemo.BLL.DataServices.Archive;
 
 public sealed partial class ArchiveSession
 {
+    /// <summary>
+    /// Creates, moves or logically deletes a relationship using its expected revision. Unchanged endpoints
+    /// keep their revision.
+    /// </summary>
     internal async Task<(int Id,int Revision)> Edge(int nav,int link,int id,int expected,int source,int target,bool remove)
     {
         if (expected==0 && !remove)
@@ -39,6 +43,10 @@ public sealed partial class ArchiveSession
         throw new InvalidOperationException($"LinkConflict: relationship {link}, row {id}. Reload and compare.");
     }
 
+    /// <summary>
+    /// Combines attribute changes and link events, including moves away from this record. Each event uses
+    /// the record state visible at that change.
+    /// </summary>
     internal async Task<object> History(int nav,int entity,int id,int offset)
     {
         await EnsureVisible(nav,entity);
@@ -77,6 +85,10 @@ public sealed partial class ArchiveSession
         return new { page, more=entries.Count>20 };
     }
 
+    /// <summary>
+    /// Pages the links still attached at the requested change and resolves each endpoint's label from its
+    /// historical definition.
+    /// </summary>
     internal Task<List<object>> HistoricalEdges(int nav,int entity,int id,long change,int after) =>
         Query("""
             WITH neighbors AS MATERIALIZED (

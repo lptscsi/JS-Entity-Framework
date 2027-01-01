@@ -8,8 +8,10 @@ using System.Threading.Tasks;
 
 namespace RIAppDemo.BLL.DataServices.Archive;
 
+/// <summary>Executes archive operations on a caller-owned PostgreSQL connection with a shared cancellation token.</summary>
 public sealed partial class ArchiveSession(NpgsqlConnection connection, CancellationToken token)
 {
+    /// <summary>Serializes archive mutations and records the actor for all snapshots in the transaction.</summary>
     internal static async Task<T> Transaction<T>(NpgsqlDataSource db, string actor, CancellationToken cancellation,
         Func<ArchiveSession, Task<T>> work)
     {
@@ -22,6 +24,7 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
         return result;
     }
 
+    /// <summary>Binds positional SQL parameters in argument order, mapping missing values to database nulls.</summary>
     private NpgsqlCommand Command(string sql, object[] args)
     {
         var cmd = new NpgsqlCommand(sql, connection);
@@ -29,12 +32,14 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
         return cmd;
     }
 
+    /// <summary>Runs an archive statement that does not return application data.</summary>
     internal async Task Execute(string sql, params object[] args)
     {
         await using var command = Command(sql, args);
         await command.ExecuteNonQueryAsync(token);
     }
 
+    /// <summary>Materializes the selected rows before releasing the reader. Callers must bound large result sets.</summary>
     internal async Task<List<T>> Query<T>(string sql, Func<NpgsqlDataReader,T> read, params object[] args)
     {
         await using var command = Command(sql, args);
@@ -44,6 +49,7 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
         return rows;
     }
 
+    /// <summary>Reads an integer scalar, treating an empty result or SQL null as zero.</summary>
     internal async Task<int> Number(string sql, params object[] args)
     {
         await using var cmd = Command(sql, args);
@@ -51,13 +57,19 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
         return value is null or DBNull ? 0 : Convert.ToInt32(value);
     }
 
+    /// <summary>Loads the complete published conversion chain in ascending revision order.</summary>
     internal Task<List<ArchiveDefinition>> Definitions(int entity) => Query("""
         SELECT revision,name,fields::text FROM "entity-schema"."entity-version"
         WHERE entity_id=$1 ORDER BY revision
         """, r => new ArchiveDefinition(r.GetInt32(0),r.GetString(1),r.GetString(2)), entity);
 
+    /// <summary>Pairs immutable stored attributes and their schema revision with the current deletion flag.</summary>
     public record Snapshot(int Id, int Revision, int Schema, Guid Document, JsonObject Attributes, bool Deleted);
 
+    /// <summary>
+    /// Reads a specific snapshot or the current revision when revision is zero. A zero ID selects all
+    /// records with the requested deletion state.
+    /// </summary>
     internal Task<List<Snapshot>> Records(int entity, int id = 0, int revision = 0, bool deleted = false) => Query("""
         SELECT s.id,v.revision,v.schema_revision,v.document_id,v.attributes::text,s.deleted
         FROM "entity-data".store s JOIN "entity-data"."store-version" v ON v.entity_id=s.entity_id AND v.record_id=s.id
@@ -66,6 +78,7 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
         """, r => new Snapshot(r.GetInt32(0),r.GetInt32(1),r.GetInt32(2),r.GetGuid(3),
             JsonNode.Parse(r.GetString(4)).AsObject(),r.GetBoolean(5)), entity,id,revision,deleted);
 
+    /// <summary>Rejects unpublished or retired entities and entities outside the active navigation.</summary>
     internal async Task EnsureVisible(int nav,int entity)
     {
         if (await Number("""
@@ -76,9 +89,15 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
             """, nav,entity) == 0) throw new InvalidOperationException("SchemaConflict: entity outside this context.");
     }
 
+    /// <summary>Carries expected record and schema revisions, field-ID corrections and an optional restore source.</summary>
     public record Mutation(int Id, int Revision, int Schema, JsonObject Values, string Operation, int RestoreFrom = 0);
+    /// <summary>Reports the resulting revision and document reference. Changed is false for an idempotent write.</summary>
     public record Saved(int Id,int Revision,int Schema,Guid Document,bool Changed);
 
+    /// <summary>
+    /// Checks visibility and revisions, merges supplied values and updates history and the active projection
+    /// within the caller's transaction.
+    /// </summary>
     internal async Task<Saved> Save(int nav,int entity, Mutation input)
     {
         await EnsureVisible(nav,entity);

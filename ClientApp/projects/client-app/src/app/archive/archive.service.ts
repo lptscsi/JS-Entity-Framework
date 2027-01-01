@@ -3,9 +3,11 @@ import { HttpClient } from '@angular/common/http';
 import { DbContext, DbSet } from 'jriapp-lib';
 import { DynamicRecord, getEditableFields, parseDynamicInput } from '../../services/dynamic.service';
 
+/** Captures JRIAPP submit errors so a rejected edit can display the server's conflict message. */
 class ArchiveContext extends DbContext {
   private failure?: unknown;
 
+  /** Registers the error handler before any change set can be submitted. */
   constructor() {
     super();
     this.addOnSubmitError(args => {
@@ -14,6 +16,7 @@ class ArchiveContext extends DbContext {
     }, 'archive');
   }
 
+  /** Propagates the current submission's error even when the framework rejects without a reason. */
   async submit() {
     this.failure = undefined;
     try {
@@ -23,14 +26,21 @@ class ArchiveContext extends DbContext {
     }
   }
 }
+/** A tracked record whose field names come from runtime metadata. */
 export type Row = DynamicRecord;
+/** Identifies a catalog, record or relationship list independently of its translated label. */
 export interface Section {
   set: string;
+  /**
+   * Identifies the dynamic entity definition. Several definitions can share a folder or document
+   * category.
+   */
   typeId?: number;
   label: string;
   icon: string;
   link?: LinkRow;
 }
+/** Groups a bounded sample of related IDs by link definition and traversal direction. */
 export interface Related {
   section: Section;
   label: string;
@@ -38,12 +48,17 @@ export interface Related {
   key?: string;
   creator?: boolean;
 }
+/**
+ * Stores one breadcrumb's query and view state. Its object identity distinguishes repeated visits to
+ * the same set.
+ */
 export interface Level {
   section: Section;
   label: string;
   search: string;
   ids?: Set<number>;
   parent?: number;
+  /** Opaque boundary for sequential paging. A numbered jump uses the offset instead. */
   cursor?: string;
   back?: boolean;
   offset?: number;
@@ -51,17 +66,26 @@ export interface Level {
   sort?: string;
   descending?: boolean;
   scroll?: number;
+  /** Record IDs checked for upgrade on this page before drilling down. */
   selected?: number[];
   field?: string;
   page?: number;
   info?: PageInfo;
   key?: string;
 }
+/** Describes one sampled link relative to a visible row, optionally carrying a creator label. */
 interface EdgeSummary { parent: number; link: number; incoming: boolean; child: number; label?: string }
+/**
+ * Carries the server's continuation boundaries and relationship summaries for one projection
+ * generation.
+ */
 interface PageInfo { next?: string; previous?: string; generation: number; unresolved: boolean; related: EdgeSummary[] }
+/** Reports durable projection progress that can outlive the preview dialog. */
 export interface Job { stage: string; processed: number; total: number; error?: string; started: string }
+/** Combines scalar JRIAPP metadata with the field's identity, conversion and indexing policy. */
 export interface FieldDefinition {
   index?: string;
+  /** Stable across renames and reordering. The server assigns an ID to a new business field on draft save. */
   fieldId?: string;
   display?: boolean;
   defaultValue?: any;
@@ -75,30 +99,41 @@ export interface FieldDefinition {
 }
 
 
+/** Describes a relationship between entity definitions, shared by many individual record links. */
 export type LinkRow = Row & { Id: number, NavigationId: number, SourceId: number, TargetId: number, Relation: string };
+/** Represents a published catalog row with its ordered fields encoded as JSON. */
 export type DefinitionRow = Row & { Id: number, Name: string, Fields: string, EntityTypeId: number, SchemaRevision: number };
+/** Preserves field names and order as they appeared at publication. */
 export interface Version { revision: number; name: string; fields: FieldDefinition[] }
+/** Ties unsaved schema changes to a base revision and a server-issued edit token. */
 export interface Draft { entity: number; kind: number; name: string; fields: FieldDefinition[]; baseRevision: number; token: string }
+/** Identifies a value that the target form cannot accept without a correction. */
 export interface Issue { fieldId: string; name: string; original: unknown; reason: string }
+/** Binds sampled conversion failures and affected record counts to the publication watermark. */
 export interface Preview {
   draft: Draft; preview: number; affected: number; total: number;
   groups: { reason: string; count: number; samples: { record: number; issue: Issue }[] }[];
 }
+/** Pairs a stored revision with its projected values and any corrections required before writing it. */
 export interface Inspection {
   id: number; revision: number; schema: number; published: number; label: string; deleted: boolean;
   values: Record<string, unknown>; issues: Issue[];
 }
+/** Combines a timeline entry with a page of relationships as they existed at that change. */
 export interface EventRow {
   entry: { change: number; revision: number; schema: number; operation: string; actor: string;
     at: string; restoredFrom?: number; values: Record<string, unknown> };
   edgeStarts?: number[];
   edges: { edge: number; label: string; entity: string; outgoing: boolean; relation: string; id: number }[];
 }
+/** Carries expected revisions and corrections keyed by stable field ID for an upgrade or restore. */
 export interface Mutation {
   id: number; revision: number; schema: number; values: Record<string, unknown>; operation: string; restoreFrom?: number;
 }
+/** Owns the catalog, per-page contexts and historical metadata for one archive workspace. */
 @Injectable()
 export class ArchiveService implements OnDestroy {
+  /** Lists the static designer sets that can load before a dynamic form has been published. */
   readonly schema: Section[] = [
     { set: 'Entity', label: 'Entities', icon: 'table' },
     { set: 'EntityType', label: 'Entity types', icon: 'list' },
@@ -107,39 +142,57 @@ export class ArchiveService implements OnDestroy {
   ];
 
   private catalog = new ArchiveContext();
+  /** Holds the navigation's metadata template. Each new page receives an independent copy. */
   private metadata?: Parameters<ArchiveContext['initialize']>[1];
+  /** Pins a context per breadcrumb so a cycle through the same entity preserves its ancestor's rows. */
   private pages = new Map<Level,ArchiveContext>();
   private current?: Level;
   trigram = false;
+  /** Invalidates page requests superseded by navigation or a more recent load. */
   private sequence = 0;
+  /** Keeps up to five recently visited pages outside the active breadcrumb chain. */
   private readonly recent = new Map<string,{ctx:ArchiveContext;info:PageInfo}>();
   private readonly pageKeys = new Map<Level,string>();
+  /** Disposes cached page contexts and their tracked rows after a write or navigation reset. */
   private forgetRecent() {
     this.recent.forEach(page=>page.ctx.dispose());
     this.recent.clear();
   }
+  /** Sends a worker command with the expected draft token, or reads the latest job status. */
   job(entity: number, command: string, expected = '00000000-0000-0000-0000-000000000000') {
     return this.post<Job>('/api/archive-schema/jobs/'+entity+'/'+command+'?expected='+expected,{});
   }
+  /** Caches read-only contexts by navigation, entity and schema revision across live metadata reloads. */
   private readonly historical = new Map<string, ArchiveContext>();
+  /** Maps each set name to its currently exposed page or catalog set. */
   readonly sets = new Map<string, DbSet>();
   records: Section[] = [];
   links: Section[] = [];
   navigationId?: number;
   drafts: Draft[] = [];
+  /** Tracks compatible upgrade candidates on the last loaded page of each entity. */
   inspections = new Map<number, Inspection[]>();
   private readonly relations = new Map<string, Related[]>();
+  /** Invalidates unfinished metadata and catalog loads when the workspace changes. */
   private epoch = 0;
   constructor(private http: HttpClient) {}
 
+  /** Resolves dynamic requests against the selected navigation. */
   get url() { return '/api/archive/' + this.navigationId; }
+  /** Exposes the published catalog rows used to interpret dynamic field names. */
   get definitions() { return this.items('Entity') as DefinitionRow[]; }
+  /** Reads a typed response from an archive endpoint outside the JRIAPP query pipeline. */
   get<T>(path: string) { return this.http.get<T>(path).toPromise(); }
+  /** Submits a typed archive command and propagates HTTP failures to the owning dialog. */
   post<T>(path: string, body: unknown) { return this.http.post<T>(path, body).toPromise(); }
+  /** Loads the ordered form history used by the designer and record comparison. */
   versions(id: number) { return this.get<Version[]>('/api/archive-schema/versions/' + id); }
+  /** Reads a queue page or projects a particular snapshot for correction. */
   inspect(entity: number, suffix = '') { return this.get<Inspection[]>(this.url + '/inspect/' + entity + suffix); }
+  /** Shows catalog counts only. The number of loaded records would understate a paged list. */
   count(set: string) { return this.schema.some(s=>s.set===set) ? this.items(set).length : ''; }
 
+  /** Resolves the fields of the stored schema without changing the editable context. */
   async original(entity: number, schema: number) {
     const epoch = this.epoch;
     const key = this.url + '/original/' + entity + '/' + schema;
@@ -152,21 +205,25 @@ export class ArchiveService implements OnDestroy {
     }
     return getEditableFields(ctx.dbSets.getDbSet('Entity' + entity).getFieldInfos());
   }
+  /** Removes a draft from the local list only after the server accepts its edit token. */
   async discard(draft: Draft) {
     await this.http.delete('/api/archive-schema/drafts/' + draft.entity + '/' + draft.token).toPromise();
     this.drafts = this.drafts.filter(d => d.entity !== draft.entity);
   }
 
+  /** Invalidates outstanding work and releases live, cached and historical contexts. */
   ngOnDestroy() {
     this.epoch++;
     this.catalog.dispose();
     this.release([]);
     for (const ctx of this.historical.values()) ctx.dispose();
   }
+  /** Returns the tracked rows currently exposed for a set, or an empty list while loading. */
   items(name: string): Row[] {
     return (this.sets.get(name)?.items ?? []) as Row[];
   }
 
+  /** Loads the small catalog sets sequentially and stops when the navigation changes. */
   private async load(ctx: ArchiveContext, sections: Section[], epoch = this.epoch) {
     for (const section of sections) {
       if (epoch !== this.epoch) return;
@@ -180,6 +237,7 @@ export class ArchiveService implements OnDestroy {
     }
   }
 
+  /** Rebuilds the catalog and navigation metadata. Record pages load separately on demand. */
   async reload() {
     const epoch = ++this.epoch;
     this.inspections.clear();
@@ -224,6 +282,7 @@ export class ArchiveService implements OnDestroy {
     }
   }
 
+  /** Disposes levels outside the retained breadcrumb path. An empty path also clears recent pages. */
   release(keep: Level[]) {
     ++this.sequence;
     for (const [level,ctx] of this.pages) {
@@ -236,11 +295,13 @@ export class ArchiveService implements OnDestroy {
     if (!keep.length) { this.current = undefined; this.forgetRecent(); this.pageKeys.clear(); }
   }
 
+  /** Converts the breadcrumb's relationship key into the server's link, parent and direction parameters. */
   scope(level: Level) {
     const [set,direction] = level.key?.split('/') ?? [];
     return set ? {link:Number(set.slice(4)),parent:level.parent,incoming:direction==='true'} : {};
   }
 
+  /** Loads one bounded page in an isolated context. The caller owns the context on success. */
   private async request(level: Level) {
     const ctx = new ArchiveContext();
     try {
@@ -260,6 +321,7 @@ export class ArchiveService implements OnDestroy {
     } catch (e) { ctx.dispose(); throw e; }
   }
 
+  /** Copies endpoint choices and their continuation cursor before disposing the temporary page. */
   async pick(section: Section, search: string, cursor?: string) {
     const {ctx,set,info} = await this.request({section,label:'',search,cursor,size:25});
     try {
@@ -267,6 +329,10 @@ export class ArchiveService implements OnDestroy {
     } finally {ctx.dispose();}
   }
 
+  /**
+   * Activates a breadcrumb's context and relation summaries. A forced load bypasses the pinned context
+   * but can reuse a recent page. Returns false if a newer request wins.
+   */
   async page(level: Level, force=false) {
     const seq = ++this.sequence;
     let ctx = this.pages.get(level);
@@ -303,6 +369,7 @@ export class ArchiveService implements OnDestroy {
     return true;
   }
 
+  /** Invalidates affected cached pages after a mutation and reloads the active level. */
   async refresh(section: Section) {
     if (!this.current) return;
     this.forgetRecent();
@@ -317,16 +384,19 @@ export class ArchiveService implements OnDestroy {
     await this.page(this.current,true);
   }
 
+  /** Uses the designated display field, falling back to the record ID when its value is missing. */
   label(set: string, row: Row) {
     const entity = this.definitions.find(d => 'Entity' + d.Id === set);
     const key = entity ? (JSON.parse(entity.Fields) as FieldDefinition[]).find(f => f.display)?.fieldName : 'Name';
     return String((key && row[key]) ?? '#' + row['Id']);
   }
 
+  /** Resolves an entity ID to its published name for relationship labels. */
   entity(id: number) {
     return this.items('Entity').find(e => e['Id'] === id)?.['Name'] ?? '#' + id;
   }
 
+  /** Groups the visible page's links by definition and direction and limits the creator names shown. */
   private indexRelations(edges: EdgeSummary[]) {
     this.relations.clear();
     for (const edge of edges) {
@@ -350,8 +420,13 @@ export class ArchiveService implements OnDestroy {
     }
   }
 
+  /** Returns summaries for a single record without fetching its children. */
   related(set: string, id: number) { return this.relations.get(set + '/' + id) ?? []; }
 
+  /**
+   * Submits the editor values through the owning context. On failure it rejects tracked changes while the
+   * component retains the form draft.
+   */
   async save(section: Section, row: Row | undefined, deleting: boolean, draft: Record<string, unknown>) {
     const ctx = this.schema.includes(section) ? this.catalog : this.pages.get(this.current!)!;
     const set = this.sets.get(section.set)!;

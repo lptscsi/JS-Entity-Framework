@@ -12,18 +12,27 @@ using System.Text.RegularExpressions;
 
 namespace RIAppDemo.BLL.DataServices.Archive;
 
+/// <summary>Manages the static catalog and draft lifecycle independently of any dynamic navigation.</summary>
 public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource database) : ArchiveDomain(container, database)
 {
+    /// <summary>Reads worker status without taking the archive write lock and serializes job control commands.</summary>
     public Task<object> Job(int entity,string action,Guid expected) => action=="status" ?
         ReadWith(s=>s.Job(entity,action,expected)):Commit(s=>s.Job(entity,action,expected));
+    /// <summary>Checks whether the schema designer can offer substring indexes.</summary>
     public Task<bool> Trigram()=>ReadWith(s=>s.Trigram());
+    /// <summary>Lists the unpublished forms available to the schema designer.</summary>
     public Task<List<ArchiveSession.Draft>> Drafts() => ReadWith(s => s.Drafts());
+    /// <summary>Returns all published definitions for an entity in conversion order.</summary>
     public Task<List<ArchiveDefinition>> Versions(int entity) => ReadWith(s => s.Definitions(entity));
+    /// <summary>Validates the draft against the latest edit token and reserves an identity for a new entity.</summary>
     public Task<ArchiveSession.Draft> SaveDraft(ArchiveSession.Draft draft) => Commit(s => s.SaveDraft(draft));
+    /// <summary>Removes the specified draft and retires its pending projection work.</summary>
     public Task<bool> Discard(int entity, Guid token) => Commit(s => s.Discard(entity, token));
+    /// <summary>Reads a consistent preview or publishes it under the same lock used by record writers.</summary>
     public Task<object> Preview(int entity, ArchiveSession.Confirm confirm = null) =>
         Commit(s => s.Preview(entity, confirm));
 
+    /// <summary>Defines a fixed catalog contract that remains usable before the first dynamic form is published.</summary>
     protected override DesignTimeMetadata GetDesignTimeMetadata(bool isDraft, List<Type> dataServiceEntityTypes = null)
     {
         DesignTimeMetadata model = new();
@@ -37,6 +46,7 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
         return model;
     }
 
+    /// <summary>Loads static catalog rows while excluding retired entities and relationships.</summary>
     internal override Task<List<Expando>> Read(string set) => ReadWith(session => set switch
     {
         "EntityType" => session.Query("""SELECT id,name FROM "entity-schema"."entity-type" ORDER BY id""",
@@ -56,6 +66,7 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
         _ => throw new ArgumentException("Unknown schema set.")
     });
 
+    /// <summary>Validates the generated key, reserved names, supported scalar types and constraint syntax.</summary>
     internal static FieldsList ParseFields(string json)
     {
         var fields = JsonSerializer.Deserialize<FieldsList>(json);
@@ -79,6 +90,7 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
         return fields;
     }
 
+    /// <summary>Applies catalog changes with revision checks and retires replaced relationships to preserve history.</summary>
     internal override async Task Write(ArchiveSession session, Pending change)
     {
         var row = change.Row;
@@ -152,8 +164,10 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
     }
 }
 
+/// <summary>Exposes the fixed user, folder and document categories through a query-only handler.</summary>
 public class EntityTypeManager : BaseDataManager<ArchiveSchemaService, Expando>
 {
+    /// <summary>Applies catalog filters and ordering to the three fixed entity types.</summary>
     [Query]
     public async Task<QueryResult<Expando>> ReadRows() =>
         DynamicQueryHelper.Query(await DataService.Read("EntityType"), CurrentQueryInfo,

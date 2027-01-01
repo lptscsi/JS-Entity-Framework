@@ -11,15 +11,23 @@ using System.Threading.Tasks;
 
 namespace RIAppDemo.BLL.DataServices.Archive;
 
+/// <summary>Builds the dynamic record and relationship sets visible to one navigation request.</summary>
 public partial class ArchiveService(IServiceContainer container, NpgsqlDataSource database) : ArchiveDomain(container, database)
 {
+    /// <summary>Selects the navigation whose root and active relationships define the visible entities.</summary>
     public int NavigationId { get; set; }
+    /// <summary>Disables type-wide caching because navigations and historical revisions have different fields.</summary>
     protected override bool ShareMetadata => false;
+    /// <summary>Pairs a stable entity identity with the definition selected for this request.</summary>
     private record Entity(int Id, ArchiveDefinition Definition);
+    /// <summary>Identifies the source and target sets of a relationship definition.</summary>
     private record Link(int Id, int Source, int Target);
+    /// <summary>Resolves JRIAPP record set names to their definitions during queries and saves.</summary>
     private readonly Dictionary<string, Entity> entities = [];
+    /// <summary>Maps junction set names to the permitted relationship endpoints.</summary>
     private readonly Dictionary<string, Link> links = [];
 
+    /// <summary>Adds record tokens, junction sets and endpoint associations to the selected business fields.</summary>
     protected override DesignTimeMetadata GetDesignTimeMetadata(bool isDraft, List<Type> dataServiceEntityTypes = null)
     {
         DesignTimeMetadata model = new();
@@ -43,6 +51,7 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
         return model;
     }
 
+    /// <summary>Connects one side of a junction set to its record set through the generated primary key.</summary>
     private static void Associate(DesignTimeMetadata model, string set, string role, int type)
     {
         Association association = new()
@@ -54,12 +63,16 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
         model.Associations.Add(association);
     }
 
+    /// <summary>Holds definitions loaded before JRIAPP builds the request's dynamic metadata.</summary>
     private readonly Dictionary<int,ArchiveDefinition> definitions = [];
+    /// <summary>Identifies the entity in a read-only historical context. Zero selects live data.</summary>
     public int HistoricalEntity { get; private set; }
+    /// <summary>Selects the published definition used to interpret historical attributes.</summary>
     public int HistoricalSchema { get; private set; }
 
     // Detect stale names before JRIAPP tries to bind them to the new field list.
     // The transaction checks the schema again under the archive lock.
+    /// <summary>Rejects stale form submissions before JRIAPP binds names that may have changed.</summary>
     public ErrorInfo CheckSchema(ChangeSetRequest request)
     {
         foreach (var set in request.dbSets)
@@ -77,15 +90,18 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
         return null;
     }
 
+    /// <summary>Checks navigation membership before continuing an event's list of historical links.</summary>
     public Task<List<object>> HistoricalEdges(int entity,int id,long change,int after) =>
         ReadWith(async s=>{
             await s.EnsureVisible(NavigationId,entity);
             return await s.HistoricalEdges(NavigationId,entity,id,change,after);
         });
 
+    /// <summary>Reads a page of record and relationship changes for the active navigation.</summary>
     public Task<object> History(int entity,int id,int offset) =>
         ReadWith(s => s.History(NavigationId,entity,id,offset));
 
+    /// <summary>Projects one snapshot for correction or restore, or pages the correction and deletion queues.</summary>
     public Task<List<object>> Inspect(int entity,bool deleted,int id,int revision,int after=0,string search="",int link=0,int parent=0,bool incoming=false) =>
         ReadWith(async s =>
         {
@@ -104,6 +120,7 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
             return result;
         });
 
+    /// <summary>Checks for duplicate records and commits up to twenty upgrades or restores as one batch.</summary>
     public Task<List<ArchiveSession.Saved>> Upgrade(int entity, ArchiveSession.Mutation[] batch) =>
         Commit(async s =>
         {
@@ -119,6 +136,7 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
             return result;
         });
 
+    /// <summary>Resolves the visible published definitions or a single historical form before metadata is requested.</summary>
     public async Task Initialize(int navigation, int entity = 0, int schema = 0)
     {
         NavigationId = navigation;
@@ -148,6 +166,7 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
         });
     }
 
+    /// <summary>Checks that the supplied UUID still belongs to the current revision of a visible, undeleted record.</summary>
     public Task<bool> HasDocument(int typeId, int id, Guid documentId) => ReadWith(async session =>
         definitions.ContainsKey(typeId) && await session.Number("""
             SELECT 1 FROM "entity-data".store s JOIN "entity-data"."store-version" v ON v.record_id=s.id
@@ -155,9 +174,11 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
             WHERE s.entity_id=$1 AND s.id=$2 AND NOT s.deleted AND v.document_id=$3
             """,typeId,id,documentId)==1);
 
+    /// <summary>Rejects full-set reads so dynamic requests must use the bounded query path.</summary>
     internal override Task<List<Expando>> Read(string set) =>
         throw new InvalidOperationException("Use a bounded archive page.");
 
+    /// <summary>Maps changed names to stable field IDs or updates a junction row, then returns the saved revision.</summary>
     internal override async Task Write(ArchiveSession session, Pending change)
     {
         if (HistoricalEntity != 0) throw new InvalidOperationException("Historical contexts are read-only.");

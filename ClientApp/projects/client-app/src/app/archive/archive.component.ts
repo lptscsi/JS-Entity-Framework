@@ -5,6 +5,7 @@ import { formatDynamicValue, getEditableFields, getErrorText, toControlValue } f
 import { ArchiveService, EventRow, Row, Section, Related, Level, FieldDefinition,
   Draft, Inspection, Mutation, Preview, Version } from './archive.service';
 
+/** Coordinates archive navigation, editing and version review for a component-scoped archive service. */
 @Component({
   selector: 'app-archive',
   standalone: false,
@@ -15,22 +16,35 @@ import { ArchiveService, EventRow, Row, Section, Related, Level, FieldDefinition
 export class ArchiveComponent implements OnInit, OnDestroy {
   @ViewChild('editor') editor!: ElementRef<HTMLDialogElement>;
   @ViewChild('panel') panel!: ElementRef<HTMLDialogElement>;
+  /** Designer sections backed by the static catalog. */
   get schema() { return this.store.schema; }
+  /** Published record lists reachable from the selected navigation. */
   get records() { return this.store.records; }
+  /** Editable junction sets for the selected navigation. */
   get links() { return this.store.links; }
+  /** Identifies the navigation whose metadata and records the workspace displays. */
   get navigationId() { return this.store.navigationId; }
   set navigationId(id: number | undefined) { this.store.navigationId = id; }
+  /** Provides the active JRIAPP sets used to derive editor fields. */
   get sets() { return this.store.sets; }
+  /** Reads the currently loaded rows for display and local catalog lookups. */
   items(name: string) { return this.store.items(name); }
+  /** Resolves the active row's relationship summaries without loading the target page. */
   related(row: Row) { return this.store.related(this.active.set, row['Id']); }
+  /** Identifies the current record definition. Only record sections supply this ID. */
   get entityId() { return this.active.typeId!; }
+  /** Reads upgrade candidates cached for the active entity. */
   get inspections() { return this.store.inspections.get(this.entityId) ?? []; }
+  /** Filters cached inspection issues to the current branch when local IDs are available. */
   get unresolved() {
     const ids = this.trail.at(-1)?.ids;
     return this.inspections.filter(i => i.issues.length && (!ids || ids.has(i.id)));
   }
+  /** Restricts bulk upgrades to compatible records visible on this page. */
   get available() { return this.inspections.filter(i => !i.issues.length && this.rows.some(r => r['Id'] === i.id)); }
+  /** Finds the published catalog entry for the selected dynamic record set. */
   get currentDefinition() { return this.store.definitions.find(d => d.Id === this.entityId); }
+  /** Decodes the ordered form descriptors used for defaults and field identity matching. */
   get definitionsForType(): FieldDefinition[] { return JSON.parse(this.currentDefinition?.Fields ?? '[]'); }
   readonly types = ['String', 'Integer', 'Decimal', 'Bool', 'Date', 'DateTime'];
   readonly inputTypes: Record<string, string> = { Integer: 'number', Decimal: 'number', Date: 'date', DateTime: 'datetime-local' };
@@ -41,29 +55,43 @@ export class ArchiveComponent implements OnInit, OnDestroy {
   search = '';
   editing?: Row;
   deleting = false;
+  /** Holds unsubmitted control values independently of JRIAPP change tracking. */
   draft: Record<string, any> = {};
+  /** Editable copy of the form descriptors, including the generated key at position zero. */
   definitions: FieldDefinition[] = [];
   fields: IFieldInfo[] = [];
   choices: Record<string, { id: number, label: string }[]> = {};
   rows: Row[] = [];
+  /** Keeps each visited branch's paging and selection state for breadcrumb return. */
   trail: Level[] = [];
 
+  /** Identifies the latest workspace reload so an older completion cannot replace it. */
   private generation = 0;
   conflict = false;
+  /** Retains the original controls when a schema change removes or renames a field. */
   recovery?: Record<string, unknown>;
+  /** Holds the server values shown beside the proposed edits before reapplication. */
   comparison?: Record<string,unknown>;
+  /** Contains record IDs selected for an upgrade on the current page. */
   selected = new Set<number>();
   constructor(public store: ArchiveService) { this.active = store.schema[0]; }
+  /** Loads the catalog and opens the first available section. */
   ngOnInit() { void this.reload(); }
   @ViewChild('grid') grid?: ElementRef<HTMLDivElement>;
+  /** Resolves the current breadcrumb, including its search and cursor boundaries. */
   get level() { return this.trail.at(-1); }
+  /** Enables server browsing for record and relationship sets. */
   get paged() { return !!(this.active.typeId || this.active.link); }
   private searchTimer?: ReturnType<typeof setTimeout>;
+  /** Identifies the page request that can still update the visible list. */
   private pageRun = 0;
+  /** Invalidates outstanding loads and stops local timers while server jobs continue. */
   ngOnDestroy() { this.generation++; this.pageRun++; clearTimeout(this.searchTimer); this.stopPolling(); }
 
+  /** Prefers the archive API's actionable error text when available. */
   private message(e: any) { return e?.error?.message ?? getErrorText(e); }
 
+  /** Rebuilds the workspace after a navigation or schema change and reopens the preferred set if present. */
   async reload(preferred?: string) {
     const generation = ++this.generation;
     clearTimeout(this.searchTimer);
@@ -84,6 +112,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Reloads affected data after a write and backs out of an empty, unfiltered child branch. */
   private async refresh() {
     if (this.schema.includes(this.active)) return this.reload(this.active.set);
     await this.store.refresh(this.active);
@@ -94,6 +123,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     this.showLevel();
   }
 
+  /** Saves the parent's selection and scroll position before opening a scoped relationship page. */
   drill(row: Row, group: Related) {
     if (this.trail.length>=20) {
       if (confirm('Open this list as a new root?')) return this.select(group.section);
@@ -108,18 +138,21 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     return this.fetchPage();
   }
 
+  /** Releases deeper levels and reactivates the retained ancestor page. */
   goUp(index: number) {
     this.trail.length=index+1;
     this.store.release(this.trail);
     return this.fetchPage();
   }
 
+  /** Starts a new breadcrumb path and clears page contexts from the previous root. */
   select(section: Section) {
     this.store.release([]);
     this.trail=[{section,label:section.label,search:''}];
     return this.fetchPage();
   }
 
+  /** Applies the latest page response and restores the level's selection and scroll position. */
   async fetchPage(force=false) {
     clearTimeout(this.searchTimer);
     const level=this.level!;
@@ -137,6 +170,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     } finally { if (run===this.pageRun) this.busy=false; }
   }
 
+  /** Uses signed boundaries for adjacent pages and a bounded offset when direction is zero. */
   movePage(direction: number, number=1) {
     const level=this.level!;
     clearTimeout(this.searchTimer);
@@ -155,12 +189,14 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     return this.fetchPage(true);
   }
 
+  /** Filters the catalog immediately and debounces server searches before restarting at page one. */
   searchChanged() {
     if (!this.paged) return this.filter();
     clearTimeout(this.searchTimer);
     this.searchTimer=setTimeout(()=>void this.movePage(0),this.level?.field?100:300);
   }
 
+  /** Rebinds columns and editor choices to the active level after its context becomes available. */
   private showLevel() {
     const {section,search}=this.level!;
     this.active = section;
@@ -184,6 +220,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     this.filter();
   }
 
+  /** Formats field descriptors, foreign key labels and scalar values for the active list. */
   display(row: Row, field: IFieldInfo): string {
     const key = field.fieldName;
     if (key === 'Fields' && this.active.set === 'Entity')
@@ -191,10 +228,12 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     return this.choices[key]?.find(o => o.id === row[key])?.label ?? formatDynamicValue(row[key], field.dataType);
   }
 
+  /** Provides a readable catalog caption without changing the submitted field name. */
   fieldLabel(key: string) {
     return this.active.set === 'Entity' && key === 'EntityTypeId' ? 'Entity type' : key;
   }
 
+  /** Searches static rows locally and uses server-filtered pages directly for dynamic lists. */
   filter() {
     if(this.paged) { this.rows=this.items(this.active.set); return; }
     const term = this.search.trim().toLowerCase();
@@ -203,6 +242,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
       (!term || this.fields.some(f => this.display(r, f).toLowerCase().includes(term))));
   }
 
+  /** Copies a tracked row into independent controls or initializes a new row from published defaults. */
   open(row?: Row, deleting = false) {
     this.conflict = false;
     this.recovery = undefined;
@@ -237,6 +277,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
   pickerSearch: Record<string,string>={};
   pickerNext: Record<string,string|undefined>={};
   private pickerRun: Record<string,number>={};
+  /** Pages one relationship endpoint's choices, retaining the selected ID across searches. */
   async pick(name:string,next=false) {
     const link=this.active.link!;
     const type=name==='SourceId'?link.SourceId:link.TargetId;
@@ -251,9 +292,14 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     } catch(e) { this.error=this.message(e); }
   }
 
+  /** Adds an optional business field whose stable ID will be assigned on draft save. */
   addField() { this.definitions.push({ fieldName: '', dataType: 'String', isNullable: true }); }
 
 
+  /**
+   * Routes form definitions through draft review and keeps rejected record edits available for
+   * comparison.
+   */
   async save() {
     if (this.active.set === 'Entity' && !this.deleting) return this.saveDraft();
     this.busy = true;
@@ -270,6 +316,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Prepares a conflict comparison without resubmitting the user's changes. */
   async compareLatest() {
     this.busy = true;
     try {
@@ -281,6 +328,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Matches edits by field ID across renames and retains the original draft if the row leaves the page. */
   private async mergeLatest() {
     const id = this.editing?.['Id'];
     const before = this.definitionsForType;
@@ -318,6 +366,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
   panelError = '';
   private panelRun = 0;
   panelSearch = '';
+  /** Opens the shared review dialog and keeps its busy state tied to the latest operation. */
   private async present(mode: string, work: () => Promise<void>) {
     const run = ++this.panelRun;
     this.mode = mode;
@@ -330,6 +379,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     finally { if (this.panelRun===run) this.busy = false; }
   }
 
+  /** Clones the saved draft and retains its token for the next conditional save. */
   editDraft(d: Draft) {
     this.panel.nativeElement.close();
     this.open(this.store.definitions.find(r => r.Id === d.entity));
@@ -338,6 +388,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     this.definitions = structuredClone(d.fields).map(f=>({...f,isNullable:f.isNullable!==false}));
   }
 
+  /** Normalizes typed defaults and constraints, saves the draft and starts its preview. */
   async saveDraft() {
     this.busy = true;
     try {
@@ -371,8 +422,10 @@ export class ArchiveComponent implements OnInit, OnDestroy {
   job?: Job;
   private poll?: ReturnType<typeof setTimeout>;
   private polling=0;
+  /** Cancels local status checks without cancelling server-side projection work. */
   stopPolling() { clearTimeout(this.poll); this.polling++; }
 
+  /** Clears the previous approval and starts or reconnects to the draft's background job. */
   previewDraft(draft: Draft) {
     this.schemaDraft=draft;
     this.preview=undefined;
@@ -385,6 +438,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** Polls active stages and accepts a completed preview only for the current draft token. */
   async checkJob(command:string) {
     this.stopPolling();
     const run=this.polling;
@@ -404,6 +458,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     } catch(e) {this.panelError=this.message(e);}
   }
 
+  /** Sends the reviewed watermark and affected count before refreshing the published catalog. */
   async publish() {
     const p = this.preview!;
     await this.present('Preview',async () => {
@@ -415,12 +470,14 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** Lists published forms for the selected entity, including retired revisions. */
   showVersions(row: Row) {
     this.editing = row;
     this.versions = [];
     return this.present('Versions',async () => { this.versions = await this.store.versions(row['Id']); });
   }
 
+  /** Copies a historical form into a new draft based on the current publication. */
   fromVersion(version: Version) {
     this.panel.nativeElement.close();
     this.open(this.editing);
@@ -428,6 +485,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     this.draft['Name'] = version.name;
   }
 
+  /** Compares ordered descriptors by stable ID so a rename remains one field change. */
   changes(before: FieldDefinition[], after: FieldDefinition[]) {
     const describe = (fields: FieldDefinition[], id: string | undefined) => {
       const index = fields.findIndex(f=>f.fieldId===id);
@@ -447,6 +505,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
   focus?: EventRow;
   other?: EventRow;
   originalNames: string[] = [];
+  /** Loads a timeline page and opens its first entry using the original definition. */
   history(id: number, current: number, append = false) {
     this.historyId = id;
     this.currentRevision = current;
@@ -461,6 +520,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** Resolves historical field names only if the selected entry has not changed during loading. */
   async viewOriginal(event: EventRow) {
     this.focus = event;
     this.originalNames = [];
@@ -470,6 +530,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     } catch (e) { this.panelError = this.message(e); }
   }
 
+  /** Pages a single change's relationships independently of the timeline. */
   async edgePage(event: EventRow,step:number) {
     const starts=event.edgeStarts??[0];
     const next=step>0?[...starts,event.edges.at(-1)!.edge]:starts.slice(0,-1);
@@ -481,6 +542,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     finally {this.busy=false;}
   }
 
+  /** Aligns historical values by field ID and distinguishes missing fields from explicit nulls. */
   compareValues() {
     const columns = (event?: EventRow) => this.versions.find(v=>v.revision===event?.entry.schema)?.fields.slice(1) ?? [];
     const value = (event: EventRow | undefined,id: string) => {
@@ -499,6 +561,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
   corrections: Record<string,any> = {};
   target?: Inspection;
   restoreFrom = 0;
+  /** Opens the deleted-record or correction queue with a fresh search. */
   list(deleted: boolean) {
     this.queue = [];
     return this.present(deleted?'Deleted records':'Needs upgrade',async () => {
@@ -506,6 +569,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     });
   }
   queueAfter=[0];
+  /** Uses record ID boundaries to browse the queue and scopes corrections to the active branch. */
   async queuePage(direction=0) {
     if(!direction)this.queueAfter=[0];
     else if(direction>0)this.queueAfter.push(this.queue.at(-1)!.id);
@@ -515,6 +579,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     try { this.queue=await this.store.inspect(this.entityId,'?'+args); }
     catch(e) {this.panelError=this.message(e);}
   }
+  /** Opens the correction form for an upgrade or a restore from a specified revision. */
   correct(row: Inspection, restoreFrom=0) {
     this.target = row;
     this.restoreFrom = restoreFrom;
@@ -523,6 +588,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     this.corrections = {};
     if (!this.panel.nativeElement.open) this.panel.nativeElement.showModal();
   }
+  /** Evaluates the selected snapshot against today's form while retaining the current write revision. */
   async restore() {
     const rev = this.focus!.entry.revision;
     try {
@@ -530,6 +596,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
       this.correct({...row,revision:this.currentRevision},rev);
     } catch (e) { this.panelError = this.message(e); }
   }
+  /** Captures expected revisions and the target schema for explicit bulk confirmation. */
   plan(rows = this.available.filter(i=>this.selected.has(i.id))) {
     this.pending = rows.map(r=>({id:r.id,revision:r.revision,schema:r.published,values:{},operation:'Upgrade'}));
     this.report=[];
@@ -537,15 +604,20 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     this.mode='Upgrade selected';
     if (!this.panel.nativeElement.open) this.panel.nativeElement.showModal();
   }
+  /** Finds the single editable draft associated with a published catalog row. */
   existingDraft(row?: Row) { return this.store.drafts.find(d=>d.entity===row?.['Id']); }
+  /** Confirms removal of the saved draft before releasing its preview. */
   async discard(draft: Draft) {
     if (!confirm('Discard the draft for '+draft.name+'?')) return;
     try { await this.store.discard(draft); } catch (e) { this.error=this.message(e); }
   }
+  /** Chooses exactly one business field to label records in relationship views. */
   setDisplay(field: FieldDefinition) { this.definitions.slice(1).forEach(f=>f.display=f===field); }
+  /** Reorders a field without replacing its stable identity. */
   moveUp(index: number) {
     this.definitions.splice(index-1,0,...this.definitions.splice(index,1));
   }
+  /** Clears conversion rules, constraints and index settings inherited from the previous type. */
   resetType(field: FieldDefinition) {
     delete field.index;
     delete field.defaultValue;
@@ -554,8 +626,11 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     delete field.range;
     delete field.maxLength;
   }
+  /** Selects compatible records on the visible page only. */
   selectAvailable() { this.selected=new Set(this.available.map(r=>r.id)); }
+  /** Opens the upgrade confirmation for one compatible record. */
   single(row: Row) { this.correct(this.available.find(i=>i.id===row['Id'])!); }
+  /** Refreshes outstanding revisions for review and stops if the published target changed. */
   async retry() {
     this.busy = true;
     try {
@@ -577,9 +652,14 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     } catch (e) { this.panelError = this.message(e); }
     finally { this.busy = false; }
   }
+  /** Resolves a correction's input type from the destination field ID. */
   correctionType(id: string) {
     return this.definitionsForType.find(f=>f.fieldId===id)?.dataType ?? 'String';
   }
+  /**
+   * Submits corrections or restores in atomic groups of up to twenty. Completed groups stay committed if
+   * a later group fails.
+   */
   async apply() {
     if (this.mode!=='Upgrade selected') {
       const t=this.target!;

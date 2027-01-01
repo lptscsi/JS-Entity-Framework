@@ -9,10 +9,14 @@ namespace RIAppDemo.BLL.DataServices.Archive;
 
 public sealed partial class ArchiveSession
 {
+    /// <summary>Represents the editable successor of a published revision. A zero base denotes a new entity.</summary>
     public record Draft(int Entity, string Name, int Kind, int BaseRevision, Guid Token, JsonArray Fields);
+    /// <summary>Binds approval to the draft token, base revision, preview watermark and number of affected records.</summary>
     public record Confirm(int BaseRevision, Guid Token, long Preview, int Acknowledged);
+    /// <summary>Associates a conversion issue with the record shown in a preview sample.</summary>
     public record Failure(int Record, ConversionIssue Issue);
 
+    /// <summary>Loads one editable form or all pending forms when the entity ID is zero.</summary>
     internal Task<List<Draft>> Drafts(int entity=0) => Query("""
         SELECT e.id,d.name,e.entity_type_id,coalesce(d.base_revision,0),d.edit_token,d.fields::text
         FROM "entity-schema".draft d JOIN "entity-schema".entity e ON e.id=d.entity_id
@@ -20,9 +24,14 @@ public sealed partial class ArchiveSession
         """,r => new Draft(r.GetInt32(0),r.GetString(1),r.GetInt32(2),r.GetInt32(3),r.GetGuid(4),
             JsonNode.Parse(r.GetString(5)).AsArray()),entity);
 
+    /// <summary>Signals that the caller must refresh its view before changing or publishing a draft.</summary>
     private static InvalidOperationException DraftConflict() =>
         new("SchemaConflict: the draft or published version changed. Reload and compare.");
 
+    /// <summary>
+    /// Verifies the base and edit token, preserves known field identities and retires superseded preview
+    /// work.
+    /// </summary>
     internal async Task<Draft> SaveDraft(Draft input)
     {
         int entity = input.Entity;
@@ -56,6 +65,7 @@ public sealed partial class ArchiveSession
         return (await Drafts(entity)).Single();
     }
 
+    /// <summary>Retires the preview and removes an unpublished entity when its only draft is discarded.</summary>
     internal async Task<bool> Discard(int entity, Guid tokenValue)
     {
         if (await Number("""
@@ -66,6 +76,10 @@ public sealed partial class ArchiveSession
         return true;
     }
 
+    /// <summary>
+    /// Reads a completed projection summary. With confirmation, publishes the matching definition and
+    /// switches generations atomically.
+    /// </summary>
     internal async Task<object> Preview(int entity,Confirm confirm=null)
     {
         var draft = (await Drafts(entity)).SingleOrDefault() ?? throw DraftConflict();

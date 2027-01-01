@@ -11,6 +11,10 @@ namespace RIAppDemo.BLL.DataServices.Archive;
 
 public sealed partial class ArchiveSession
 {
+    /// <summary>
+    /// Converts snapshots to the target generation and prevents an older replay from overwriting a newer
+    /// revision.
+    /// </summary>
     internal async Task StoreProjection(int entity,int generation,IReadOnlyList<ArchiveDefinition> versions,IEnumerable<Snapshot> rows)
     {
         var target=versions[^1];
@@ -35,6 +39,7 @@ public sealed partial class ArchiveSession
             """,entity,generation,target.Revision,JsonSerializer.Serialize(payload));
     }
 
+    /// <summary>Queues a superseded generation for cleanup and removes its outstanding work.</summary>
     private async Task RetireJob(int entity)
     {
         await Execute("""
@@ -43,6 +48,7 @@ public sealed partial class ArchiveSession
             """,entity);
     }
 
+    /// <summary>Controls the durable projection job for one entity and returns its latest checkpoint and stage.</summary>
     internal async Task<object> Job(int entity,string action,Guid expected)
     {
         if(action is "start" or "repair")
@@ -83,8 +89,13 @@ public sealed partial class ArchiveSession
                 token=r.GetGuid(7),repair=r.GetBoolean(8)},entity)).SingleOrDefault()??new {stage="Idle"};
     }
 
+    /// <summary>Checks for the optional PostgreSQL extension used by substring indexes.</summary>
     internal async Task<bool> Trigram()=>await Number("SELECT 1 FROM pg_extension WHERE extname='pg_trgm'")==1;
 
+    /// <summary>
+    /// Loads the published conversion chain and appends the matching draft unless rebuilding the active
+    /// form.
+    /// </summary>
     private async Task<List<ArchiveDefinition>> Target(int entity,bool repair,Guid expected)
     {
         var versions=await Definitions(entity);
@@ -97,6 +108,10 @@ public sealed partial class ArchiveSession
         return versions;
     }
 
+    /// <summary>
+    /// Replays pending writes or scans the next 500 identities. The caller commits projected rows and
+    /// checkpoint together.
+    /// </summary>
     internal async Task Scan(int entity,int generation,int checkpoint,bool repair,Guid expected)
     {
         var versions=await Target(entity,repair,expected);
@@ -132,6 +147,7 @@ public sealed partial class ArchiveSession
             rows.Count==0?"Indexing":"Scanning");
     }
 
+    /// <summary>Builds partition-local indexes outside the publication transaction and retries incomplete builds.</summary>
     private async Task BuildIndexes(int entity,int generation,ArchiveDefinition target)
     {
         foreach(var col in target.Columns)
@@ -156,6 +172,7 @@ public sealed partial class ArchiveSession
         }
     }
 
+    /// <summary>Removes obsolete indexes for one generation or an invalid named index before retrying its build.</summary>
     private async Task DropIndexes(int entity,int generation,string invalid=null)
     {
         var names=await Query("""
@@ -167,6 +184,7 @@ public sealed partial class ArchiveSession
             await Execute($"DROP INDEX CONCURRENTLY IF EXISTS \"entity-data\".{new NpgsqlCommandBuilder().QuoteIdentifier(name)}");
     }
 
+    /// <summary>Switches the entity to the prepared generation and schedules cleanup of the previous projection.</summary>
     private async Task Activate(int entity,int generation)
     {
         await Execute("""
@@ -176,6 +194,10 @@ public sealed partial class ArchiveSession
         await Execute("""DELETE FROM "entity-data".jobs WHERE entity_id=$1""",entity);
     }
 
+    /// <summary>
+    /// Verifies source revisions and prepares a preview under the write lock. New writes return the job to
+    /// scanning. Repairs can activate immediately.
+    /// </summary>
     internal async Task Finish(int entity,int generation,bool repair,Guid expected,bool inTransaction=false)
     {
         var versions=await Target(entity,repair,expected);
@@ -216,10 +238,15 @@ public sealed partial class ArchiveSession
         if(tx!=null)await tx.CommitAsync(token);
     }
 
+    /// <summary>Reports whether writes still need replay before this generation can be published.</summary>
     private async Task<bool> Dirty(int generation)=>await Number("""
         SELECT 1 FROM "entity-data".pending WHERE generation=$1 LIMIT 1
         """,generation)==1;
 
+    /// <summary>
+    /// Claims one unit of projection or cleanup work using a session lock. Returns false when idle or
+    /// another worker owns the lock.
+    /// </summary>
     public static async Task<bool> Work(NpgsqlDataSource database,CancellationToken cancellation)
     {
         await using var conn=await database.OpenConnectionAsync(cancellation);

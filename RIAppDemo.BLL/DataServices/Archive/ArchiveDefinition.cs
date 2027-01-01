@@ -9,20 +9,31 @@ using System.Text.RegularExpressions;
 
 namespace RIAppDemo.BLL.DataServices.Archive;
 
+/// <summary>Identifies a field that needs correction and preserves its original JSON value for review.</summary>
 public record ConversionIssue(string FieldId, string Name, JsonNode Original, string Reason);
+/// <summary>Contains converted values by stable field ID and any issues blocking a typed read.</summary>
 public record Projection(JsonObject Values, List<ConversionIssue> Issues);
 
+/// <summary>Interprets one ordered form revision and translates between JRIAPP names and stored field IDs.</summary>
 public sealed class ArchiveDefinition
 {
+    /// <summary>Associates a stable field ID with its validation metadata, conversion rule and display role.</summary>
     public record Column(string Id, Field Field, string Rule, JsonNode Default, bool Display);
+    /// <summary>Identifies this form within the entity's ordered sequence of publications.</summary>
     public int Revision { get; }
+    /// <summary>Gets the entity name as recorded for this revision.</summary>
     public string Name { get; }
+    /// <summary>Holds the ordered descriptors persisted with the definition, including the generated key.</summary>
     public JsonArray Metadata { get; }
+    /// <summary>Lists business fields in display order, excluding the generated record key.</summary>
     public Column[] Columns { get; }
+    /// <summary>Selects the field used to label this entity in relationships and record pickers.</summary>
     public Column Display => Columns.First(c => c.Display);
+    /// <summary>Creates a fresh JRIAPP field list so request-specific additions leave the stored definition intact.</summary>
     public FieldsList Fields => Metadata.Deserialize<FieldsList>();
     private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
 
+    /// <summary>Validates descriptors, assigns missing IDs when drafting and resolves dependencies by stable ID.</summary>
     public ArchiveDefinition(int revision, string name, string json, bool assignIds = false)
     {
         Revision = revision;
@@ -75,6 +86,7 @@ public sealed class ArchiveDefinition
         }
     }
 
+    /// <summary>Rejects type changes without a supported automatic conversion or an explicit conversion decision.</summary>
     public void CheckTransition(ArchiveDefinition previous)
     {
         foreach (var column in Columns)
@@ -88,6 +100,7 @@ public sealed class ArchiveDefinition
         }
     }
 
+    /// <summary>Converts a range endpoint to a comparable numeric value, using ticks for calendar dates.</summary>
     private static decimal Bound(Field field, string input) => field.dataType switch
     {
         DataType.Date or DataType.DateTime => DateTime.ParseExact(input, "yyyy-MM-dd", Culture).Ticks,
@@ -95,6 +108,7 @@ public sealed class ArchiveDefinition
         _ => throw new ArgumentException("Range requires a numeric or date field.")
     };
 
+    /// <summary>Converts a JSON value to its declared type and enforces nullability, precision and field constraints.</summary>
     public static object Typed(Field field, JsonNode value)
     {
         if (value == null)
@@ -133,6 +147,7 @@ public sealed class ArchiveDefinition
     }
 
     // Decimal deserialization can round a JSON literal before the conversion rules run.
+    /// <summary>Compares the original JSON digits with the parsed decimal to detect silent rounding.</summary>
     private static bool ExactDecimal(JsonNode value, decimal parsed)
     {
         string literal = value.ToJsonString();
@@ -150,6 +165,10 @@ public sealed class ArchiveDefinition
             coefficient * System.Numerics.BigInteger.Pow(10, Math.Max(0,-scale-decimals));
     }
 
+    /// <summary>
+    /// Applies intervening schema transitions in order. Final corrections override failed conversions by
+    /// field ID and preserve the distinction between absent and explicitly cleared values.
+    /// </summary>
     public static Projection Project(IReadOnlyList<ArchiveDefinition> versions, int stored, JsonObject original,
         JsonObject corrections = null)
     {

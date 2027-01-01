@@ -13,16 +13,21 @@ namespace RIAppDemo.BLL.DataServices.Archive;
 
 public partial class ArchiveService
 {
+    /// <summary>Describes a page's search, relationship direction, cursor and expected schema and generation.</summary>
     private record Scope(string Search="", int Link=0, int Parent=0, bool Incoming=false,
         string Cursor=null, bool Back=false, int Generation=0, int? Offset=null, int Schema=0,string Field=null);
+    /// <summary>Binds a sort value and record ID to the query context and traversal direction.</summary>
     private record Boundary(string Context,int Id,string Value,bool Back);
+    /// <summary>Signs cursors for this API process. A restart invalidates previously issued cursors.</summary>
     private static readonly byte[] signingKey = RandomNumberGenerator.GetBytes(32);
+    /// <summary>Encodes a page boundary with an authentication tag to detect changes by the caller.</summary>
     private static string Sign(Boundary boundary)
     {
         var bytes=JsonSerializer.SerializeToUtf8Bytes(boundary);
         return Convert.ToBase64String(bytes.Concat(HMACSHA256.HashData(signingKey,bytes)).ToArray());
     }
 
+    /// <summary>Validates the signature, query context and direction before using a cursor as a seek boundary.</summary>
     private static Boundary Decode(string cursor,string context,bool back)
     {
         if (cursor.Length<16384 && cursor.Length>44)
@@ -37,6 +42,10 @@ public partial class ArchiveService
         throw new ArgumentException("Page expired. Refresh the list.");
     }
 
+    /// <summary>
+    /// Validates the requested link direction and restricts the page to active links from the selected
+    /// parent.
+    /// </summary>
     private string Relation(int entity,Scope scope)
     {
         if (scope.Link==0 && scope.Parent==0) return "";
@@ -47,6 +56,7 @@ public partial class ArchiveService
         return $" AND EXISTS (SELECT FROM \"entity-data\".\"record-link\" e WHERE e.link_id={l.Id} AND NOT e.deleted AND e.{from}={scope.Parent} AND e.{to}=p.record_id)";
     }
 
+    /// <summary>Pages deleted records or records awaiting correction by ID within the requested relationship scope.</summary>
     private async Task<List<object>> Queue(ArchiveSession s,int entity,bool deleted,int after,string search,int link,int parent,bool incoming)
     {
         var relation=Relation(entity,new Scope(Link:link,Parent:parent,Incoming:incoming));
@@ -62,6 +72,10 @@ public partial class ArchiveService
                 issues=JsonSerializer.Deserialize<ConversionIssue[]>(r.GetString(6))},entity,after,search??"");
     }
 
+    /// <summary>
+    /// Loads a bounded sample of related IDs for every visible record in one query, including creator
+    /// labels.
+    /// </summary>
     private async Task<List<object>> Summaries(ArchiveSession s,int entity,int[] ids)
     {
         if(ids.Length==0)return [];
@@ -88,6 +102,10 @@ public partial class ArchiveService
                 label=r.IsDBNull(4)?null:r.GetString(4)},NavigationId,entity,ids);
     }
 
+    /// <summary>
+    /// Executes a bounded record or link query in one repeatable-read snapshot. Returns continuation
+    /// cursors, relationship summaries and an optional filtered count.
+    /// </summary>
     internal async Task<QueryResult<Expando>> Page(QueryRequest request,string json)
     {
         var scope=string.IsNullOrEmpty(json)?new Scope():JsonSerializer.Deserialize<Scope>(json,JsonSerializerOptions.Web);
