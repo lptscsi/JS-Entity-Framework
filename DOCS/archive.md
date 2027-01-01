@@ -1,5 +1,7 @@
 # Using the document archive
 
+[Open the illustrated archive guide](archive.html) to follow a sample contract through linked cases, revision history and form changes.
+
 Open **Archive** in the top menu. On a phone, use **Archive section** to switch lists and scroll the table sideways to reach the actions. These examples use the sample archive.
 
 ## Browse a large list
