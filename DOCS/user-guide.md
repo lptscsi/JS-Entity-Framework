@@ -2,11 +2,8 @@
 
 This guide describes the **current** implementation in this repository: the Angular 19 client-side entity
 framework (`jriapp-lib`), the demo Angular application (`ClientApp`), and the .NET 9 RIA data service backend.
-It replaces the legacy `DOCS/old-user-guide.pdf`, which documented an older `jRIAppTS` framework with jQuery,
-Bootstrap, QTip, RequireJS and MVVM UI controls. Those legacy UI pieces are **not** part of this codebase; this
-guide only covers features that exist here.
 
-Verified against the code and running demo on 2026-12-27.
+For the demo, start with [Using the document archive](archive.md). It covers first-time setup, editing and recovering a contract.
 
 ## Table of contents
 
@@ -18,7 +15,7 @@ Verified against the code and running demo on 2026-12-27.
 6. [Code generation and metadata workflow](#6-code-generation-and-metadata-workflow)
 7. [Dynamic metadata and dynamic entities](#7-dynamic-metadata-and-dynamic-entities)
 8. [Testing, builds and troubleshooting](#8-testing-builds-and-troubleshooting)
-9. [Feature availability: old guide vs current implementation](#9-feature-availability-old-guide-vs-current-implementation)
+9. [Current feature checklist](#9-current-feature-checklist)
 
 ---
 
@@ -46,7 +43,7 @@ PostgreSQL 16 (AdventureWorksLT, database "jriapp-demo-db") or custom storage (J
 
 | Project                           | Purpose                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Application/`                    | ASP.NET Core host (namespace `AngularTest`). API only; it does not host the Angular app. `Startup.cs` registers services; `Utils/DataServiceController.cs` is the base controller; `Controllers/*Controller.cs` expose services at `/api/demo`, `/api/folders` and `/api/dynamic`.                                                                             |
+| `Application/`                    | ASP.NET Core host (namespace `AngularTest`). API only; it does not host the Angular app. `Startup.cs` registers services; `Utils/DataServiceController.cs` is the base controller; `Controllers/*Controller.cs` expose services at `/api/demo`, `/api/folders`, `/api/dynamic`, `/api/archive-schema` and `/api/archive/{navigationId}`.                                                                             |
 | `RIAPP.DataService/`              | Framework core: metadata, query/CRUD/refresh/invoke pipelines, change-set graph, validation, authorization, code generation. No EF dependency.                                                                                                                                                                                                                 |
 | `RIAPP.DataService.EFCore/`       | EF Core bridge: `EFDomainService<TContext>` (metadata draft from the EF model, transactional `SaveChangesAsync`, EF helpers).                                                                                                                                                                                                                                  |
 | `RIAppDemo.DAL/`                  | EF Core model and mappings for the AdventureWorksLT database (`AdventureWorksLT2012Context`).                                                                                                                                                                                                                                                                  |
@@ -59,7 +56,7 @@ PostgreSQL 16 (AdventureWorksLT, database "jriapp-demo-db") or custom storage (J
 | Project | Purpose |
 |---|---|
 | `projects/jriapp-lib` | The Angular library `jriapp-lib`: shared utilities/collections/binding and the client-side DbContext layer (`DbContext`, `DbSet`, `DataQuery`, `DataView`, `ChildDataView`, `Association`, complex properties, errors). |
-| `projects/client-app` | The demo Angular application: shell/routes, Products, Customers, Dynamic, read-only Product Categories/Models, Tree, About, services, directives, converters and generated client models (`src/db/adwDB.ts`, `src/db/folderDB.ts`). |
+| `projects/client-app` | The demo Angular application: shell/routes, Products, Customers, Dynamic, read-only Product Categories/Models, Archive, Tree, About, services, directives, converters and generated client models (`src/db/adwDB.ts`, `src/db/folderDB.ts`). |
 
 ### Demo services and endpoints
 
@@ -68,6 +65,8 @@ PostgreSQL 16 (AdventureWorksLT, database "jriapp-demo-db") or custom storage (J
 | AdventureWorksLT demo | `/api/demo` | `RIAppDemoServiceEF : EFDomainService<AdventureWorksLT2012Context>` | `services/adw.service.ts`, `services/customer.service.ts` |
 | Folder browser | `/api/folders` | `FolderBrowserService : BaseDomainService` | `services/folder.service.ts` |
 | Dynamic metadata demo | `/api/dynamic` | `DynamicDataService : BaseDomainService` | `services/dynamic.service.ts` |
+| Archive designer | `/api/archive-schema` | `ArchiveSchemaService` | `app/archive/archive.service.ts` |
+| Archive records | `/api/archive/{navigationId}` | `ArchiveService` | `app/archive/archive.service.ts` |
 
 ---
 
@@ -82,12 +81,7 @@ PostgreSQL 16 (AdventureWorksLT, database "jriapp-demo-db") or custom storage (J
 
 ### 1. Create and seed the database
 
-From the repository root (never put the password in the script or repository files):
-
-```powershell
-$env:PGPASSWORD = '<local-postgres-password>'
-psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f DOCS/postgresql/create-jriapp-demo-db.sql
-```
+Follow [Database Setup](../README.md#getting-started). The archive needs its [own setup](archive.md#installation-for-developers). Recreating the sales database removes any archive in the same database.
 
 The script deterministically drops/recreates the disposable `"jriapp-demo-db"` database (using PostgreSQL 16
 `WITH (FORCE)`), creates only its `"SalesLT"` schema/tables/constraints/indexes/generated columns/identity
@@ -160,10 +154,10 @@ budget warning (2.07 MB initial bundle vs the 2.00 MB budget; exit code 0).
 | Build library (required after changes under `projects/jriapp-lib/src/`) | `cd ClientApp; npx ng build jriapp-lib` |
 | Build app (dev) | `cd ClientApp; npx ng build ClientApp` |
 | Build app (production) | `cd ClientApp; npx ng build ClientApp --configuration production` |
-| Library tests | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` (341 specs) |
-| App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` (106 specs) |
+| Library tests | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` |
+| App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` |
 | Backend build | `dotnet build AngularTest.sln` |
-| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` (54 passed, 2 skipped; 56 passed with both PostgreSQL env vars set) |
+| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` |
 
 `ng lint` has no configured target; the `tslint.json` files are leftovers.
 
@@ -171,11 +165,11 @@ budget warning (2.07 MB initial bundle vs the 2.00 MB budget; exit code 0).
 
 ## 3. Demo application tour
 
-The shell (`AppComponent`) has a Menubar with **Database** (`/db`), **Tree** (`/tree`) and **About** (`/about`).
+The shell (`AppComponent`) has a Menubar with **Database** (`/db`), [**Archive**](archive.md) (`/archive`), **Tree** (`/tree`) and **About** (`/about`).
 `/db` is a tab shell (`DbShellComponent`) with **Products**, **Customers**, **Dynamic**, **Product Categories** and
 **Product Models**. `/db` redirects to `/db/products`.
 
-All editing workspaces follow the same pattern:
+Archive saves each edit immediately when you choose **Save**. The Database editing tabs use the following workflow.
 
 - A workspace owns its own `DbContext` instance (isolated change tracking from other tabs).
 - Edits are local until **Submit changes** sends one change set to `/api/<service>/save/`; **Reject changes**
@@ -2301,13 +2295,9 @@ subgrid are implemented.
 
 ## 8. Testing, builds and troubleshooting
 
-### Test commands and baselines
+### Test commands
 
-| Suite | Command | Current result |
-|---|---|---|
-| Library specs | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` | 341 passed |
-| App specs | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` | 106 passed (48 existing + 34 dynamic + 24 Customers) |
-| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` | 54 passed, 2 skipped (56 passed with both PostgreSQL env vars set) |
+Use the build and test commands in section 2. For the archive database suite see [archive test setup](archive.md#installation-for-developers).
 
 `PostgresTests` is skipped unless `JRIAPP_TEST_POSTGRES` is set to a connection string for a **local**
 disposable PostgreSQL database named `jriapp_*` other than `jriapp-demo-db` (e.g. `jriapp_test`; it refuses
@@ -2400,27 +2390,7 @@ expect(service.getDetailsView(parent)!.items.map((d: any) => d.Id)).toEqual([1])
 
 ---
 
-## 9. Feature availability: old guide vs current implementation
-
-The old `jRIAppTS` guide describes a browser framework built around jQuery/RequireJS and its own UI controls.
-This repository keeps the **data-layer architecture and server model** but replaces the UI layer with Angular and
-PrimeNG. Use this mapping when reading the old guide:
-
-| Old guide concept | Current implementation |
-|---|---|
-| `jriapp_shared.js` / `jriapp.js` / `jriapp_db.js` / `jriapp_ui.js` / `jriapp_langs.js` script bundles loaded with RequireJS | Angular workspace `ClientApp/` with npm packages; `jriapp-lib` (`jriapp_shared`, `jriapp_db`, `lang`) built by ng-packagr and imported as `import { ... } from 'jriapp-lib'`. No `jriapp_ui` bundle, no jQuery/Bootstrap/QTip/RequireJS/AMD. |
-| `Application`, `Bootstrap`, `Command`, element views, data templates, data contents (`dynacontent`), MVVM view models | Not present. Use Angular components, services, Router, RxJS, Angular forms and PrimeNG 19 components. |
-| `DataGrid`, `StackPanel`, `ListBox`, `DataForm` controls | Not present. Demo uses PrimeNG `p-table` with `TableJriapDirective` (`p-table[dbset]`), `p-paginator`, `p-dialog` + Angular reactive forms, `p-select`, `p-toggleswitch`, `p-tree`, `p-tabs`, `p-toolbar`, toasts/confirm dialogs. |
-| `Binding` class + `data-bind` HTML attributes | `BindDirective` (`[bind]`/`bindPath`, `[bindMode]`, `[converter]`, `[converterParam]`) used with Angular `NgControl` inside an element carrying `[datasource]` (`DataSourceDirective`); legacy `bind="Path"` is also supported. `Binding` remains available as a library class. |
-| `DataServiceController` with `[ActionName]` and `ValidateAntiForgeryToken` | Attribute-routed controller `DataServiceController<TService>` with `[Route("api/...")]` and `/metadata`, `/permissions`, `/query`, `/save`, `/refresh`, `/invoke`, `/ts`, `/xaml`, `/csharp`, `/code/{lang?}`; no antiforgery attributes. |
-| `IDomainService` with `ServiceRefreshRow(RefreshInfo)` / `ChangeSet` types | Same interface shape with current names: `ServiceRefreshRow(RefreshRequest)`, `ChangeSetRequest`/`ChangeSetResponse`, `RefreshRequest`/`RefreshResponse`, `InvokeRequest`/`InvokeResponse`, `QueryRequest`/`QueryResponse`, `MetadataResult`, `Permissions`. |
-| `DbContext<DbSets, ISvcMethods, IAssocs>` (old generic order) | `DbContext<TMethods, TAssoc, TDbSets>`; generated contexts use `DbContext<ISvcMethods, IAssocs, DbSets>`. `DbContext` is abstract; `initialize({ serviceUrl, http })` (no `permissions` parameter; permissions are not fetched automatically). |
-| `[Insert]`, `[Update]`, `[Delete]` attributes on all CRUD methods | Data managers are discovered by method names (`Insert`/`InsertAsync`, `Update`/`UpdateAsync`, `Delete`/`DeleteAsync`); service-level CRUD methods use `[Insert]`/`[Update]`/`[Delete]`. `[Query]`, `[Refresh]`, `[Validate]`, `[Invoke]` attributes are required. |
-| `ValidatorConfig` / `DataManagerConfig` registration | Handlers/validators are selected by `HandlerType` / `ValidatorType` in metadata (`SetHandlerType`/`SetValidatorType` in code). No separate validator/data-manager registration helpers. |
-| `jriapp_ru` localization bundle | `lib/jriapp_ru.ts` exists in the library source but is not exported from `public-api.ts` and not loaded by the app; no localization setup in the demo. |
-| Old `MainDemo2.xml`, old ManyToMany/SPA demo pages | Current metadata: `RIAppDemo.BLL/Metadata/MainDemo.xml` and `FolderBrowser.xml` (the folder tree still uses the `FileSystemObject` set via `/api/folders`); current pages: `/db` (Products, Customers, Dynamic, Product Categories, Product Models), `/tree`, `/about`. |
-
-### Current feature checklist
+## 9. Current feature checklist
 
 Available:
 
@@ -2439,6 +2409,7 @@ Available:
 - Dynamic runtime metadata/entities demo (`/db/dynamic`) with two related `Expando` sets, associations/navigation
   fields (`Details`/`Item`), client-calculated fields (`StockValue`/`LineTotal`), expandable read-only detail
   subgrid, child CRUD API and legacy JSON migration.
+- [Archive](archive.md) with record, form and relationship history.
 - Read-only folder tree over `/api/folders`.
 
 Not available in this codebase:
@@ -2449,9 +2420,6 @@ Not available in this codebase:
 - Login/authentication UI (auth is a hard-coded development principal).
 - Automatic client permission loading/UI gating from `/permissions`.
 - Active localization/i18n wiring (`jriapp_ru` is not exported/loaded).
-- Rolling file logger wiring is configured in the host (`Extensions.Logging.RollingFile` via `Startup`, `FileLoggingOptions` in `appsettings.json`, files under `Application/App_Data/Logs`).
+
 - Startup warm-up execution (`IWarmUp` is implemented/registered by services but not invoked by the host).
-- SQL-backed dynamic schema (`/api/dynamic` stores its schema and rows in a JSON file).
-- Dynamic nested/complex fields, user-authored calculated field formulas, detail schema editing, or schema
-  rename/reorder/type-change (dynamic associations/navigation, built-in calculated fields and detail CRUD API are
-  available; the detail subgrid UI is read-only).
+- The JSON-based Dynamic tab supports a smaller set of field changes. Use [Archive](archive.md) for SQL-backed form versions, renaming, reordering and type changes.

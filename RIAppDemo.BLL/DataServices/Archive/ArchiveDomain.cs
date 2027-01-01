@@ -6,28 +6,59 @@ using RIAPP.DataService.Core.Types;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Threading;
+using System.Linq;
 
 namespace RIAppDemo.BLL.DataServices.Archive;
 
 public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSource database) : BaseDomainService(container)
 {
     protected NpgsqlDataSource Database => database;
-    private readonly List<(string Set, Expando Row, Change Operation)> pending = [];
+    public CancellationToken Cancellation { get; set; }
+    private readonly List<Pending> pending = [];
     internal enum Change { Insert, Update, Delete }
+    internal record Pending(string Set, Expando Row, Change Operation, ValuesList Values)
+    {
+        public int Id => Convert.ToInt32(Row.GetValueOrDefault("Id"));
+        public int Token(string field = "Revision")
+        {
+            var value = Values.SingleOrDefault(v => v.fieldName == field);
+            if (!int.TryParse(Operation == Change.Insert ? value?.val : value?.orig, out int version) || version < 1)
+                throw new InvalidOperationException($"RecordConflict: {Set} #{Id} missing {field}.");
+            return version;
+        }
+        public bool Changed(string field) => Values.Any(v => v.fieldName == field &&
+            ((v.flags & (int)ValueFlags.Changed) != 0 || Operation == Change.Insert && v.val != null));
+    }
+    internal void Stage(Pending change)
+    {
+        // JRIAPP needs the key slot to serialize a generated key after commit.
+        if (change.Values.Count(v => v.fieldName == "Id") != 1 ||
+            change.Values.GroupBy(v => v.fieldName).Any(group => group.Count() > 1))
+            throw new ArgumentException("Supply Id exactly once and omit duplicate fields.");
+        pending.Add(change);
+    }
+    internal abstract Task<List<Expando>> Read(string set);
+    internal abstract Task Write(ArchiveSession session, Pending change);
 
-    internal void Stage(string set, Expando row, Change operation) => pending.Add((set, row, operation));
-    internal abstract List<Expando> Read(string set);
-    internal abstract void Write(NpgsqlConnection connection, string set, Expando row, Change operation);
+    protected async Task<T> ReadWith<T>(Func<ArchiveSession, Task<T>> read)
+    {
+        await using var connection = await Database.OpenConnectionAsync(Cancellation);
+        return await read(new ArchiveSession(connection, Cancellation));
+    }
+
+    protected Task<T> Commit<T>(Func<ArchiveSession, Task<T>> write) =>
+        ArchiveSession.Transaction(Database, "Demo: " + (User.Identity?.Name ?? "anonymous"), Cancellation, write);
 
     protected override async Task ExecuteChangeSet()
     {
-        await using var connection = await Database.OpenConnectionAsync();
-        await using var transaction = await connection.BeginTransactionAsync();
         try
         {
-            foreach (var (set, row, operation) in pending)
-                Write(connection, set, row, operation);
-            await transaction.CommitAsync();
+            await Commit(async session =>
+            {
+                foreach (var change in pending) await Write(session, change);
+                return true;
+            });
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
         {
@@ -50,43 +81,32 @@ public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSourc
 
     protected static void AddSet<T>(DesignTimeMetadata metadata, string name, FieldsList fields) where T : ArchiveDomain
     {
-        DbSetInfo set = new(name, fields) { enablePaging = false };
+        DbSetInfo set = new(name, fields) { enablePaging = typeof(T) == typeof(ArchiveService) };
         set.SetEntityType(typeof(Expando));
         set.SetHandlerType(typeof(ArchiveManager<T>));
         metadata.DbSets.Add(set);
     }
 
-    // Only fixed table and column names from the service code enter SQL. Values are always parameters.
-    internal static void Persist(NpgsqlConnection connection, string table, Expando row, Change operation,
-        string columns, string values, string filter, params (string Name, object Value)[] parameters)
-    {
-        string sql = operation switch
-        {
-            Change.Insert => $"INSERT INTO {table} ({columns}) VALUES ({values})",
-            Change.Update => $"UPDATE {table} SET ({columns}) = ROW({values}) WHERE id=@id {filter}",
-            _ => $"DELETE FROM {table} WHERE id=@id {filter}"
-        };
-        using var command = new NpgsqlCommand(sql + " RETURNING id", connection);
-        if (operation != Change.Insert)
-            command.Parameters.AddWithValue("id", Convert.ToInt32(row["Id"]));
-        foreach (var (name, value) in parameters)
-            command.Parameters.AddWithValue(name, value ?? DBNull.Value);
-        row["Id"] = command.ExecuteScalar() ?? throw new InvalidOperationException("Record no longer exists. Reload the archive.");
-    }
+    protected static Field TokenField(string name, bool onInsert = false, DataType type = DataType.Integer) =>
+        new() { fieldName = name, dataType = type, isNullable = false, isReadOnly = true,
+            isNeedOriginal = true, isAutoGenerated = true, allowClientDefault = onInsert };
 }
 
 public class ArchiveManager<T> : BaseDataManager<T, Expando> where T : ArchiveDomain
 {
     [Query]
-    public QueryResult<Expando> ReadRows()
+    public async Task<QueryResult<Expando>> ReadRows(string scope = null)
     {
+        if (DataService is ArchiveService archive) return await archive.Page(CurrentQueryInfo,scope);
         string name = CurrentQueryInfo.dbSetName;
-        return DynamicQueryHelper.Query(DataService.Read(name), CurrentQueryInfo,
+        return DynamicQueryHelper.Query(await DataService.Read(name), CurrentQueryInfo,
             DataService.GetMetadata().DbSets[name], ServiceContainer.DataHelper);
     }
 
     private string Set => RequestContext.CurrentRowInfo.GetDbSetInfo().dbSetName;
-    public void Insert(Expando row) => DataService.Stage(Set, row, ArchiveDomain.Change.Insert);
-    public void Update(Expando row) => DataService.Stage(Set, row, ArchiveDomain.Change.Update);
-    public void Delete(Expando row) => DataService.Stage(Set, row, ArchiveDomain.Change.Delete);
+    private void Stage(Expando row, ArchiveDomain.Change change) =>
+        DataService.Stage(new(Set, row, change, RequestContext.CurrentRowInfo.values));
+    public void Insert(Expando row) => Stage(row, ArchiveDomain.Change.Insert);
+    public void Update(Expando row) => Stage(row, ArchiveDomain.Change.Update);
+    public void Delete(Expando row) => Stage(row, ArchiveDomain.Change.Delete);
 }

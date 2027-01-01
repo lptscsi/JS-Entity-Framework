@@ -1,36 +1,73 @@
-# Document archive demo
+# Using the document archive
 
-For a clean installation, run the following standalone scripts in order against the demo database. Each script runs in its own transaction.
+Open **Archive** in the top menu. On a phone, use **Archive section** to switch lists and scroll the table sideways to reach the actions. These examples use the sample archive.
 
-1. `DOCS/postgresql/create-archive.sql` creates both schemas, the partition trigger and three fixed entity types (user, folder and document).
-2. `DOCS/postgresql/seed-archive.sql` optionally adds sample entities, navigation, records and relationships. Run it on a fresh archive before creating any entities.
+## Browse a large list
 
-Start the API and Angular app as usual and open `/archive`.
+Choose **Договор**, then set **Rows** to 10. **Next** shows the last four sample contracts and **Previous** returns to the first ten. Enter a page number and press Enter to jump within the first 10,000 rows. Use Next for deeper pages. Changing search, sort or page size starts at page one.
 
-## Explore the archive
+**Search rows** covers all records in the current branch. Choose **Reference · exact** under **Search in** and enter `D-2027-002` for a fast lookup. **All fields** searches text across the branch and can take longer. Use the breadcrumb to return to a cached parent page. A link marked **50+** opens a longer list.
 
-Follow the contains links from Дело through Договор and Акт to Счет. Дело is a folder and the other three entities are documents. Select **Created by** to open a user and see the records they created. To assign a creator, open the corresponding **created-by Сотрудник** relationship and add or edit the record and user pair. These links are demo data independent of the application's dummy login.
+## Find and edit one contract
 
-## Try a new document entity
+1. Choose **Дело** (cases). Enter `A-01` in **Search rows**.
+2. On that case, choose **contains Договор**. Find contract `D-2027-002`. The same contract also appears in case `A-2027-002`. Both cases show the same edits.
+3. Choose the pencil (**Edit**), change **Title** and choose **Save**. The number beside **r** increases. It counts saved revisions of this contract. **Cancel** leaves the contract alone.
+4. Choose **Created by** to see the employee who created it. Use the breadcrumb above the list to return to the contracts, then **Дело** to return to the filtered cases.
+5. Follow **contains Акт** from a contract and **contains Счет** from an act to reach its invoices. A missing link can mean the record has no children.
 
-1. Under **Schema**, open **Entities** and add **Contract**. Choose **document**, keep the required Name and add an optional Date field called Expires.
-2. Open **Navigation** and create a context called **Agreements** with Contract as its root.
-3. In **Entity links**, choose Agreements and define Дело contains Contract.
-4. Switch the context selector to Agreements. Add a Contract under **Records**.
-5. Under **Relationships**, open Дело contains Contract and link the contract to a folder. Repeat with another folder to see the many-to-many relationship.
+**Download** generates random sample bytes on every click. History keeps the file reference only. The employee link is separate from the demo account shown in history. This demo has no real sign-in or permanent file storage.
 
-Remove record links before removing their endpoints or their relationship definition. To remove an entity type, first remove its records, link definitions and navigation references.
+## Add a contract to a case
 
-## Storage and services
+Choose **Договор** directly under **Records**. Choose **Add**, enter a title and reference, then **Save**. Note its ID. Under **Relationships**, open **Дело contains Договор**, choose **Add**, select the case as **SourceId** and the contract as **TargetId**, then **Save**. Use **Договор created-by Сотрудник** in the same way to assign an employee.
 
-The static JRIAPP service at `/api/archive-schema` exposes the read-only EntityType lookup plus Entity, Navigation and EntityLink. Each entity stores a JSONB array of JRIAPP Field definitions. The editor supports a generated integer Id and editable String, Integer, Decimal, Bool, Date and DateTime fields. Existing records require stable field names and types. New fields on populated types must be optional.
+## When someone else saved first
 
-Each navigation row selects a root type. The dynamic service at `/api/archive/{navigationId}` includes the root and all endpoints of link definitions for that navigation. Each entity becomes an Expando set named Entity plus its ID. Each link definition becomes a junction set named Link plus its ID, with two JRIAPP associations. The service builds metadata once per request. The client reloads its contexts after saving.
+Choose **Reload and compare**. Review the latest values beside your draft. Keep the edits you want and choose **Reapply**, or choose **Cancel** to keep the saved version. Expand **Original draft values** to recover text from a field that changed. If the record needs correction or was deleted, copy your text before closing the editor, resolve the record as described below, then reopen **Edit**.
 
-Records are shared across contexts by entity type. Record links belong to one link definition. Composite foreign keys enforce endpoint types. The demo's existing dummy principal still handles authentication.
+## Compare or restore earlier work
 
-## Partitioned entity store
+Choose **History**, then **View original** on an earlier entry. Choose **Compare** on another entry to see both versions. “Absent” means a field was missing. “null” means it was explicitly cleared. The relationships below the table show who and what was linked at the selected change.
 
-`"entity-data".store` partitions rows by entity_id. Creating an entity definition automatically creates its partition. The database role creating types needs DDL privileges on the store and schema. Empty partitions remain after entity deletion. The attributes JSONB holds user fields. The separate document_id UUID identifies the simulated attachment. Every download returns 4096 fresh random bytes. No upload or file persistence is involved.
+To undo an edit, select the earlier entry, choose **Restore revision** and check both revision numbers. Fill any newly required fields, then choose **Confirm Restore**. Restoring revision 1 over revision 2 adds revision 3. It keeps revision 2 in history and leaves today's links alone.
 
-Select **Дело**, then follow **contains Договор**. Use the related records column to follow incoming or outgoing links. Breadcrumbs restore the parent selection and search. For this small demo, the page caches all sets in one dynamic DbContext for the active navigation. Changing context, refreshing or saving reloads it. Leaving the page disposes it.
+To delete a record, first remove its links under **Relationships**. To recover it, open **Deleted records**, find its name or ID, choose **View original** and restore an entry from before deletion. Add any links you need again.
+
+## Change the form for every contract
+
+Use a practice archive for this example. **v** counts versions of the form. Publishing a new form affects everyone who opens a contract.
+
+1. Under **Schema**, open **Entities** and choose **Draft** on **Договор**. Rename **Reference** to **ContractNumber** in place. Keeping the existing field preserves its values. Use **+ Add field** for a different meaning.
+2. Add **Currency** with type **String** and default `RUB`. Choose **Save draft**. **Preview** compares the fields and reports how many records need help. **Edit draft** lets you revise it. Close the preview and choose **Discard** to abandon it.
+3. Choose **Publish**. Open **Договор** and find the same contract. Its number is still there. Reading it leaves the stored revision unchanged. Choose **Upgrade**, then **Confirm Upgrade** to save it with the new form. Editing and saving also upgrades it.
+4. Try another draft. Add **Contractor** as **String**, clear **Optional** and leave **Default** empty. Review the affected count and tick the acknowledgement before publishing. Open **Договор** → **Needs upgrade**. Find the contract by title or ID. Choose **Upgrade**, supply the contractor and choose **Confirm Upgrade**. **View original** shows what was stored before correction.
+
+For a type change, **Exact integer** accepts whole numbers and flags text such as `D-2027-002` for correction. Choose **Manual input** when someone must decide the new value. Under **Versions**, **Draft from v…** starts another draft from an earlier form. It preserves all published versions.
+
+For a group of compatible records, tick individual rows or choose **Select eligible on page**, then **Upgrade selected**. Review the IDs and target version before **Confirm upgrade**. Groups of up to 20 save together. If interrupted, choose **Refresh outstanding records** and review the remaining IDs. If the form changed, close the window and refresh the archive first.
+
+## Prepare a large form change
+
+Choose **Index** for each field in a draft. **B-tree** supports sorting and exact matches. **Substring** accepts three or more characters. **Full text** searches words. Leave **None** for fields you rarely search.
+
+**Save draft** starts a background preview. You can close the dialog and reopen **Preview** later. **Pause** preserves completed batches and **Resume** continues them. During indexing, a running database command can finish before the pause takes effect. The published form stays live. If records change while you review the result, reopen Preview and check the new counts before publishing. **Discard** abandons the draft.
+
+## Installation for developers
+
+Use a database without `entity-schema` or `entity-data`. The two scripts are for a clean installation. They do not migrate an older archive. From the repository root, using an account allowed to create schemas, run the following against your chosen database.
+
+```powershell
+psql -h 127.0.0.1 -U postgres -d jriapp-demo-db -v ON_ERROR_STOP=1 -f DOCS/postgresql/create-archive.sql
+psql -h 127.0.0.1 -U postgres -d jriapp-demo-db -v ON_ERROR_STOP=1 -f DOCS/postgresql/seed-archive.sql
+```
+
+The second script is optional and requires an empty archive. It creates 6 employees, 8 cases, 14 contracts, 20 acts and 24 invoices with 125 links. Both scripts run in transactions. The general sales demo reset drops the entire database, including any archive installed there.
+
+The archive and sales demo share `jriapp-demo-db` and the backend's `ConnectionStrings:DBConnectionStringADW` setting. Follow the [startup instructions](../README.md#getting-started) and open `/archive`.
+
+The catalog uses `/api/archive-schema`. Each navigation uses `/api/archive/{navigationId}`. For integration tests set `JRIAPP_TEST_ARCHIVE` to a freshly seeded disposable local database named `jriapp_archive_*` and run `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj`. Tests roll back writes. Identity sequences can advance.
+
+The optional substring index needs the PostgreSQL `pg_trgm` extension. Full text uses the `simple` configuration. The hosted worker processes 500 records per batch. For an administrative rebuild with no draft, POST to `/api/archive-schema/jobs/{entityId}/repair` and poll the corresponding `status` action. A finished repair returns to Idle. The previous projection remains active until the replacement passes verification.
+
+For the opt-in scale fixture, create an empty local database named `jriapp_archive_scale_123` in the Docker container `postgres`. Run `./RIAPP.DataService.Tests/ArchiveScale.ps1 -Database jriapp_archive_scale_123` from the repository root. Allow space for several GB of data, indexes, write logs and a second projection. The generator runs the same two setup files. Keep this workload separate from the live database.

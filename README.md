@@ -43,25 +43,16 @@ Before running the project, ensure you have the following installed:
 ## Getting Started
 
 ### 1. Database Setup
-1. Create and seed the `"jriapp-demo-db"` database with the checked-in script (it drops/recreates that disposable demo database and touches only its `"SalesLT"` schema; run it from the repository root):
 
-   ```powershell
-   $env:PGPASSWORD = '<local-postgres-password>'
-   psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f DOCS/postgresql/create-jriapp-demo-db.sql
-   ```
+**[Try the document archive](DOCS/archive.md)** to follow a case, edit a contract, change the form and compare revisions. Run the two [archive installation scripts](DOCS/archive.md#installation-for-developers) in the demo database after setting up the sales demo.
 
-   The script creates the `"SalesLT"` schema/tables/constraints/indexes/generated columns/identity sequences and loads the AdventureWorksLT baseline (294 products, 440 customers, 32 sales-order headers, 542 sales-order details, 41 product categories, 128 product models). Do not commit the password anywhere. The seed data was exported from the existing AdventureWorksLT baseline.
-2. The default local connection is configured under `ConnectionStrings:DBConnectionStringADW` in `Application/appsettings.json`:
+For a fresh sales demo, run this from the repository root. **This drops and recreates the entire `jriapp-demo-db` database**, including any archive in it. If sharing one database, install the archive after this step.
 
-   ```json
-   {
-     "ConnectionStrings": {
-       "DBConnectionStringADW": "Host=localhost;Database=jriapp-demo-db;Username=postgres;Password=YOUR_PASSWORD;Include Error Detail=true"
-     }
-   }
-   ```
+```powershell
+psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f DOCS/postgresql/create-jriapp-demo-db.sql
+```
 
-   For another local PostgreSQL account or server, override it with the `ConnectionStrings__DBConnectionStringADW` environment variable (or user secrets) instead of committing credentials. The backend uses `Npgsql.EntityFrameworkCore.PostgreSQL` (`UseNpgsql`) only.
+The script loads the AdventureWorksLT tables into `SalesLT`. Override the backend's local connection using `ConnectionStrings__DBConnectionStringADW` or user secrets.
 
 ### 2. Start the Backend
 The backend is a standalone HTTP API. From the repository root:
@@ -77,20 +68,10 @@ cd ClientApp
 npm install
 ```
 
-### 4. Build the Framework Library
-Compile the underlying `jriapp-lib` library via the Angular CLI before building or serving the main app (it must be rebuilt after every change under `projects/jriapp-lib/`):
-```bash
-cd ClientApp
-npx ng build jriapp-lib
-```
-If you start the app with `npm start`, its `prestart` script runs this build automatically. Do not run `ng build jriapp-lib` while `ng serve` is running — ng-packagr recreates `dist/jriapp-lib` and can break the running dev server; restart `npm start` if that happens.
+### 4. Start the Frontend
 
-### 5. Start the Frontend
-Start the Angular development server:
-```bash
-cd ClientApp
-npm start
-```
+From `ClientApp`, run `npm start`. This builds `jriapp-lib` and starts the dev server. Restart it after editing library sources. A separate library build while serving can break module resolution.
+
 Open `http://127.0.0.1:4200` (the root redirects to `/db` → `/db/products`). The frontend is not served or launched by the backend, so it must be started explicitly. Its development server forwards `/api` requests to the backend (see `ClientApp/proxy.conf.json`), so both processes have to be running. The dev server host and proxy target are pinned to `127.0.0.1` on purpose (Node may resolve `localhost` to `[::1]` and connections to `[::1]` can fail in restricted environments).
 
 ## Architectural Design Pattern

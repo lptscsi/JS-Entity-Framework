@@ -6,6 +6,7 @@ using RIAPP.DataService.Core.Types;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -13,50 +14,47 @@ namespace RIAppDemo.BLL.DataServices.Archive;
 
 public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource database) : ArchiveDomain(container, database)
 {
+    public Task<object> Job(int entity,string action,Guid expected) => action=="status" ?
+        ReadWith(s=>s.Job(entity,action,expected)):Commit(s=>s.Job(entity,action,expected));
+    public Task<bool> Trigram()=>ReadWith(s=>s.Trigram());
+    public Task<List<ArchiveSession.Draft>> Drafts() => ReadWith(s => s.Drafts());
+    public Task<List<ArchiveDefinition>> Versions(int entity) => ReadWith(s => s.Definitions(entity));
+    public Task<ArchiveSession.Draft> SaveDraft(ArchiveSession.Draft draft) => Commit(s => s.SaveDraft(draft));
+    public Task<bool> Discard(int entity, Guid token) => Commit(s => s.Discard(entity, token));
+    public Task<object> Preview(int entity, ArchiveSession.Confirm confirm = null) =>
+        Commit(s => s.Preview(entity, confirm));
+
     protected override DesignTimeMetadata GetDesignTimeMetadata(bool isDraft, List<Type> dataServiceEntityTypes = null)
     {
         DesignTimeMetadata model = new();
         AddSet<ArchiveSchemaService>(model, "EntityType", [Key(), Required("Name", DataType.String)]);
         model.DbSets.Last().SetHandlerType(typeof(EntityTypeManager));
         AddSet<ArchiveSchemaService>(model, "Entity", [Key(), Required("Name", DataType.String),
-            Required("EntityTypeId"), Required("Fields", DataType.String)]);
-        AddSet<ArchiveSchemaService>(model, "Navigation", [Key(), Required("Name", DataType.String), Required("RootId")]);
+            Required("EntityTypeId"), Required("Fields", DataType.String), TokenField("SchemaRevision")]);
+        AddSet<ArchiveSchemaService>(model, "Navigation", [Key(), Required("Name", DataType.String), Required("RootId"), TokenField("Revision")]);
         AddSet<ArchiveSchemaService>(model, "EntityLink", [Key(), Required("NavigationId"), Required("SourceId"),
-            Required("Relation", DataType.String), Required("TargetId")]);
+            Required("Relation", DataType.String), Required("TargetId"), TokenField("Revision")]);
         return model;
     }
 
-    private static string Table(string set) => set switch
+    internal override Task<List<Expando>> Read(string set) => ReadWith(session => set switch
     {
-        "EntityType" => "\"entity-schema\".\"entity-type\"",
-        "Entity" => "\"entity-schema\".entity",
-        "Navigation" => "\"entity-schema\".navigation",
-        "EntityLink" => "\"entity-schema\".\"entity-link\"",
+        "EntityType" => session.Query("""SELECT id,name FROM "entity-schema"."entity-type" ORDER BY id""",
+            r => new Expando { ["Id"] = r.GetInt32(0), ["Name"] = r.GetString(1) }),
+        "Entity" => session.Query("""
+            SELECT e.id,e.name,e.entity_type_id,v.fields::text,v.revision
+            FROM "entity-schema".entity e JOIN "entity-schema"."entity-version" v
+              ON v.entity_id=e.id AND v.revision=e.published_revision WHERE NOT e.retired ORDER BY e.id
+            """, r => new Expando { ["Id"] = r.GetInt32(0), ["Name"] = r.GetString(1),
+                ["EntityTypeId"] = r.GetInt32(2), ["Fields"] = r.GetString(3), ["SchemaRevision"] = r.GetInt32(4) }),
+        "Navigation" => session.Query("""SELECT id,name,root_id,revision FROM "entity-schema".navigation WHERE NOT retired ORDER BY id""",
+            r => new Expando { ["Id"] = r.GetInt32(0), ["Name"] = r.GetString(1), ["RootId"] = r.GetInt32(2), ["Revision"] = r.GetInt32(3) }),
+        "EntityLink" => session.Query("""
+            SELECT id,navigation_id,source_id,relation,target_id,revision FROM "entity-schema"."entity-link" WHERE NOT retired ORDER BY id
+            """, r => new Expando { ["Id"] = r.GetInt32(0), ["NavigationId"] = r.GetInt32(1),
+                ["SourceId"] = r.GetInt32(2), ["Relation"] = r.GetString(3), ["TargetId"] = r.GetInt32(4), ["Revision"] = r.GetInt32(5) }),
         _ => throw new ArgumentException("Unknown schema set.")
-    };
-
-    internal override List<Expando> Read(string set)
-    {
-        string columns = set switch
-        {
-            "EntityType" => "id, name",
-            "Entity" => "id, name, entity_type_id, fields::text",
-            "Navigation" => "id, name, root_id",
-            _ => "id, navigation_id, source_id, relation, target_id"
-        };
-        using var command = Database.CreateCommand($"SELECT {columns} FROM {Table(set)} ORDER BY id");
-        using var reader = command.ExecuteReader();
-        var fields = GetMetadata().DbSets[set].fieldInfos;
-        List<Expando> rows = [];
-        while (reader.Read())
-        {
-            Expando row = new();
-            for (int i = 0; i < reader.FieldCount; i++)
-                row[fields[i].fieldName] = reader.GetValue(i);
-            rows.Add(row);
-        }
-        return rows;
-    }
+    });
 
     internal static FieldsList ParseFields(string json)
     {
@@ -65,7 +63,7 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
             { fieldName: "Id", dataType: DataType.Integer, isPrimaryKey: 1, isAutoGenerated: true, isReadOnly: true, isNullable: false })
             throw new ArgumentException("Provide the generated Id key and at least one data field.");
 
-        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase) { "Id", "DocumentId", "constructor", "prototype", "toString", "valueOf" };
+        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase) { "Id", "DocumentId", "Revision", "SchemaRevision", "StoredSchema", "UpgradeStatus", "constructor", "prototype", "toString", "valueOf" };
         foreach (Field field in fields.Skip(1))
         {
             if (field == null || !Regex.IsMatch(field.fieldName ?? "", "^[A-Za-z][A-Za-z0-9_]{0,62}$") || !names.Add(field.fieldName))
@@ -81,56 +79,83 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
         return fields;
     }
 
-    // Existing records keep their field names and types. New fields must allow missing values.
-    private static void CheckCompatibility(NpgsqlConnection connection, object id, FieldsList fields)
+    internal override async Task Write(ArchiveSession session, Pending change)
     {
-        using var command = new NpgsqlCommand("""
-            SELECT fields::text FROM "entity-schema".entity
-            WHERE id=@id AND EXISTS (SELECT FROM "entity-data".store WHERE entity_id=@id) FOR UPDATE
-            """, connection);
-        command.Parameters.AddWithValue("id", Convert.ToInt32(id));
-        if (command.ExecuteScalar() is not string json) return;
-        var old = ParseFields(json).ToDictionary(f => f.fieldName);
-        if (old.Values.Any(f => !fields.Any(n => n.fieldName == f.fieldName && n.dataType == f.dataType))
-            || fields.Any(f => !f.isNullable && (!old.TryGetValue(f.fieldName, out var previous) || previous.isNullable)))
-            throw new ArgumentException("With existing records, keep field names and types and make new fields optional.");
-    }
-
-    internal override void Write(NpgsqlConnection connection, string set, Expando row, Change operation)
-    {
-        string table = Table(set);
-        if (operation == Change.Delete)
+        var row = change.Row;
+        int id = change.Id;
+        int KeyOf(string key) => Convert.ToInt32(row[key]);
+        string Text(string key) => (row[key] as string)?.Trim() ?? "";
+        bool insert = change.Operation == Change.Insert;
+        bool remove = change.Operation == Change.Delete;
+        if (change.Set == "Entity")
         {
-            Persist(connection, table, row, operation, "", "", "");
+            if (!remove) throw new InvalidOperationException("Use a draft to change an entity.");
+            if (await session.Number("""
+                UPDATE "entity-schema".entity SET retired=true WHERE id=$1 AND published_revision=$2 AND NOT retired
+                AND NOT EXISTS (SELECT FROM "entity-data".store WHERE entity_id=$1 AND NOT deleted)
+                AND NOT EXISTS (SELECT FROM "entity-schema".navigation WHERE root_id=$1 AND NOT retired)
+                AND NOT EXISTS (SELECT FROM "entity-schema"."entity-link" WHERE $1 IN (source_id,target_id) AND NOT retired)
+                AND NOT EXISTS (SELECT FROM "entity-schema".draft WHERE entity_id=$1)
+                RETURNING id
+                """,id,change.Token("SchemaRevision"))==0)
+                throw new InvalidOperationException("SchemaConflict: refresh or remove dependent records, drafts and links.");
             return;
         }
-        string Text(string key) => (row[key] as string)?.Trim() ?? "";
-        int Id(string key) => Convert.ToInt32(row[key]);
-        switch (set)
+
+        int expected = insert ? 0 : change.Token();
+        if (change.Set == "Navigation")
         {
-            case "Entity":
-                var fields = ParseFields(Text("Fields"));
-                if (operation == Change.Update) CheckCompatibility(connection, row["Id"], fields);
-                Persist(connection, table, row, operation, "name,entity_type_id,fields", "@name,@kind,@fields::jsonb", "",
-                    ("name", Text("Name")), ("kind", Id("EntityTypeId")), ("fields", Text("Fields")));
-                break;
-            case "Navigation":
-                Persist(connection, table, row, operation, "name,root_id", "@name,@root", "",
-                    ("name", Text("Name")), ("root", Id("RootId")));
-                break;
-            case "EntityLink":
-                Persist(connection, table, row, operation, "navigation_id,source_id,relation,target_id",
-                    "@nav,@source,@relation,@target", "", ("nav", Id("NavigationId")), ("source", Id("SourceId")),
-                    ("relation", Text("Relation")), ("target", Id("TargetId")));
-                break;
+            if (insert)
+                id = await session.Number("""
+                    INSERT INTO "entity-schema".navigation(name,root_id)
+                    SELECT $1,id FROM "entity-schema".entity WHERE id=$2 AND NOT retired AND published_revision IS NOT NULL RETURNING id
+                    """,Text("Name"),KeyOf("RootId"));
+            else if (remove)
+                id = await session.Number("""
+                    UPDATE "entity-schema".navigation SET retired=true,revision=revision+1
+                    WHERE id=$1 AND revision=$2 AND NOT retired AND NOT EXISTS
+                      (SELECT FROM "entity-schema"."entity-link" WHERE navigation_id=$1 AND NOT retired) RETURNING id
+                    """,id,expected);
+            else
+                id = await session.Number("""
+                    UPDATE "entity-schema".navigation SET name=$3,root_id=$4,revision=revision+1
+                    WHERE id=$1 AND revision=$2 AND NOT retired AND EXISTS
+                      (SELECT FROM "entity-schema".entity WHERE id=$4 AND NOT retired AND published_revision IS NOT NULL) RETURNING id
+                    """,id,expected,Text("Name"),KeyOf("RootId"));
         }
+        else if (change.Set == "EntityLink")
+        {
+            if (!insert)
+            {
+                id = await session.Number("""
+                    UPDATE "entity-schema"."entity-link" SET retired=true,revision=revision+1
+                    WHERE id=$1 AND revision=$2 AND NOT retired AND NOT EXISTS
+                      (SELECT FROM "entity-data"."record-link" WHERE link_id=$1 AND NOT deleted) RETURNING id
+                    """,id,expected);
+                if (id==0) throw new InvalidOperationException("SchemaConflict: refresh or remove active links before replacing a relationship.");
+            }
+            if (!remove)
+            {
+                id = await session.Number("""
+                    INSERT INTO "entity-schema"."entity-link"(navigation_id,source_id,relation,target_id)
+                    SELECT n.id,s.id,$3,t.id FROM "entity-schema".navigation n,"entity-schema".entity s,"entity-schema".entity t
+                    WHERE n.id=$1 AND s.id=$2 AND t.id=$4 AND NOT (n.retired OR s.retired OR t.retired)
+                      AND s.published_revision IS NOT NULL AND t.published_revision IS NOT NULL RETURNING id
+                    """,KeyOf("NavigationId"),KeyOf("SourceId"),Text("Relation"),KeyOf("TargetId"));
+                expected = 0;
+            }
+        }
+        else throw new InvalidOperationException("Read-only catalog.");
+        if (id==0) throw new InvalidOperationException("SchemaConflict: refresh the catalog and check dependencies.");
+        row["Id"] = id;
+        row["Revision"] = expected+1;
     }
 }
 
 public class EntityTypeManager : BaseDataManager<ArchiveSchemaService, Expando>
 {
     [Query]
-    public QueryResult<Expando> ReadRows() =>
-        DynamicQueryHelper.Query(DataService.Read("EntityType"), CurrentQueryInfo,
+    public async Task<QueryResult<Expando>> ReadRows() =>
+        DynamicQueryHelper.Query(await DataService.Read("EntityType"), CurrentQueryInfo,
             DataService.GetMetadata().DbSets["EntityType"], ServiceContainer.DataHelper);
 }

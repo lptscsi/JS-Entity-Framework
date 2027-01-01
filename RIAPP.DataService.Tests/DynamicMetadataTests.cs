@@ -55,7 +55,7 @@ public class DynamicMetadataTests
         protected override Task ExecuteChangeSet() => Task.CompletedTask;
     }
 
-    private static ServiceContainer<T> CreateContainer<T>() where T : BaseDomainService
+    internal static ServiceContainer<T> CreateContainer<T>() where T : BaseDomainService
     {
         Serializer serializer = new();
         ValueConverter<T> converter = new(serializer);
@@ -147,9 +147,9 @@ public class DynamicMetadataTests
             CreateContainer<RIAppDemo.BLL.DataServices.Archive.ArchiveSchemaService>(), database);
         var sets = service.GetMetadata().DbSets;
         Assert.Equal(["Id", "Name"], sets["EntityType"].fieldInfos.Select(f => f.fieldName));
-        Assert.Equal(["Id", "Name", "EntityTypeId", "Fields"], sets["Entity"].fieldInfos.Select(f => f.fieldName));
-        Assert.Equal(["Id", "Name", "RootId"], sets["Navigation"].fieldInfos.Select(f => f.fieldName));
-        Assert.Equal(["Id", "NavigationId", "SourceId", "Relation", "TargetId"],
+        Assert.Equal(["Id", "Name", "EntityTypeId", "Fields", "SchemaRevision"], sets["Entity"].fieldInfos.Select(f => f.fieldName));
+        Assert.Equal(["Id", "Name", "RootId", "Revision"], sets["Navigation"].fieldInfos.Select(f => f.fieldName));
+        Assert.Equal(["Id", "NavigationId", "SourceId", "Relation", "TargetId", "Revision"],
             sets["EntityLink"].fieldInfos.Select(f => f.fieldName));
     }
 

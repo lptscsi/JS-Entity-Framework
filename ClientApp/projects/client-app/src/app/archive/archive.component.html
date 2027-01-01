@@ -15,7 +15,7 @@
     @for (group of [records, links, schema]; track $index) {
       <optgroup [label]="['Records', 'Relationships', 'Schema'][$index]">
         @for (section of group; track section.set) {
-          <option [ngValue]="section">{{ section.label }} ({{ items(section.set).length }})</option>
+          <option [ngValue]="section">{{ section.label }}</option>
         }
       </optgroup>
     }
@@ -27,7 +27,7 @@
       @for (section of group; track section.set) {
         <button [class.current]="active.set === section.set" [disabled]="busy" (click)="select(section)">
           <i class="pi pi-{{ section.icon }}"></i>{{ section.label }}
-          <small>{{ items(section.set).length }}</small>
+          <small>{{ store.count(section.set) }}</small>
         </button>
       }
       </div>
@@ -49,12 +49,57 @@
     }
     <header>
       <h2>{{ active.label }}</h2>
-      <input type="search" aria-label="Search rows" placeholder="Search rows" [(ngModel)]="search" (ngModelChange)="filter()">
+      <input type="search" aria-label="Search rows" placeholder="Search rows" (keydown.enter)="paged && movePage(0)" [(ngModel)]="search" (ngModelChange)="searchChanged()">
       @if (trail.length === 1 && active.set !== 'EntityType') {
         <button class="primary" [disabled]="busy || !fields.length" (click)="open()"><i class="pi pi-plus"></i> Add</button>
       }
     </header>
-    <div class="scroll">
+    @if (active.set==='Entity') {
+      @for (d of store.drafts; track d.entity) {
+        <div class="line"><strong>{{ d.name }} &middot; Draft v{{ d.baseRevision+1 }}</strong>
+          <button (click)="editDraft(d)">Edit draft</button>
+          <button (click)="previewDraft(d)">Preview</button>
+          <button (click)="discard(d)">Discard</button>
+        </div>
+      }
+    }
+    @if (active.typeId) {
+      <div class="line">
+        <strong>Schema v{{currentDefinition?.SchemaRevision}}</strong>
+        <button (click)="list(false)">Needs upgrade {{level?.info?.unresolved ? '•' : ''}}</button>
+        <button (click)="list(true)">Deleted records</button>
+        @if (available.length) {
+          <button (click)="selectAvailable()">Select eligible on page ({{available.length}})</button>
+          <button class="primary" [disabled]="!selected.size" (click)="plan()">Upgrade selected ({{selected.size}})</button>
+        }
+      </div>
+    }
+    @if (paged && level; as l) {
+      <div class="line pager">
+        <label>Rows <select [ngModel]="l.size ?? 50" [disabled]="busy" (ngModelChange)="l.size=$event; movePage(0)">
+          @for (n of [10,25,50,100]; track n) { <option [ngValue]="n">{{n}}</option> }
+        </select></label>
+        @if (active.typeId) {
+          <label>Search in <select [ngModel]="l.field || ''" (ngModelChange)="l.field=$event; movePage(0)">
+            <option value="">All fields</option>
+            @for (f of definitionsForType; track f.fieldName) {
+              @if (f.index) { <option [value]="f.fieldName">{{f.fieldName}} · {{f.index==='btree'?'exact':f.index}}</option> }
+            }
+          </select></label>
+        }
+        <label>Sort <select [ngModel]="l.sort || 'Id'" (ngModelChange)="l.sort=$event; movePage(0)">
+          <option>Id</option>
+          @for (f of definitionsForType; track f.fieldName) {
+            @if (f.index==='btree') { <option>{{f.fieldName}}</option> }
+          }
+        </select></label>
+        <button [disabled]="busy" (click)="l.descending=!l.descending; movePage(0)">{{l.descending?'Descending':'Ascending'}}</button>
+        <button [disabled]="busy || !l.info?.previous" (click)="movePage(-1)">Previous</button>
+        <label>Page <input type="number" min="1" #jump [value]="l.page ?? 1" (keydown.enter)="movePage(0,+jump.value)"></label>
+        <button [disabled]="busy || !l.info?.next" (click)="movePage(1)">Next</button>
+      </div>
+    }
+    <div class="scroll" #grid>
       <table>
         <thead><tr>
           <th>ID</th>
@@ -65,7 +110,15 @@
         <tbody>
           @for (row of rows; track row['Id']) {
             <tr>
-              <td>{{ row['Id'] }}</td>
+              <td>{{ row['Id'] }}
+                @if (active.typeId) {
+                  <small>r{{row['Revision']}} · v{{row['StoredSchema']}}</small>
+                  @if (row['UpgradeStatus']==='Available') {
+                    <input type="checkbox" [attr.aria-label]="'Select record '+row['Id']" [checked]="selected.has(row['Id'])"
+                      (change)="selected.has(row['Id']) ? selected.delete(row['Id']) : selected.add(row['Id'])">
+                  }
+                }
+              </td>
               @for (f of fields; track f.fieldName) { <td>{{ display(row, f) }}</td> }
               @if (active.typeId) {
                 <td>
@@ -74,13 +127,22 @@
                 </td>
                 <td class="related">
                   @for (group of related(row); track group) {
-                    <button (click)="drill(row, group)">{{ group.label }} ({{ group.ids.size }})</button>
+                    <button (click)="drill(row, group)">{{ group.label }} ({{ group.ids.size>50?'50+':group.ids.size }})</button>
                   } @empty { &mdash; }
                 </td>
               }
               @if (active.set !== 'EntityType') {
               <td class="actions">
+                @if (active.typeId) {
+                  <button (click)="history(row['Id'],row['Revision'])">History</button>
+                  @if (row['UpgradeStatus']==='Available') { <button (click)="single(row)">Upgrade</button> }
+                }
+                @if (active.set==='Entity') {
+                  <button (click)="open(row)" [disabled]="!!existingDraft(row)">Draft</button>
+                  <button (click)="showVersions(row)">Versions</button>
+                } @else {
                 <button aria-label="Edit" title="Edit" (click)="open(row)" [disabled]="busy"><i class="pi pi-pencil"></i></button>
+                }
                 <button aria-label="Delete" title="Delete" (click)="open(row, true)" [disabled]="busy"><i class="pi pi-trash"></i></button>
               </td>
               }
@@ -97,18 +159,23 @@
 <dialog #editor (cancel)="busy && $event.preventDefault()" (close)="error = ''" aria-labelledby="editorTitle">
   <form ngNativeValidate (ngSubmit)="save()">
     <h2 id="editorTitle">{{ deleting ? 'Delete' : editing ? 'Edit' : 'Add' }} &middot; {{ active.label }}</h2>
+    @if (recovery) {
+      <details><summary>Original draft values</summary><pre>{{recovery | json}}</pre></details>
+    }
     @if (deleting) {
-      <p>Delete row #{{ editing?.['Id'] }}? This action cannot be undone.</p>
+      <p>Delete row #{{ editing?.['Id'] }}? Active links must be removed first.</p>
     } @else {
       @for (f of fields; track f.fieldName) {
         @if (active.set === 'Entity' && f.fieldName === 'Fields') {
           <h3>Fields</h3>
-          <p>Id is generated. New fields on populated types must be optional.</p>
+          <p>Id is generated. Keep a field to rename it. Add a new field when its meaning changes.</p>
           @for (def of definitions; track def; let i = $index) {
             @if (i > 0) {
               <fieldset>
+                <label><input type="radio" name="display" [checked]="def.display" (change)="setDisplay(def)"> Display</label>
+                <button type="button" [disabled]="i===1" (click)="moveUp(i)">Move up</button>
                 <label>Name<input [(ngModel)]="def.fieldName" name="field{{i}}" pattern="[A-Za-z][A-Za-z0-9_]{0,62}" required></label>
-                <label>Type<select [(ngModel)]="def.dataType" name="type{{i}}">
+                <label>Type<select [(ngModel)]="def.dataType" (ngModelChange)="resetType(def)" name="type{{i}}">
                   @for (type of types; track type) { <option>{{ type }}</option> }
                 </select></label>
                 <label><input type="checkbox" [(ngModel)]="def.isNullable" name="optional{{i}}"> Optional</label>
@@ -119,14 +186,42 @@
                 } @else if (def.dataType !== 'Bool') {
                   <label>Range<input placeholder="min,max" [(ngModel)]="def.range" name="range{{i}}"></label>
                 }
+                @if (def.dataType === 'Bool') {
+                  <label>Default<select [(ngModel)]="def.defaultValue" name="default{{i}}">
+                    <option [ngValue]="undefined">Unset</option>
+                    <option [ngValue]="true">Yes</option><option [ngValue]="false">No</option>
+                  </select></label>
+                } @else {
+                  <label>Default<input [type]="inputTypes[def.dataType] || 'text'" [step]="def.dataType === 'Integer' ? '1' : 'any'"
+                    [(ngModel)]="def.defaultValue" name="default{{i}}"></label>
+                }
+                <label>Index<select [(ngModel)]="def.index" name="index{{i}}">
+                  <option [ngValue]="undefined">None</option><option value="btree">B-tree</option>
+                  @if (def.dataType==='String') {
+                    <option value="fulltext">Full text</option>
+                    <option value="trigram" [disabled]="!store.trigram">{{store.trigram?'Substring':'Requires pg_trgm'}}</option>
+                  }
+                </select></label>
+                @if (def.fieldId) {
+                  <label>Conversion<select name="rule{{i}}" [(ngModel)]="def.rule">
+                    <option [ngValue]="undefined">Automatic</option>
+                    <option value="integer">Exact integer</option>
+                    <option value="manual">Manual input</option>
+                  </select></label>
+                }
               </fieldset>
             }
           }
           <button type="button" (click)="addField()">+ Add field</button>
         } @else {
           <label class="control">{{ fieldLabel(f.fieldName) }}{{ f.isNullable ? '' : ' *' }}
+            @if (active.link) {
+              <input type="search" [(ngModel)]="pickerSearch[f.fieldName]" name="find{{f.fieldName}}" placeholder="Search by name or ID">
+              <button type="button" (click)="pick(f.fieldName)">Find</button>
+              @if (pickerNext[f.fieldName]) { <button type="button" (click)="pick(f.fieldName,true)">Next matches</button> }
+            }
             @if (choices[f.fieldName]) {
-              <select [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" required>
+              <select [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" [disabled]="active.set==='Entity' && (!!editing || !!schemaDraft)" required>
                 <option [ngValue]="null" disabled>Choose a record</option>
                 @for (option of choices[f.fieldName]; track option.id) { <option [ngValue]="option.id">{{ option.label }}</option> }
               </select>
@@ -141,6 +236,7 @@
               <input [type]="inputTypes[f.dataType] || 'text'" [step]="f.dataType === 'Integer' ? '1' : 'any'"
                 [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" [required]="!f.isNullable">
             }
+            @if (comparison) { <small>Latest value · {{comparison[f.fieldName] ?? 'null'}}</small> }
           </label>
         }
       }
@@ -148,7 +244,139 @@
     @if (error) { <p role="alert">{{ error }}</p> }
     <footer>
       <button type="button" [disabled]="busy" (click)="editor.close()">Cancel</button>
-      <button type="submit" [class]="deleting ? 'danger' : 'primary'" [disabled]="busy">{{ deleting ? 'Delete' : 'Save' }}</button>
+      @if (conflict) { <button type="button" (click)="compareLatest()">Reload and compare</button> }
+      <button type="submit" [class]="deleting ? 'danger' : 'primary'" [disabled]="busy || conflict">{{ deleting ? 'Delete' : active.set==='Entity' ? 'Save draft' : comparison ? 'Reapply' : 'Save' }}</button>
     </footer>
   </form>
+</dialog>
+
+<dialog #panel (close)="stopPolling()" class="panel" (cancel)="busy && $event.preventDefault()" aria-labelledby="panelTitle">
+  <header>
+    <h2 id="panelTitle">{{ mode }} &middot; {{ active.label }}</h2>
+    <button [disabled]="busy" (click)="panel.close()">Close</button>
+  </header>
+  @if (busy) { <p role="status">Working...</p> }
+  @if (panelError) { <p role="alert">{{ panelError }}</p> }
+  @switch (mode) {
+    @case ('Preview') {
+      @if (schemaDraft; as d) {
+        <h3>{{ d.name }} &middot; Draft v{{ d.baseRevision+1 }}</h3>
+        <button (click)="editDraft(d)" [disabled]="busy">Edit draft</button>
+        <h3>Compare fields</h3>
+        <table>
+          <tr><th>Published</th><th>Draft</th></tr>
+          @for (c of changes(versions.at(-1)?.fields ?? [], d.fields); track c.id) {
+            <tr><td>{{ c.before }}</td><td>{{ c.after }}</td></tr>
+          } @empty { <tr><td colspan="2">No field changes</td></tr> }
+        </table>
+      }
+      @if (job; as j) {
+        <p role="status">{{j.stage}} · {{j.processed}} of {{j.total}} records · started {{j.started | date:'mediumTime'}}</p>
+        @if (j.stage==='Scanning' || j.stage==='Indexing') {
+          <progress [value]="j.processed" [max]="j.total || 1"></progress>
+          <button (click)="checkJob('cancel')">Pause</button>
+        } @else if (j.stage==='Failed' || j.stage==='Paused') {
+          <button (click)="checkJob('resume')">Resume</button>
+        }
+      }
+      @if (preview; as p) {
+        <p>{{ p.total }} records checked. {{ p.affected }} need correction. Publishing leaves stored records unchanged.</p>
+        @for (g of p.groups; track g.reason) {
+          <strong>{{ g.reason }} ({{ g.count }})</strong>
+          @for (s of g.samples; track $index) {
+            <p>#{{ s.record }} &middot; {{ s.issue.name }} &middot; {{ s.issue.original | json }}</p>
+          }
+        }
+        @if (p.affected) {
+          <label><input type="checkbox" [(ngModel)]="confirmed"> I accept that {{ p.affected }} records will move to Needs upgrade.</label>
+        }
+        <footer><button class="primary" [disabled]="busy || (p.affected > 0 && !confirmed)" (click)="publish()">Publish</button></footer>
+      }
+    }
+    @case ('Versions') {
+      @for (v of versions; track v.revision) {
+        <h3>v{{ v.revision }} &middot; {{ v.name }} &middot; {{ $last ? 'Published' : 'Retired' }}</h3>
+        @for (field of v.fields; track field.fieldName) {
+          <p>{{ field.fieldName }} &middot; {{ field.dataType }} {{ field.isNullable ? '' : '(required)' }}</p>
+        }
+        <button (click)="fromVersion(v)" [disabled]="!!existingDraft(editing)">Draft from v{{ v.revision }}</button>
+      }
+    }
+    @case ('History') {
+      <p>Record #{{ historyId }} &middot; Current revision {{ currentRevision }}</p>
+      @for (event of events; track event.entry.change) {
+        <div class="line" [class.chosen]="focus===event">
+          <button (click)="viewOriginal(event)">View original &middot; r{{event.entry.revision}}</button>
+          <span>{{event.entry.operation}} {{event.entry.restoredFrom ? 'from r'+event.entry.restoredFrom : ''}} &middot; {{event.entry.actor}} &middot; {{event.entry.at | date:'medium'}}</span>
+          <button (click)="other=event">Compare</button>
+        </div>
+      }
+      @if (more) { <button (click)="history(historyId,currentRevision,true)" [disabled]="busy">Load earlier changes</button> }
+      @if (focus; as event) {
+        <h3>Revision {{ event.entry.revision }} &middot; Original schema v{{event.entry.schema}}</h3>
+        <p>{{originalNames.join(', ')}}</p>
+        <table>
+          <tr><th>Revision {{event.entry.revision}}</th>@if(other){<th>Revision {{other.entry.revision}}</th>}</tr>
+          @for (c of compareValues(); track c.id) {
+            <tr><td>{{c.left}}</td>@if(other){<td>{{c.right}}</td>}</tr>
+          }
+        </table>
+        <h3>Relationships at this change</h3>
+        @if (event.edgeStarts && event.edgeStarts.length>1) { <button [disabled]="busy" (click)="edgePage(event,-1)">Previous links</button> }
+        @if (event.edges.length===50) { <button [disabled]="busy" (click)="edgePage(event,1)">Next links</button> }
+        @for (edge of event.edges; track $index) {
+          <p>{{edge.outgoing ? 'To' : 'From'}} {{edge.entity}} &middot; {{edge.label || '#'+edge.id}} ({{edge.relation}})</p>
+        } @empty { <p>No relationships</p> }
+        @if (event.entry.operation !== 'Delete') {
+          <footer><button (click)="restore()">Restore revision {{event.entry.revision}}</button></footer>
+        }
+      }
+    }
+    @case ('Deleted records') { <ng-container *ngTemplateOutlet="queueView"></ng-container> }
+    @case ('Needs upgrade') { <ng-container *ngTemplateOutlet="queueView"></ng-container> }
+    @case ('Upgrade selected') {
+      <p>Upgrade {{pending.length}} records to schema v{{pending.at(0)?.schema}}. Each batch of up to 20 saves together.</p>
+      @for (item of pending; track item.id) { <p>#{{item.id}} &middot; r{{item.revision}} &rarr; v{{item.schema}}</p> }
+      <footer>
+        @if (panelError) { <button [disabled]="busy || !pending.length" (click)="retry()">Refresh outstanding records</button> }
+        @else { <button class="primary" [disabled]="busy || !pending.length" (click)="apply()">Confirm upgrade</button> }
+      </footer>
+    }
+    @case ('Restore') { <ng-container *ngTemplateOutlet="correctView"></ng-container> }
+    @case ('Upgrade') { <ng-container *ngTemplateOutlet="correctView"></ng-container> }
+  }
+  @if (mode==='Results' || mode==='Upgrade selected') {
+    @for (line of report; track $index) { <p>{{line}}</p> }
+  }
+  <ng-template #queueView>
+    <input type="search" aria-label="Search by name or ID" placeholder="Search by name or ID" [(ngModel)]="panelSearch" (keydown.enter)="queuePage()">
+    <button (click)="queuePage()">Find</button>
+    <button [disabled]="queueAfter.length===1" (click)="queuePage(-1)">Previous</button>
+    <button [disabled]="queue.length<50" (click)="queuePage(1)">Next</button>
+    @for (r of queue; track r.id) {
+      @if (((r.label || '')+' #'+r.id).toLowerCase().includes(panelSearch.toLowerCase())) {
+        <div class="line">
+          <span>{{r.label}} #{{r.id}} &middot; v{{r.schema}}</span>
+          <button (click)="history(r.id,r.revision)">View original</button>
+          @if (!r.deleted) { <button (click)="correct(r)">Upgrade</button> }
+        </div>
+      }
+    } @empty { <p>No records</p> }
+  </ng-template>
+  <ng-template #correctView>
+    @if (target; as t) {
+      <p>#{{t.id}} {{t.label}} &middot; {{restoreFrom ? 'Restore r'+restoreFrom+' over r'+t.revision : 'Upgrade r'+t.revision}} using schema v{{t.published}}</p>
+      @for (issue of t.issues; track issue.fieldId) {
+        <label class="control">{{issue.name}} &middot; {{issue.reason}} Original value {{issue.original | json}}
+          @if (correctionType(issue.fieldId) === 'Bool') {
+            <select [(ngModel)]="corrections[issue.fieldId]"><option value="true">Yes</option><option value="false">No</option></select>
+          } @else {
+            <input [type]="inputTypes[correctionType(issue.fieldId)] || 'text'" [(ngModel)]="corrections[issue.fieldId]" placeholder="Enter corrected value">
+          }
+        </label>
+      }
+      @if (restoreFrom) { <p>This creates a new revision. Relationships stay as they are.</p> }
+      <footer><button class="primary" [disabled]="busy" (click)="apply()">Confirm {{mode}}</button></footer>
+    }
+  </ng-template>
 </dialog>

@@ -104,7 +104,9 @@ namespace AngularTest
                 options.ConnectionString = Configuration[$"ConnectionStrings:DBConnectionStringADW"];
             });
 
-            services.AddSingleton(_ => Npgsql.NpgsqlDataSource.Create(Configuration["ConnectionStrings:DBConnectionStringADW"]));
+            services.AddSingleton(_ => Npgsql.NpgsqlDataSource.Create(
+                Configuration.GetConnectionString("DBConnectionStringADW")));
+            services.AddHostedService<ArchiveWorker>();
             services.AddDomainService<ArchiveSchemaService>(options => options.UserFactory = getCurrentUser);
             services.AddDomainService<ArchiveService>(options => options.UserFactory = getCurrentUser);
 

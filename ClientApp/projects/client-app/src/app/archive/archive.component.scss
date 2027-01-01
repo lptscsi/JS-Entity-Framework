@@ -68,3 +68,23 @@ footer { justify-content: flex-end; margin-top: 1.5rem; }
   fieldset { margin-inline: 0; }
   header label { max-width: 80%; }
 }
+.line { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; padding:.7rem 1rem; border-top:1px solid var(--line); }
+.line span, .line strong { margin-right:auto; }
+.chosen { background:var(--primary-50); }
+.panel { width:min(94vw,52rem); overflow-wrap:anywhere; }
+.panel table { table-layout:fixed; }
+.panel td { min-width:0; }
+td small { display:block; white-space:nowrap; }
+dialog header { position:sticky; top:-1.5rem; background:var(--surface-card); padding:.75rem 0; z-index:2; }
+@media (max-width:600px) {
+  dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  dialog footer { flex-wrap: wrap; }
+  dialog input, dialog select { min-width: 0; max-width: 100%; }
+  .panel { padding:.9rem; }
+  .panel td,.panel th { padding:.5rem; }
+  .line { padding:.55rem; }
+  dialog header { top:-.9rem; }
+}
+.pager { background:var(--surface-50); font-size:.9rem; }
+.pager input { width:5rem; }
+.pager button:first-of-type { margin-right:auto; }
