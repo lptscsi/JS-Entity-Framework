@@ -24,6 +24,16 @@ public abstract class ArchiveEndpoint<T>(T service) : DataServiceController<T>(s
         {
             if (DomainService is ArchiveService archive)
             {
+                if (!context.ModelState.IsValid || context.HttpContext.Request.Query.Any(pair =>
+                    pair.Key.ToLowerInvariant() is "id" or "parent" or "after" &&
+                    (pair.Value.Count != 1 || string.IsNullOrWhiteSpace(pair.Value[0]))))
+                {
+                    context.Result = new BadRequestObjectResult("Invalid archive parameters. Record IDs must be UUIDv7.");
+                    return;
+                }
+                foreach (var (name, value) in context.ActionArguments)
+                    if (name is "id" or "parent" or "after" && value is Guid key)
+                        ArchiveSession.RecordKey(key);
                 var route = context.RouteData.Values;
                 await archive.Initialize(Convert.ToInt32(route["navigationId"]),
                     Convert.ToInt32(route["historyEntity"]), Convert.ToInt32(route["historySchema"]));
@@ -105,17 +115,17 @@ public class ArchiveSchemaController(ArchiveSchemaService service) : ArchiveEndp
 public class ArchiveController(ArchiveService service) : ArchiveEndpoint<ArchiveService>(service)
 {
     /// <summary>Continues the relationship list at the selected change using the last edge ID.</summary>
-    [HttpGet("edges/{entity:int}/{id:int}/{change:long}")]
-    public Task<List<object>> Edges(int entity, int id, long change, int after = 0) =>
+    [HttpGet("edges/{entity:int}/{id:guid}/{change:long}")]
+    public Task<List<object>> Edges(int entity, Guid id, long change, int after = 0) =>
         DomainService.HistoricalEdges(entity, id, change, after);
 
     /// <summary>Pages record and relationship events in descending change order.</summary>
-    [HttpGet("history/{entity:int}/{id:int}")]
-    public Task<object> History(int entity, int id, int offset = 0) => DomainService.History(entity, id, offset);
+    [HttpGet("history/{entity:int}/{id:guid}")]
+    public Task<object> History(int entity, Guid id, int offset = 0) => DomainService.History(entity, id, offset);
 
     /// <summary>Lists deleted or incompatible records, or evaluates one revision against the current form.</summary>
     [HttpGet("inspect/{entity:int}")]
-    public Task<List<object>> Inspect(int entity, bool deleted = false, int id = 0, int revision = 0, int after = 0, string search = "", int link = 0, int parent = 0, bool incoming = false) =>
+    public Task<List<object>> Inspect(int entity, bool deleted = false, Guid? id = null, int revision = 0, Guid? after = null, string search = "", int link = 0, Guid? parent = null, bool incoming = false) =>
         DomainService.Inspect(entity, deleted, id, revision, after, search, link, parent, incoming);
 
     /// <summary>Submits up to twenty distinct upgrades or restores as one transaction.</summary>
@@ -124,9 +134,9 @@ public class ArchiveController(ArchiveService service) : ArchiveEndpoint<Archive
         DomainService.Upgrade(entity, batch);
 
     /// <summary>Returns fresh simulated content only for a visible, current document reference.</summary>
-    [HttpGet("documents/{typeId:int}/{id:int}/{documentId:guid}")]
+    [HttpGet("documents/{typeId:int}/{id:guid}/{documentId:guid}")]
     [ResponseCache(NoStore = true)]
-    public async Task<IActionResult> Download(int typeId, int id, Guid documentId)
+    public async Task<IActionResult> Download(int typeId, Guid id, Guid documentId)
     {
         if (!await DomainService.HasDocument(typeId, id, documentId)) return NotFound();
         return File(RandomNumberGenerator.GetBytes(4096), "application/octet-stream", $"document-{id}.bin");

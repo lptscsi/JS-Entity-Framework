@@ -44,7 +44,7 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
         }
         foreach (var (set,link) in links)
         {
-            AddSet<ArchiveService>(model, set, [Key(), Required("SourceId"), Required("TargetId"), TokenField("Revision")]);
+            AddSet<ArchiveService>(model, set, [Key(), Required("SourceId",DataType.Guid), Required("TargetId",DataType.Guid), TokenField("Revision")]);
             Associate(model, set, "Source", link.Source);
             Associate(model, set, "Target", link.Target);
         }
@@ -91,27 +91,26 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
     }
 
     /// <summary>Checks navigation membership before continuing an event's list of historical links.</summary>
-    public Task<List<object>> HistoricalEdges(int entity,int id,long change,int after) =>
+    public Task<List<object>> HistoricalEdges(int entity,Guid id,long change,int after) =>
         ReadWith(async s=>{
             await s.EnsureVisible(NavigationId,entity);
             return await s.HistoricalEdges(NavigationId,entity,id,change,after);
         });
 
     /// <summary>Reads a page of record and relationship changes for the active navigation.</summary>
-    public Task<object> History(int entity,int id,int offset) =>
+    public Task<object> History(int entity,Guid id,int offset) =>
         ReadWith(s => s.History(NavigationId,entity,id,offset));
 
     /// <summary>Projects one snapshot for correction or restore, or pages the correction and deletion queues.</summary>
-    public Task<List<object>> Inspect(int entity,bool deleted,int id,int revision,int after=0,string search="",int link=0,int parent=0,bool incoming=false) =>
+    public Task<List<object>> Inspect(int entity,bool deleted,Guid? id,int revision,Guid? after=null,string search="",int link=0,Guid? parent=null,bool incoming=false) =>
         ReadWith(async s =>
         {
             await s.EnsureVisible(NavigationId,entity);
-            if (id==0) return await Queue(s,entity,deleted,after,search,link,parent,incoming);
+            if (id==null) return await Queue(s,entity,deleted,after,search,link,parent,incoming);
             var versions = await s.Definitions(entity);
             var result = new List<object>();
             foreach (var row in await s.Records(entity,id,revision,deleted))
             {
-                if (id==0 && !deleted && row.Schema==versions[^1].Revision) continue;
                 var projected = ArchiveDefinition.Project(versions,row.Schema,row.Attributes);
                 var display = versions.Single(v=>v.Revision==row.Schema).Display;
                 result.Add(new { row.Id,row.Revision,row.Schema,row.Deleted, published=versions[^1].Revision,
@@ -129,7 +128,7 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
             List<ArchiveSession.Saved> result = [];
             foreach (var input in batch)
             {
-                if (input.Id<=0 || input.Operation is not ("Upgrade" or "Restore") || input.Values==null)
+                if (input.Id==null || input.Operation is not ("Upgrade" or "Restore") || input.Values==null)
                     throw new ArgumentException("Invalid upgrade request.");
                 result.Add(await s.Save(NavigationId,entity,input));
             }
@@ -167,7 +166,7 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
     }
 
     /// <summary>Checks that the supplied UUID still belongs to the current revision of a visible, undeleted record.</summary>
-    public Task<bool> HasDocument(int typeId, int id, Guid documentId) => ReadWith(async session =>
+    public Task<bool> HasDocument(int typeId, Guid id, Guid documentId) => ReadWith(async session =>
         definitions.ContainsKey(typeId) && await session.Number("""
             SELECT 1 FROM "entity-data".store s JOIN "entity-data"."store-version" v ON v.record_id=s.id
             AND v.entity_id=s.entity_id AND v.revision=s.revision
@@ -188,7 +187,7 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
             await session.EnsureVisible(NavigationId,link.Source);
             int revision = change.Operation == Change.Insert ? 0 : change.Token();
             var result = await session.Edge(NavigationId,link.Id,change.Id,revision,
-                Convert.ToInt32(row.GetValueOrDefault("SourceId")),Convert.ToInt32(row.GetValueOrDefault("TargetId")),
+                (Guid)(row.GetValueOrDefault("SourceId") ?? Guid.Empty),(Guid)(row.GetValueOrDefault("TargetId") ?? Guid.Empty),
                 change.Operation==Change.Delete);
             row["Id"]=result.Id;
             row["Revision"]=result.Revision;
@@ -198,7 +197,12 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
         JsonObject values = new();
         foreach (var col in entity.Definition.Columns.Where(c => change.Changed(c.Field.fieldName)))
             values[col.Id] = JsonSerializer.SerializeToNode(row.GetValueOrDefault(col.Field.fieldName));
-        var input = new ArchiveSession.Mutation(change.Id,change.Operation==Change.Insert ? 0 : change.Token(),
+        var key = change.Values.Single(v => v.fieldName == "Id");
+        if (change.Operation == Change.Insert && (key.val != null || key.orig != null) ||
+            key.orig != null && key.val != null && key.val != key.orig)
+            throw new ArgumentException("Record IDs are assigned once by the server.");
+        Guid? recordId = change.Operation == Change.Insert ? null : (Guid)row["Id"];
+        var input = new ArchiveSession.Mutation(recordId,change.Operation==Change.Insert ? 0 : change.Token(),
             change.Token("SchemaRevision"),values,change.Operation switch
             {
                 Change.Insert => "Create", Change.Delete => "Delete", _ => "Edit"

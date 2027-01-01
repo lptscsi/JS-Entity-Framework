@@ -14,7 +14,7 @@ public sealed partial class ArchiveSession
     /// <summary>Binds approval to the draft token, base revision, preview watermark and number of affected records.</summary>
     public record Confirm(int BaseRevision, Guid Token, long Preview, int Acknowledged);
     /// <summary>Associates a conversion issue with the record shown in a preview sample.</summary>
-    public record Failure(int Record, ConversionIssue Issue);
+    public record Failure(Guid Record, ConversionIssue Issue);
 
     /// <summary>Loads one editable form or all pending forms when the entity ID is zero.</summary>
     internal Task<List<Draft>> Drafts(int entity=0) => Query("""

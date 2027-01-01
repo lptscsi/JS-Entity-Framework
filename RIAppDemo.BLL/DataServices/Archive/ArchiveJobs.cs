@@ -30,7 +30,7 @@ public sealed partial class ArchiveSession
                 (entity_id,generation,record_id,revision,schema_revision,published,attributes,document_id,deleted,label,searchable,issues)
             SELECT $1,$2,id,rev,stored,$3,attrs,doc,deleted,label,
                 lower(coalesce((SELECT string_agg(value,' ' ORDER BY key) FROM jsonb_each_text(attrs)),'')),issues
-            FROM jsonb_to_recordset($4::jsonb) AS r(id int,rev int,stored int,doc uuid,deleted boolean,attrs jsonb,issues jsonb,label text)
+            FROM jsonb_to_recordset($4::jsonb) AS r(id uuid,rev int,stored int,doc uuid,deleted boolean,attrs jsonb,issues jsonb,label text)
             ON CONFLICT (entity_id,generation,record_id) DO UPDATE SET
                 revision=excluded.revision,schema_revision=excluded.schema_revision,attributes=excluded.attributes,
                 document_id=excluded.document_id,deleted=excluded.deleted,label=excluded.label,
@@ -112,10 +112,10 @@ public sealed partial class ArchiveSession
     /// Replays pending writes or scans the next 500 identities. The caller commits projected rows and
     /// checkpoint together.
     /// </summary>
-    internal async Task Scan(int entity,int generation,int checkpoint,bool repair,Guid expected)
+    internal async Task Scan(int entity,int generation,Guid? checkpoint,bool repair,Guid expected)
     {
         var versions=await Target(entity,repair,expected);
-        if(checkpoint==0)
+        if(checkpoint==null)
             await Execute("""
                 UPDATE "entity-data".jobs SET total=(SELECT count(*) FROM "entity-data".store WHERE entity_id=$1)
                 WHERE generation=$2
@@ -125,9 +125,11 @@ public sealed partial class ArchiveSession
             DELETE FROM "entity-data".pending WHERE generation=$1 AND record_id IN
               (SELECT record_id FROM "entity-data".pending WHERE generation=$1 ORDER BY record_id LIMIT 500)
             RETURNING record_id
-            """,r=>r.GetInt32(0),generation);
+            """,r=>r.GetGuid(0),generation);
         // Limit identities before joining snapshots. Combining seek and replay with OR forces a bitmap scan.
-        var predicate=dirty.Count==0?"id>$2":"id=ANY($2)";
+        var predicate = dirty.Count > 0 ? "id=ANY($2)" : checkpoint.HasValue ? "id>$2" : "true";
+        object[] parameters = dirty.Count > 0 ? [entity, dirty.ToArray()] :
+            checkpoint.HasValue ? [entity, checkpoint.Value] : [entity];
         var rows=await Query($"""
             WITH batch AS MATERIALIZED (
                 SELECT id,entity_id,revision,deleted FROM "entity-data".store
@@ -137,8 +139,8 @@ public sealed partial class ArchiveSession
             FROM batch s JOIN "entity-data"."store-version" v
               ON (v.entity_id,v.record_id,v.revision)=(s.entity_id,s.id,s.revision)
             ORDER BY s.id
-            """,r=>new Snapshot(r.GetInt32(0),r.GetInt32(1),r.GetInt32(2),r.GetGuid(3),
-                JsonNode.Parse(r.GetString(4)).AsObject(),r.GetBoolean(5)),entity,dirty.Count==0?(object)checkpoint:dirty.ToArray());
+            """,r=>new Snapshot(r.GetGuid(0),r.GetInt32(1),r.GetInt32(2),r.GetGuid(3),
+                JsonNode.Parse(r.GetString(4)).AsObject(),r.GetBoolean(5)),parameters);
         if(rows.Count>0)await StoreProjection(entity,generation,versions,rows);
         await Execute("""
             UPDATE "entity-data".jobs SET heartbeat=clock_timestamp(),checkpoint=$2,processed=processed+$3,stage=$4
@@ -260,7 +262,7 @@ public sealed partial class ArchiveSession
                 WHERE stage IN ('Scanning','Indexing') OR (stage='Ready' AND EXISTS
                   (SELECT FROM "entity-data".pending WHERE generation=j.generation))
                 ORDER BY heartbeat LIMIT 1
-                """,r=>(entity:r.GetInt32(0),gen:r.GetInt32(1),pos:r.GetInt32(2),repair:r.GetBoolean(3),key:r.GetGuid(4),stage:r.GetString(5)))).SingleOrDefault();
+                """,r=>(entity:r.GetInt32(0),gen:r.GetInt32(1),pos:r.IsDBNull(2)?(Guid?)null:r.GetGuid(2),repair:r.GetBoolean(3),key:r.GetGuid(4),stage:r.GetString(5)))).SingleOrDefault();
             if(job.entity==0)
             {
                 var old=(await s.Query("""SELECT entity_id,generation FROM "entity-data".obsolete LIMIT 1""",

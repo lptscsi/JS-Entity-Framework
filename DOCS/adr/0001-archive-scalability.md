@@ -48,6 +48,12 @@ The local PostgreSQL 15.5 fixture held 1,000,000 current records and 5,000,000 a
 
 Five Chrome frames sharing one renderer exceeded five of seven UI targets. Next page took 365 ms at p95 against a 200 ms target. Cached return took 8 ms. The single-frame next-page result was 73 ms. These measurements establish feasibility for the tested workload. They leave independent-client capacity, cold starts, long-session memory and interrupted index builds open. See the [benchmark results and outstanding checks](../specs/2027-01-01%20archive%20scalability%20and%20database-side%20paging-tasks.md#evidence-from-2027-01-01).
 
+## UUIDv7 follow-up on 2027-01-01
+
+The earlier measurements used integer record keys. Records now use UUIDv7 and keep integer partition keys. The query service binds the signed boundary as a UUID for records and an integer for relationship rows. The worker starts with a null checkpoint and replays changed keys even when they sort before it. The creation timestamp in a UUID cannot establish commit order.
+
+In the PostgreSQL 16.16 fixture, a comparable contract index grew from 30 MB to 39 MB. The deep seek used one partition and six buffers. Five-client warm HTTP p95 measured 10.30 ms for the cursor page and 22.56 ms for offset 10000. See the [UUIDv7 verification results](../specs/2027-01-01%20archive%20UUIDv7%20record%20identifiers-tasks.md#scale-measurements) for plans and limitations.
+
 ## When to revisit
 
 - If independent browser runs exceed the UI budgets while HTTP stays fast, profile rendering, change detection and input delay before changing storage.

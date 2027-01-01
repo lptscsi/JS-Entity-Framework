@@ -48,6 +48,7 @@ table { width: 100%; border-collapse: collapse; }
 td, th { text-align: left; padding: 1rem; border-top: 1px solid var(--line); }
 td { min-width: 7rem; max-width: 26rem; overflow-wrap: anywhere; line-height: 1.5; }
 td:first-child { min-width: auto; color: var(--text-color-secondary); }
+.record-id { display: block; min-width: 13ch; font: .85rem/1.5 monospace; user-select: all; }
 td:nth-child(2) { font-weight: 600; }
 th { background: var(--surface-50); position: sticky; top: 0; }
 .actions { white-space: nowrap; width: 7rem; }

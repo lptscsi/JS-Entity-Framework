@@ -36,7 +36,122 @@ public class ArchivePostgresTests
     }
 
     [DatabaseFact]
-    public Task SortedPagesRoundTripAndRejectChangedCriteria() => Run(async _ =>
+    public Task RecordIdentitySurvivesEditsAndRestoration() => Run(async s =>
+    {
+        var title = (await s.Definitions(3)).Single().Display.Id;
+        ArchiveSession.Mutation create = new(null, 0, 1, new() { [title] = "Original" }, "Create");
+        await Assert.ThrowsAsync<ArgumentException>(() => s.Save(1, 3, create with { Id = Guid.CreateVersion7() }));
+        var saved = await s.Save(1, 3, create);
+        Assert.Equal(7, saved.Id.Version);
+        Assert.NotEqual(saved.Document, saved.Id);
+        Assert.Empty(await s.Records(2, saved.Id));
+        var edit = create with { Operation = "Edit", Id = saved.Id, Revision = 1, Values = new() { [title] = "Edited" } };
+        foreach (var invalid in new Guid?[] { null, Guid.Empty, Guid.NewGuid() })
+            await Assert.ThrowsAsync<ArgumentException>(() => s.Save(1, 3, edit with { Id = invalid }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => s.Save(999, 3, edit));
+        await s.Save(1, 3, edit);
+        await s.Save(1, 3, edit with { Operation = "Delete", Revision = 2 });
+        var restored = await s.Save(1, 3, edit with { Operation = "Restore", Revision = 3, RestoreFrom = 1, Values = new() });
+        Assert.Equal((saved.Id, saved.Document, 4), (restored.Id, restored.Document, restored.Revision));
+    });
+
+    [DatabaseFact]
+    public Task RelationshipPagingKeepsNumericEdgesAndUuidEndpoints() => Run(async s =>
+    {
+        await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable(Variable));
+        using var service = new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(), db);
+        await service.Initialize(1);
+        service.GetMetadata();
+        QueryRequest request = new() { dbSetName = "Link2", pageCount = 1, pageSize = 3 };
+        var expected = await s.Query("""
+            SELECT id FROM "entity-data"."record-link" WHERE link_id=2 AND NOT deleted ORDER BY id
+            """, r => r.GetInt32(0));
+        List<int> actual = [];
+        string cursor = null;
+        do
+        {
+            var page = await service.Page(request, JsonSerializer.Serialize(new { cursor }));
+            foreach (var row in page.getResult())
+            {
+                actual.Add(Assert.IsType<int>(row["Id"]));
+                Assert.IsType<Guid>(row["SourceId"]);
+                Assert.IsType<Guid>(row["TargetId"]);
+            }
+            cursor = JsonSerializer.SerializeToNode(page.extraInfo)["next"]?.ToString();
+        } while (cursor != null && actual.Count <= expected.Count);
+        Assert.Equal(expected, actual);
+        var shared = (await s.Query("""
+            SELECT target_id FROM "entity-data"."record-link" WHERE link_id=2
+            GROUP BY target_id HAVING count(*)=2
+            """, r => r.GetGuid(0))).Single();
+        request.dbSetName = "Entity2";
+        var parents = await service.Page(request, JsonSerializer.Serialize(new { link = 2, parent = shared, incoming = true }));
+        Assert.Equal(2, parents.getResult().Count());
+        Assert.False(await service.HasDocument(3, shared, Guid.NewGuid()));
+        Assert.Throws<ArgumentException>(() => ArchiveSession.RecordKey(Guid.Empty));
+    });
+
+    [DatabaseFact]
+    public Task ScanResumesAndReplaysEarlierKeysWithoutMovingCheckpoint() => Run(async s =>
+    {
+        var schema = (await s.Definitions(2)).Single();
+        var original = (await s.Records(2)).First();
+        async Task Copy(int count, string prefix) => await s.Execute("""
+            WITH added AS (
+                INSERT INTO "entity-data".store(entity_id,id)
+                SELECT 2, ($1 || lpad(i::text,12,'0'))::uuid FROM generate_series(1,$2) i RETURNING id
+            )
+            INSERT INTO "entity-data"."store-version"(entity_id,record_id,revision,schema_revision,attributes,document_id,operation)
+            SELECT 2,id,1,1,$3::jsonb,gen_random_uuid(),'Create' FROM added
+            """, prefix, count, original.Attributes.ToJsonString());
+        await Copy(501, "01910000-0000-7000-8000-");
+        var draft = await s.SaveDraft(new(2, schema.Name, 2, 1, Guid.Empty, schema.Metadata));
+        var job = JsonSerializer.SerializeToNode(await s.Job(2, "start", draft.Token));
+        var generation = job["generation"].GetValue<int>();
+        async Task<Guid> Position() => (await s.Query("""
+            SELECT checkpoint FROM "entity-data".jobs WHERE entity_id=2
+            """, r => r.GetGuid(0))).Single();
+        await s.Scan(2, generation, null, false, draft.Token);
+        var boundary = await Position();
+        await s.Job(2, "cancel", draft.Token);
+        await Copy(1, "01800000-0000-7000-8000-");
+        await s.Save(1, 2, new(original.Id, 1, 1, new() { [schema.Display.Id] = "Replay" }, "Edit"));
+        await s.Job(2, "resume", draft.Token);
+        await s.Scan(2, generation, await Position(), false, draft.Token);
+        Assert.Equal(boundary, await Position());
+        await s.Scan(2, generation, boundary, false, draft.Token);
+        await s.Scan(2, generation, await Position(), false, draft.Token);
+        await s.Finish(2, generation, false, draft.Token, true);
+        var preview = JsonSerializer.SerializeToNode(await s.Preview(2));
+        await s.Preview(2, new(1, draft.Token, preview["preview"].GetValue<long>(), 0));
+        Assert.Equal(510, await s.Number("""
+            SELECT count(*) FROM "entity-data"."store-current" WHERE entity_id=2 AND generation=$1
+            """, generation));
+        Assert.Equal(2, await s.Number("""
+            SELECT revision FROM "entity-data"."store-current" WHERE entity_id=2 AND generation=$1 AND record_id=$2
+            """, generation, original.Id));
+    });
+
+    [DatabaseFact]
+    public Task RepairCanActivateAnEmptyEntity() => Run(async s =>
+    {
+        var entity = await s.Number("""
+            INSERT INTO "entity-schema".entity(name,entity_type_id,published_revision)
+            VALUES ('Empty',3,1) RETURNING id
+            """);
+        await s.Execute("""
+            INSERT INTO "entity-schema"."entity-version"(entity_id,revision,name,entity_type_id,fields)
+            SELECT $1,1,'Empty',3,fields FROM "entity-schema"."entity-version" WHERE entity_id=3 AND revision=1
+            """, entity);
+        var job = JsonSerializer.SerializeToNode(await s.Job(entity, "repair", Guid.Empty));
+        var generation = job["generation"].GetValue<int>();
+        await s.Scan(entity, generation, null, true, Guid.Empty);
+        await s.Finish(entity, generation, true, Guid.Empty, true);
+        Assert.Equal(generation, await s.Number("""SELECT generation FROM "entity-schema".entity WHERE id=$1""", entity));
+    });
+
+    [DatabaseFact]
+    public Task SortedPagesRoundTripAndRejectChangedCriteria() => Run(async s =>
     {
         await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable(Variable));
         using var service = new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(), db);
@@ -50,6 +165,17 @@ public class ArchivePostgresTests
             Assert.Equal(14,first.totalCount);
             var cursor = JsonSerializer.SerializeToNode(first.extraInfo)["next"].ToString();
             var second = await service.Page(request, JsonSerializer.Serialize(new {cursor}));
+            var last = await service.Page(request, JsonSerializer.Serialize(new {
+                cursor = JsonSerializer.SerializeToNode(second.extraInfo)["next"].ToString()
+            }));
+            var expected = await s.Query("""
+                SELECT p.record_id FROM "entity-data"."store-current" p
+                JOIN "entity-schema"."entity-version" v ON v.entity_id=p.entity_id AND v.revision=p.published
+                WHERE p.entity_id=3 ORDER BY lower(p.attributes->>(v.fields->2->>'fieldId')),p.record_id
+                """, r => r.GetGuid(0));
+            if (direction == SortOrder.DESC) expected.Reverse();
+            Assert.Equal(expected, first.getResult().Concat(second.getResult()).Concat(last.getResult())
+                .Select(row => Assert.IsType<Guid>(row["Id"])));
             Assert.Equal(10,first.getResult().Concat(second.getResult()).Select(row=>row["Id"]).Distinct().Count());
             var previous = JsonSerializer.SerializeToNode(second.extraInfo)["previous"].ToString();
             var back = await service.Page(request,JsonSerializer.Serialize(new {cursor=previous,back=true}));
@@ -134,7 +260,7 @@ public class ArchivePostgresTests
             {
                 var job=JsonSerializer.SerializeToNode(await s.Job(2,"status",draft.Token));
                 if(job["stage"].ToString()=="Indexing")break;
-                int checkpoint=await s.Number("""SELECT checkpoint FROM "entity-data".jobs WHERE entity_id=2""");
+                var checkpoint=(await s.Query("""SELECT checkpoint FROM "entity-data".jobs WHERE entity_id=2""", r=>r.IsDBNull(0)?(Guid?)null:r.GetGuid(0))).Single();
                 await s.Scan(2,generation,checkpoint,false,draft.Token);
             }
             await s.Finish(2,generation,false,draft.Token,true);
@@ -205,13 +331,13 @@ public class ArchivePostgresTests
         var edge = (await s.Query("""
             SELECT link_id,id,source_id,target_id,revision FROM "entity-data"."record-link"
             WHERE source_type=2 AND target_type=3 AND NOT deleted ORDER BY id LIMIT 1
-            """, r => (Link: r.GetInt32(0), Id: r.GetInt32(1), Parent: r.GetInt32(2),
-                Child: r.GetInt32(3), Revision: r.GetInt32(4)))).Single();
-        int nextParent = (await s.Records(2)).Last().Id;
+            """, r => (Link: r.GetInt32(0), Id: r.GetInt32(1), Parent: r.GetGuid(2),
+                Child: r.GetGuid(3), Revision: r.GetInt32(4)))).Single();
+        Guid nextParent = (await s.Records(2)).Last().Id;
         await s.Edge(1, edge.Link, edge.Id, edge.Revision, nextParent, edge.Child, false);
         var page = JsonSerializer.SerializeToNode(await s.History(1, 2, edge.Parent, 0))["page"].AsArray();
         bool IncludesChild(JsonNode row) => row["edges"].AsArray().Any(e =>
-            e["relation"].ToString() == "contains" && e["id"].GetValue<int>() == edge.Child);
+            e["relation"].ToString() == "contains" && e["id"].GetValue<Guid>() == edge.Child);
         Assert.Equal("Relationships", page.First()["entry"]["operation"].ToString());
         Assert.False(IncludesChild(page.First()));
         Assert.True(IncludesChild(page.Last()));
@@ -223,17 +349,17 @@ public class ArchivePostgresTests
         var edges = await s.Query("""
             SELECT e.link_id,e.id,e.source_id,e.target_id,e.revision FROM "entity-data"."record-link" e
             WHERE e.source_type=2 AND e.target_type=3 AND NOT e.deleted ORDER BY e.id
-            """, r => (Link: r.GetInt32(0), Id: r.GetInt32(1), Parent: r.GetInt32(2), Child: r.GetInt32(3), Revision: r.GetInt32(4)));
+            """, r => (Link: r.GetInt32(0), Id: r.GetInt32(1), Parent: r.GetGuid(2), Child: r.GetGuid(3), Revision: r.GetInt32(4)));
         var shared = edges.GroupBy(e => e.Child).Single(g => g.Count() == 2).First();
-        int creator = await s.Number("""
+        var creator = (await s.Query("""
             SELECT target_id FROM "entity-data"."record-link"
             WHERE source_type=3 AND target_type=1 AND source_id=$1 AND NOT deleted
-            """, shared.Child);
+            """, r=>r.GetGuid(0), shared.Child)).Single();
         var employee = (await s.Records(1, creator)).Single();
         var name = (await s.Definitions(1)).Single().Display.Id;
         await s.Save(1, 1, new(employee.Id, employee.Revision, 1, new() { [name] = "Updated employee" }, "Edit"));
-        await s.Edge(1, shared.Link, shared.Id, shared.Revision, 0, 0, true);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => s.Edge(1, shared.Link, shared.Id, shared.Revision, 0, 0, true));
+        await s.Edge(1, shared.Link, shared.Id, shared.Revision, Guid.Empty, Guid.Empty, true);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => s.Edge(1, shared.Link, shared.Id, shared.Revision, Guid.Empty, Guid.Empty, true));
         var page = JsonSerializer.SerializeToNode(await s.History(1, 3, shared.Child, 0))["page"].AsArray();
         int Parents(JsonNode row) => row["edges"].AsArray().Count(e => !e["outgoing"].GetValue<bool>());
         Assert.Equal(1, Parents(page.First()));

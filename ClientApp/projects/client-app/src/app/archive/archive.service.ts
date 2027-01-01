@@ -44,7 +44,7 @@ export interface Section {
 export interface Related {
   section: Section;
   label: string;
-  ids: Set<number>;
+  ids: Set<string>;
   key?: string;
   creator?: boolean;
 }
@@ -56,8 +56,8 @@ export interface Level {
   section: Section;
   label: string;
   search: string;
-  ids?: Set<number>;
-  parent?: number;
+  ids?: Set<string>;
+  parent?: string;
   /** Opaque boundary for sequential paging. A numbered jump uses the offset instead. */
   cursor?: string;
   back?: boolean;
@@ -67,14 +67,14 @@ export interface Level {
   descending?: boolean;
   scroll?: number;
   /** Record IDs checked for upgrade on this page before drilling down. */
-  selected?: number[];
+  selected?: string[];
   field?: string;
   page?: number;
   info?: PageInfo;
   key?: string;
 }
 /** Describes one sampled link relative to a visible row, optionally carrying a creator label. */
-interface EdgeSummary { parent: number; link: number; incoming: boolean; child: number; label?: string }
+interface EdgeSummary { parent: string; link: number; incoming: boolean; child: string; label?: string }
 /**
  * Carries the server's continuation boundaries and relationship summaries for one projection
  * generation.
@@ -112,11 +112,11 @@ export interface Issue { fieldId: string; name: string; original: unknown; reaso
 /** Binds sampled conversion failures and affected record counts to the publication watermark. */
 export interface Preview {
   draft: Draft; preview: number; affected: number; total: number;
-  groups: { reason: string; count: number; samples: { record: number; issue: Issue }[] }[];
+  groups: { reason: string; count: number; samples: { record: string; issue: Issue }[] }[];
 }
 /** Pairs a stored revision with its projected values and any corrections required before writing it. */
 export interface Inspection {
-  id: number; revision: number; schema: number; published: number; label: string; deleted: boolean;
+  id: string; revision: number; schema: number; published: number; label: string; deleted: boolean;
   values: Record<string, unknown>; issues: Issue[];
 }
 /** Combines a timeline entry with a page of relationships as they existed at that change. */
@@ -124,11 +124,11 @@ export interface EventRow {
   entry: { change: number; revision: number; schema: number; operation: string; actor: string;
     at: string; restoredFrom?: number; values: Record<string, unknown> };
   edgeStarts?: number[];
-  edges: { edge: number; label: string; entity: string; outgoing: boolean; relation: string; id: number }[];
+  edges: { edge: number; label: string; entity: string; outgoing: boolean; relation: string; id: string }[];
 }
 /** Carries expected revisions and corrections keyed by stable field ID for an upgrade or restore. */
 export interface Mutation {
-  id: number; revision: number; schema: number; values: Record<string, unknown>; operation: string; restoreFrom?: number;
+  id: string; revision: number; schema: number; values: Record<string, unknown>; operation: string; restoreFrom?: number;
 }
 /** Owns the catalog, per-page contexts and historical metadata for one archive workspace. */
 @Injectable()
@@ -421,7 +421,7 @@ export class ArchiveService implements OnDestroy {
   }
 
   /** Returns summaries for a single record without fetching its children. */
-  related(set: string, id: number) { return this.relations.get(set + '/' + id) ?? []; }
+  related(set: string, id: string) { return this.relations.get(set + '/' + id) ?? []; }
 
   /**
    * Submits the editor values through the owning context. On failure it rejects tracked changes while the

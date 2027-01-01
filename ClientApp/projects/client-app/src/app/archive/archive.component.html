@@ -110,7 +110,7 @@
         <tbody>
           @for (row of rows; track row['Id']) {
             <tr>
-              <td>{{ row['Id'] }}
+              <td><span [class.record-id]="active.typeId">{{ row['Id'] }}</span>
                 @if (active.typeId) {
                   <small>r{{row['Revision']}} · v{{row['StoredSchema']}}</small>
                   @if (row['UpgradeStatus']==='Available') {

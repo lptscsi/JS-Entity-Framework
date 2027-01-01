@@ -41,7 +41,8 @@ CREATE UNIQUE INDEX active_relationship ON "entity-schema"."entity-link"(navigat
 
 CREATE TABLE "entity-data".store (
     entity_id integer NOT NULL REFERENCES "entity-schema".entity,
-    id integer GENERATED ALWAYS AS IDENTITY,
+    id uuid NOT NULL CHECK ((get_byte(uuid_send(id), 6) >> 4) = 7
+        AND (get_byte(uuid_send(id), 8) >> 6) = 2),
     revision integer NOT NULL DEFAULT 1,
     deleted boolean NOT NULL DEFAULT false,
     PRIMARY KEY (entity_id, id)
@@ -74,8 +75,8 @@ CREATE TABLE "entity-data"."record-link" (
     link_id integer NOT NULL,
     source_type integer NOT NULL,
     target_type integer NOT NULL,
-    source_id integer NOT NULL,
-    target_id integer NOT NULL,
+    source_id uuid NOT NULL,
+    target_id uuid NOT NULL,
     FOREIGN KEY (link_id, source_type, target_type) REFERENCES "entity-schema"."entity-link"(id, source_id, target_id),
     FOREIGN KEY (source_id, source_type) REFERENCES "entity-data".store(id, entity_id),
     FOREIGN KEY (target_id, target_type) REFERENCES "entity-data".store(id, entity_id),
@@ -132,7 +133,7 @@ CREATE TABLE "entity-schema".draft (
 
 CREATE TABLE "entity-data"."store-version" (
     entity_id integer NOT NULL,
-    record_id integer NOT NULL,
+    record_id uuid NOT NULL,
     revision integer NOT NULL CHECK (revision>0),
     schema_revision integer NOT NULL,
     attributes jsonb NOT NULL CHECK (jsonb_typeof(attributes)='object'),
@@ -151,7 +152,7 @@ ALTER TABLE "entity-data".store ADD FOREIGN KEY (entity_id,id,revision)
 CREATE TABLE "entity-data"."store-current" (
     entity_id integer NOT NULL,
     generation integer NOT NULL,
-    record_id integer NOT NULL,
+    record_id uuid NOT NULL,
     revision integer NOT NULL,
     schema_revision integer NOT NULL,
     published integer NOT NULL,
@@ -178,7 +179,7 @@ CREATE TABLE "entity-data".jobs (
     generation integer NOT NULL UNIQUE DEFAULT nextval('"entity-data".generations'),
     token uuid NOT NULL,
     stage text NOT NULL DEFAULT 'Scanning',
-    checkpoint integer NOT NULL DEFAULT 0,
+    checkpoint uuid,
     processed integer NOT NULL DEFAULT 0,
     total integer NOT NULL DEFAULT 0,
     heartbeat timestamptz NOT NULL DEFAULT now(),
@@ -190,7 +191,7 @@ CREATE TABLE "entity-data".jobs (
 );
 CREATE TABLE "entity-data".pending (
     generation integer REFERENCES "entity-data".jobs(generation) ON DELETE CASCADE,
-    record_id integer,
+    record_id uuid,
     PRIMARY KEY (generation,record_id)
 );
 CREATE TABLE "entity-data".obsolete (
@@ -213,9 +214,9 @@ CREATE TABLE "entity-data"."edge-version" (
     navigation_id integer NOT NULL REFERENCES "entity-schema".navigation,
     relation text NOT NULL,
     source_type integer NOT NULL,
-    source_id integer NOT NULL,
+    source_id uuid NOT NULL,
     target_type integer NOT NULL,
-    target_id integer NOT NULL,
+    target_id uuid NOT NULL,
     operation text NOT NULL,
     change_id bigint NOT NULL DEFAULT "entity-data".change_id() REFERENCES "entity-data".changes,
     PRIMARY KEY (edge_id,revision),

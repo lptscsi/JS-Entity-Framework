@@ -18,11 +18,11 @@ Choose **Договор**, then set **Rows** to 10. **Next** shows the last four
 4. Choose **Created by** to see the employee who created it. Use the breadcrumb above the list to return to the contracts, then **Дело** to return to the filtered cases.
 5. Follow **contains Акт** from a contract and **contains Счет** from an act to reach its invoices. A missing link can mean the record has no children.
 
-**Download** generates random sample bytes on every click. History keeps the file reference only. The employee link is separate from the demo account shown in history. This demo has no real sign-in or permanent file storage.
+**Download** generates random sample bytes on every click. History keeps the file reference only. The file reference is a separate UUID from the record ID. The employee link is separate from the demo account shown in history. This demo has no real sign-in or permanent file storage.
 
 ## Add a contract to a case
 
-Choose **Договор** directly under **Records**. Choose **Add**, enter a title and reference, then **Save**. Note its ID. Under **Relationships**, open **Дело contains Договор**, choose **Add**, select the case as **SourceId** and the contract as **TargetId**, then **Save**. Use **Договор created-by Сотрудник** in the same way to assign an employee.
+Choose **Договор** directly under **Records**. Choose **Add**, enter a title and reference, then **Save**. Copy the full ID from the first column. Each new record gets a UUIDv7, a permanent identifier such as `01900000-0000-7000-8000-000000000016` for sample contract `D-2027-002`. Pick records by title and check the full ID when names match. Under **Relationships**, open **Дело contains Договор**, choose **Add**, select the case as **SourceId** and the contract as **TargetId**, then **Save**. Use **Договор created-by Сотрудник** in the same way to assign an employee.
 
 ## When someone else saved first
 
@@ -34,7 +34,7 @@ Choose **History**, then **View original** on an earlier entry. Choose **Compare
 
 To undo an edit, select the earlier entry, choose **Restore revision** and check both revision numbers. Fill any newly required fields, then choose **Confirm Restore**. Restoring revision 1 over revision 2 adds revision 3. It keeps revision 2 in history and leaves today's links alone.
 
-To delete a record, first remove its links under **Relationships**. To recover it, open **Deleted records**, find its name or ID, choose **View original** and restore an entry from before deletion. Add any links you need again.
+To delete a record, first remove its links under **Relationships**. To recover it, open **Deleted records**, search for its name or paste the full record ID, choose **View original** and restore an entry from before deletion. Add any links you need again.
 
 ## Change the form for every contract
 
@@ -68,8 +68,8 @@ The second script is optional and requires an empty archive. It creates 6 employ
 
 The archive and sales demo share `jriapp-demo-db` and the backend's `ConnectionStrings:DBConnectionStringADW` setting. Follow the [startup instructions](../README.md#getting-started) and open `/archive`.
 
-The catalog uses `/api/archive-schema`. Each navigation uses `/api/archive/{navigationId}`. For integration tests set `JRIAPP_TEST_ARCHIVE` to a freshly seeded disposable local database named `jriapp_archive_*` and run `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj`. Tests roll back writes. Identity sequences can advance.
+The catalog uses `/api/archive-schema`. Each navigation uses `/api/archive/{navigationId}`. For integration tests set `JRIAPP_TEST_ARCHIVE` to a freshly seeded disposable local database named `jriapp_archive_*` and run `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj`. Tests roll back writes. Catalog and relationship row identity sequences can advance. Record IDs are assigned by the .NET server.
 
 The optional substring index needs the PostgreSQL `pg_trgm` extension. Full text uses the `simple` configuration. The hosted worker processes 500 records per batch. For an administrative rebuild with no draft, POST to `/api/archive-schema/jobs/{entityId}/repair` and poll the corresponding `status` action. A finished repair returns to Idle. The previous projection remains active until the replacement passes verification.
 
-For the opt-in scale fixture, create an empty local database named `jriapp_archive_scale_123` in the Docker container `postgres`. Run `./RIAPP.DataService.Tests/ArchiveScale.ps1 -Database jriapp_archive_scale_123` from the repository root. Allow space for several GB of data, indexes, write logs and a second projection. The generator runs the same two setup files. Keep this workload separate from the live database.
+For the opt-in scale fixture, create an empty local database named `jriapp_archive_scale_123` in the Docker container `postgres`. Run `./RIAPP.DataService.Tests/ArchiveScale.ps1 -Database jriapp_archive_scale_123` from the repository root. Allow space for several GB of data, indexes, write logs and a second projection. For a different container, append `-Container` and its name. The generator runs the same two setup files. Keep this workload separate from the live database.

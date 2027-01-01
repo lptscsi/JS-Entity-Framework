@@ -11,6 +11,10 @@ namespace RIAppDemo.BLL.DataServices.Archive;
 /// <summary>Executes archive operations on a caller-owned PostgreSQL connection with a shared cancellation token.</summary>
 public sealed partial class ArchiveSession(NpgsqlConnection connection, CancellationToken token)
 {
+    /// <summary>Checks the UUID version and RFC variant before using a permanent record key.</summary>
+    public static Guid RecordKey(Guid id) =>
+        id.Version == 7 && (id.Variant & 12) == 8 ? id : throw new ArgumentException("Expected a UUIDv7 record ID.");
+
     /// <summary>Serializes archive mutations and records the actor for all snapshots in the transaction.</summary>
     internal static async Task<T> Transaction<T>(NpgsqlDataSource db, string actor, CancellationToken cancellation,
         Func<ArchiveSession, Task<T>> work)
@@ -64,18 +68,18 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
         """, r => new ArchiveDefinition(r.GetInt32(0),r.GetString(1),r.GetString(2)), entity);
 
     /// <summary>Pairs immutable stored attributes and their schema revision with the current deletion flag.</summary>
-    public record Snapshot(int Id, int Revision, int Schema, Guid Document, JsonObject Attributes, bool Deleted);
+    public record Snapshot(Guid Id, int Revision, int Schema, Guid Document, JsonObject Attributes, bool Deleted);
 
     /// <summary>
-    /// Reads a specific snapshot or the current revision when revision is zero. A zero ID selects all
+    /// Reads a specific snapshot or the current revision when revision is zero. An omitted ID selects all
     /// records with the requested deletion state.
     /// </summary>
-    internal Task<List<Snapshot>> Records(int entity, int id = 0, int revision = 0, bool deleted = false) => Query("""
+    internal Task<List<Snapshot>> Records(int entity, Guid? id = null, int revision = 0, bool deleted = false) => Query("""
         SELECT s.id,v.revision,v.schema_revision,v.document_id,v.attributes::text,s.deleted
         FROM "entity-data".store s JOIN "entity-data"."store-version" v ON v.entity_id=s.entity_id AND v.record_id=s.id
           AND v.revision=CASE WHEN $3=0 THEN s.revision ELSE $3 END
-        WHERE s.entity_id=$1 AND ($2=0 OR s.id=$2) AND ($2<>0 OR s.deleted=$4) ORDER BY s.id
-        """, r => new Snapshot(r.GetInt32(0),r.GetInt32(1),r.GetInt32(2),r.GetGuid(3),
+        WHERE s.entity_id=$1 AND ($2::uuid IS NULL OR s.id=$2) AND ($2 IS NOT NULL OR s.deleted=$4) ORDER BY s.id
+        """, r => new Snapshot(r.GetGuid(0),r.GetInt32(1),r.GetInt32(2),r.GetGuid(3),
             JsonNode.Parse(r.GetString(4)).AsObject(),r.GetBoolean(5)), entity,id,revision,deleted);
 
     /// <summary>Rejects unpublished or retired entities and entities outside the active navigation.</summary>
@@ -90,9 +94,9 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
     }
 
     /// <summary>Carries expected record and schema revisions, field-ID corrections and an optional restore source.</summary>
-    public record Mutation(int Id, int Revision, int Schema, JsonObject Values, string Operation, int RestoreFrom = 0);
+    public record Mutation(Guid? Id, int Revision, int Schema, JsonObject Values, string Operation, int RestoreFrom = 0);
     /// <summary>Reports the resulting revision and document reference. Changed is false for an idempotent write.</summary>
-    public record Saved(int Id,int Revision,int Schema,Guid Document,bool Changed);
+    public record Saved(Guid Id,int Revision,int Schema,Guid Document,bool Changed);
 
     /// <summary>
     /// Checks visibility and revisions, merges supplied values and updates history and the active projection
@@ -104,11 +108,11 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
         var versions = await Definitions(entity);
         int target = versions[^1].Revision;
         if (target != input.Schema) throw new InvalidOperationException($"SchemaConflict: entity {entity} now uses schema {target}.");
-        int id = input.Id;
         bool creating = input.Operation == "Create";
         bool deleting = input.Operation == "Delete";
         bool restoring = input.Operation == "Restore";
-        if (!creating && id <= 0) throw new ArgumentException("A record ID is required.");
+        if (creating && input.Id.HasValue) throw new ArgumentException("The server assigns record IDs.");
+        Guid id = creating ? Guid.CreateVersion7() : RecordKey(input.Id.GetValueOrDefault());
         Snapshot old = creating ? null : (await Records(entity,id)).SingleOrDefault();
         if (!creating && (old == null || old.Revision != input.Revision || (old.Deleted && !restoring)))
             throw new InvalidOperationException($"RecordConflict: entity {entity}, record {id}. Reload and compare your draft.");
@@ -147,7 +151,7 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
         }
         int revision = creating ? 1 : input.Revision+1;
         if (creating)
-            id = await Number("""INSERT INTO "entity-data".store(entity_id) VALUES ($1) RETURNING id""",entity);
+            await Execute("""INSERT INTO "entity-data".store(entity_id,id) VALUES ($1,$2)""",entity,id);
         else if (await Number("""
             UPDATE "entity-data".store SET revision=revision+1, deleted=$4
             WHERE entity_id=$1 AND id=$2 AND revision=$3 AND deleted=$5 RETURNING revision

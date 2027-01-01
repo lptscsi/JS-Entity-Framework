@@ -25,14 +25,14 @@ public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSourc
     /// <summary>Retains the submitted field flags and original values alongside the bound row.</summary>
     internal record Pending(string Set, Expando Row, Change Operation, ValuesList Values)
     {
-        /// <summary>Reads the record key, which can still be zero before an insert.</summary>
+        /// <summary>Reads the numeric key of a catalog or relationship row.</summary>
         public int Id => Convert.ToInt32(Row.GetValueOrDefault("Id"));
         /// <summary>Requires a positive revision from the insert value or the original value on updates and deletes.</summary>
         public int Token(string field = "Revision")
         {
             var value = Values.SingleOrDefault(v => v.fieldName == field);
             if (!int.TryParse(Operation == Change.Insert ? value?.val : value?.orig, out int version) || version < 1)
-                throw new InvalidOperationException($"RecordConflict: {Set} #{Id} missing {field}.");
+                throw new InvalidOperationException($"RecordConflict: {Set} #{Row.GetValueOrDefault("Id")} missing {field}.");
             return version;
         }
         /// <summary>Distinguishes omitted fields from explicit edits, including clearing an optional value.</summary>
@@ -85,7 +85,7 @@ public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSourc
         }
     }
 
-    /// <summary>Describes the generated integer key shared by archive sets.</summary>
+    /// <summary>Describes the generated integer key of a catalog or relationship row.</summary>
     protected static Field Key() => new()
     {
         fieldName = "Id", dataType = DataType.Integer, isPrimaryKey = 1,

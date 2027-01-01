@@ -136,22 +136,23 @@ footer{padding:28px 0 42px;font-size:15px}
 <li>Follow <b>contains Акт</b> to an acceptance record, then <b>contains Счет</b> to an invoice.</li>
 </ol>
 <details><summary>How do I add another contract?</summary>
-<p>Choose <b>Договор</b> directly under <b>Records</b>. Select <b>Add</b>, enter a title and reference, then <b>Save</b>. Note its ID.</p>
+<p>Choose <b>Договор</b> directly under <b>Records</b>. Select <b>Add</b>, enter a title and reference, then <b>Save</b>. Copy its full ID from the first column.</p>
 <p>Under <b>Relationships</b>, open <b>Дело contains Договор</b> and choose <b>Add</b>. Pick the case as <b>SourceId</b> and the contract as <b>TargetId</b>. Save the link. To assign a creator, use <b>Договор created-by Сотрудник</b>.</p></details>
 </article>
 <figure class="dark">
-<div class="tag">Inside record #16</div>
-<svg viewBox="0 0 440 250" role="img" aria-label="Contract 16 has a title, reference, record revision r1 and form version v1.">
+<div class="tag">Inside contract D-2027-002</div>
+<svg viewBox="0 0 440 250" role="img" aria-label="Contract D-2027-002 has a title, reference, record revision r1 and form version v1.">
 <rect x="32" y="25" width="383" height="202" rx="7" fill="#8ab6a6" transform="rotate(3 220 125)"/>
 <rect x="22" y="20" width="390" height="205" rx="7" fill="#fbf9f1"/>
 <path d="M43 76H390M43 139H390" stroke="#bdc8bc"/>
-<text x="112" y="57">Договор &nbsp; #16</text><rect x="294" y="33" width="95" height="32" rx="4" fill="#ffcb6b"/><text x="342" y="55" class="small">r1 · v1</text>
+<text x="112" y="57">Договор</text><rect x="294" y="33" width="95" height="32" rx="4" fill="#ffcb6b"/><text x="342" y="55" class="small">r1 · v1</text>
 <g style="text-anchor:start"><text x="44" y="102" class="small" style="text-anchor:start">Title</text>
 <text x="44" y="126" style="text-anchor:start">Договор №2 — Ремонт офиса</text>
 <text x="44" y="168" class="small" style="text-anchor:start">Reference</text>
 <text x="44" y="196" style="text-anchor:start">D-2027-002</text></g>
 </svg>
-<p><strong>#16</strong> identifies the record. <strong>D-2027-002</strong> is the business reference people use to find it.</p>
+<p>Search for <strong>D-2027-002</strong> by its business reference. Its permanent record ID stays the same across cases, edits and restores.</p>
+<p><code>01900000-0000-7000-8000-000000000016</code></p>
 <p><strong>r1</strong> means the first saved revision. <strong>v1</strong> tells you which version of the form was used to save it.</p>
 </figure>
 </section>
@@ -211,7 +212,7 @@ footer{padding:28px 0 42px;font-size:15px}
 </article>
 <figure>
 <table aria-label="Example changes to the contract form">
-<thead><tr><th>Form</th><th>Field change</th><th>What you see on #16</th></tr></thead>
+<thead><tr><th>Form</th><th>Field change</th><th>On D-2027-002</th></tr></thead>
 <tbody>
 <tr><th scope="row">v1</th><td>Reference</td><td>D-2027-002</td></tr>
 <tr><th scope="row">v2</th><td>Rename the field and add Currency</td><td>ContractNumber still reads D-2027-002. Currency shows RUB.</td></tr>
@@ -221,7 +222,7 @@ footer{padding:28px 0 42px;font-size:15px}
 <figcaption>03 / One contract across three example forms</figcaption>
 <p class="note"><b>Reading leaves the revision alone.</b> A contract saved as r1 on v1 can appear on v2 and still be r1. History opens the form used when it was saved.</p>
 <h3>Try the missing contractor</h3>
-<p>In another draft, add <b>Contractor</b> as a String. Clear <b>Optional</b> and leave the default empty. Review the affected count and acknowledge it before publishing. Open <b>Договор → Needs upgrade</b>, find #16, choose <b>Upgrade</b>, enter the name and choose <b>Confirm Upgrade</b>.</p>
+<p>In another draft, add <b>Contractor</b> as a String. Clear <b>Optional</b> and leave the default empty. Review the affected count and acknowledge it before publishing. Open <b>Договор → Needs upgrade</b>, find the office renovation contract by title or full ID, choose <b>Upgrade</b>, enter the name and choose <b>Confirm Upgrade</b>.</p>
 </figure>
 </section>
 <section id="inside">
@@ -269,7 +270,7 @@ const caption = document.querySelector('#caption');
 const descriptions = {
   all: caption.textContent,
   a: 'From A-01, follow contains to D-2027-002. Continue through the act to reach invoice S-2027-002.',
-  b: 'From A-2027-002, you reach the same contract #16. Its creator, linked documents and history are shared.'
+  b: 'From A-2027-002, you reach the same contract D-2027-002. Its creator, linked documents and history are shared.'
 };
 const buttons = document.querySelectorAll('[data-path]:is(button)');
 buttons.forEach(button => button.addEventListener('click', () => {

@@ -12,8 +12,13 @@ public sealed partial class ArchiveSession
     /// Creates, moves or logically deletes a relationship using its expected revision. Unchanged endpoints
     /// keep their revision.
     /// </summary>
-    internal async Task<(int Id,int Revision)> Edge(int nav,int link,int id,int expected,int source,int target,bool remove)
+    internal async Task<(int Id,int Revision)> Edge(int nav,int link,int id,int expected,Guid source,Guid target,bool remove)
     {
+        if (!remove)
+        {
+            RecordKey(source);
+            RecordKey(target);
+        }
         if (expected==0 && !remove)
         {
             int created = await Number("""
@@ -29,8 +34,8 @@ public sealed partial class ArchiveSession
                 SELECT e.source_id,e.target_id FROM "entity-data"."record-link" e
                 JOIN "entity-schema"."entity-link" l ON l.id=e.link_id
                 WHERE l.navigation_id=$1 AND l.id=$2 AND e.id=$3 AND e.revision=$4 AND NOT (l.retired OR e.deleted)
-                """,r => (Source:r.GetInt32(0), Target:r.GetInt32(1)),nav,link,id,expected)).SingleOrDefault();
-            if (current.Source>0)
+                """,r => (Source:r.GetGuid(0), Target:r.GetGuid(1)),nav,link,id,expected)).SingleOrDefault();
+            if (current.Source!=Guid.Empty)
             {
                 if (!remove && current==(source,target)) return (id,expected);
                 int revision = await Number("""
@@ -47,7 +52,7 @@ public sealed partial class ArchiveSession
     /// Combines attribute changes and link events, including moves away from this record. Each event uses
     /// the record state visible at that change.
     /// </summary>
-    internal async Task<object> History(int nav,int entity,int id,int offset)
+    internal async Task<object> History(int nav,int entity,Guid id,int offset)
     {
         await EnsureVisible(nav,entity);
         var entries = await Query("""
@@ -89,7 +94,7 @@ public sealed partial class ArchiveSession
     /// Pages the links still attached at the requested change and resolves each endpoint's label from its
     /// historical definition.
     /// </summary>
-    internal Task<List<object>> HistoricalEdges(int nav,int entity,int id,long change,int after) =>
+    internal Task<List<object>> HistoricalEdges(int nav,int entity,Guid id,long change,int after) =>
         Query("""
             WITH neighbors AS MATERIALIZED (
                 SELECT e.edge_id,e.relation,e.source_type=$3 AND e.source_id=$4 AS outgoing,
@@ -110,5 +115,5 @@ public sealed partial class ArchiveSession
             LEFT JOIN LATERAL jsonb_array_elements(d.fields) f ON f->>'display'='true'
             ORDER BY n.edge_id
             """, r => (object)new { relation=r.GetString(0),outgoing=r.GetBoolean(1),entity=r.GetString(2),
-                id=r.GetInt32(3),label=r.IsDBNull(4)?null:r.GetString(4),edge=r.GetInt32(5) },nav,change,entity,id,after);
+                id=r.GetGuid(3),label=r.IsDBNull(4)?null:r.GetString(4),edge=r.GetInt32(5) },nav,change,entity,id,after);
 }
