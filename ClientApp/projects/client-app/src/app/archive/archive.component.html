@@ -1,0 +1,154 @@
+<header>
+  <h1>Document archive</h1>
+  <label>Context
+    <select [disabled]="busy || !navigationId" [(ngModel)]="navigationId" (ngModelChange)="reload()">
+      @for (nav of items('Navigation'); track nav['Id']) {
+        <option [ngValue]="nav['Id']">{{ nav['Name'] }}</option>
+      }
+    </select>
+  </label>
+  <button (click)="reload(active.set)" [disabled]="busy" aria-label="Refresh archive"><i class="pi pi-refresh" [class.pi-spin]="busy"></i></button>
+</header>
+@if (error && !editor.open) { <p role="alert">{{ error }}</p> }
+<div class="workspace">
+  <select class="mobile-section" aria-label="Archive section" [ngModel]="active" (ngModelChange)="select($event)" [disabled]="busy">
+    @for (group of [records, links, schema]; track $index) {
+      <optgroup [label]="['Records', 'Relationships', 'Schema'][$index]">
+        @for (section of group; track section.set) {
+          <option [ngValue]="section">{{ section.label }} ({{ items(section.set).length }})</option>
+        }
+      </optgroup>
+    }
+  </select>
+  <aside>
+    @for (group of [records, links, schema]; track $index) {
+      <h3>{{ ['Records', 'Relationships', 'Schema'][$index] }}</h3>
+      <div [class.link-list]="$index === 1">
+      @for (section of group; track section.set) {
+        <button [class.current]="active.set === section.set" [disabled]="busy" (click)="select(section)">
+          <i class="pi pi-{{ section.icon }}"></i>{{ section.label }}
+          <small>{{ items(section.set).length }}</small>
+        </button>
+      }
+      </div>
+    }
+  </aside>
+  <section>
+    @if (active.typeId && trail.length) {
+      <nav aria-label="Store breadcrumbs">
+        <span><i class="pi pi-database"></i> Store</span>
+        @for (level of trail; track $index) {
+          <i class="pi pi-angle-right"></i>
+          @if ($last) {
+            <span aria-current="page">{{ level.label }}</span>
+          } @else {
+            <button type="button" (click)="goUp($index)">{{ level.label }}</button>
+          }
+        }
+      </nav>
+    }
+    <header>
+      <h2>{{ active.label }}</h2>
+      <input type="search" aria-label="Search rows" placeholder="Search rows" [(ngModel)]="search" (ngModelChange)="filter()">
+      @if (trail.length === 1 && active.set !== 'EntityType') {
+        <button class="primary" [disabled]="busy || !fields.length" (click)="open()"><i class="pi pi-plus"></i> Add</button>
+      }
+    </header>
+    <div class="scroll">
+      <table>
+        <thead><tr>
+          <th>ID</th>
+          @for (f of fields; track f.fieldName) { <th>{{ fieldLabel(f.fieldName) }}</th> }
+          @if (active.typeId) { <th>File</th><th>Related records</th> }
+          @if (active.set !== 'EntityType') { <th>Actions</th> }
+        </tr></thead>
+        <tbody>
+          @for (row of rows; track row['Id']) {
+            <tr>
+              <td>{{ row['Id'] }}</td>
+              @for (f of fields; track f.fieldName) { <td>{{ display(row, f) }}</td> }
+              @if (active.typeId) {
+                <td>
+                  <a download [href]="'/api/archive/' + navigationId + '/documents/' + active.typeId + '/' + row['Id'] + '/' + row['DocumentId']"
+                     title="Download simulated document"><i class="pi pi-download"></i> Download</a>
+                </td>
+                <td class="related">
+                  @for (group of related(row); track group) {
+                    <button (click)="drill(row, group)">{{ group.label }} ({{ group.ids.size }})</button>
+                  } @empty { &mdash; }
+                </td>
+              }
+              @if (active.set !== 'EntityType') {
+              <td class="actions">
+                <button aria-label="Edit" title="Edit" (click)="open(row)" [disabled]="busy"><i class="pi pi-pencil"></i></button>
+                <button aria-label="Delete" title="Delete" (click)="open(row, true)" [disabled]="busy"><i class="pi pi-trash"></i></button>
+              </td>
+              }
+            </tr>
+          } @empty {
+            <tr><td [attr.colspan]="fields.length + (active.typeId ? 4 : 2)">{{ busy ? 'Loading archive...' : 'No matching rows' }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<dialog #editor (cancel)="busy && $event.preventDefault()" (close)="error = ''" aria-labelledby="editorTitle">
+  <form ngNativeValidate (ngSubmit)="save()">
+    <h2 id="editorTitle">{{ deleting ? 'Delete' : editing ? 'Edit' : 'Add' }} &middot; {{ active.label }}</h2>
+    @if (deleting) {
+      <p>Delete row #{{ editing?.['Id'] }}? This action cannot be undone.</p>
+    } @else {
+      @for (f of fields; track f.fieldName) {
+        @if (active.set === 'Entity' && f.fieldName === 'Fields') {
+          <h3>Fields</h3>
+          <p>Id is generated. New fields on populated types must be optional.</p>
+          @for (def of definitions; track def; let i = $index) {
+            @if (i > 0) {
+              <fieldset>
+                <label>Name<input [(ngModel)]="def.fieldName" name="field{{i}}" pattern="[A-Za-z][A-Za-z0-9_]{0,62}" required></label>
+                <label>Type<select [(ngModel)]="def.dataType" name="type{{i}}">
+                  @for (type of types; track type) { <option>{{ type }}</option> }
+                </select></label>
+                <label><input type="checkbox" [(ngModel)]="def.isNullable" name="optional{{i}}"> Optional</label>
+                <button type="button" aria-label="Remove field" (click)="definitions.splice(i,1)" [disabled]="definitions.length <= 2"><i class="pi pi-trash"></i></button>
+                @if (def.dataType === 'String') {
+                  <label>Max length<input type="number" min="1" [(ngModel)]="def.maxLength" name="max{{i}}"></label>
+                  <label>Pattern<input [(ngModel)]="def.regex" name="regex{{i}}"></label>
+                } @else if (def.dataType !== 'Bool') {
+                  <label>Range<input placeholder="min,max" [(ngModel)]="def.range" name="range{{i}}"></label>
+                }
+              </fieldset>
+            }
+          }
+          <button type="button" (click)="addField()">+ Add field</button>
+        } @else {
+          <label class="control">{{ fieldLabel(f.fieldName) }}{{ f.isNullable ? '' : ' *' }}
+            @if (choices[f.fieldName]) {
+              <select [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" required>
+                <option [ngValue]="null" disabled>Choose a record</option>
+                @for (option of choices[f.fieldName]; track option.id) { <option [ngValue]="option.id">{{ option.label }}</option> }
+              </select>
+            } @else if (f.dataType === 'Bool') {
+              <select [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" [required]="!f.isNullable">
+                @if (f.isNullable) { <option [ngValue]="null">Unset</option> }
+                <option [ngValue]="true">Yes</option><option [ngValue]="false">No</option>
+              </select>
+            } @else if (f.dataType === 'String' && f.maxLength > 500) {
+              <textarea rows="7" [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" [required]="!f.isNullable"></textarea>
+            } @else {
+              <input [type]="inputTypes[f.dataType] || 'text'" [step]="f.dataType === 'Integer' ? '1' : 'any'"
+                [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" [required]="!f.isNullable">
+            }
+          </label>
+        }
+      }
+    }
+    @if (error) { <p role="alert">{{ error }}</p> }
+    <footer>
+      <button type="button" [disabled]="busy" (click)="editor.close()">Cancel</button>
+      <button type="submit" [class]="deleting ? 'danger' : 'primary'" [disabled]="busy">{{ deleting ? 'Delete' : 'Save' }}</button>
+    </footer>
+  </form>
+</dialog>

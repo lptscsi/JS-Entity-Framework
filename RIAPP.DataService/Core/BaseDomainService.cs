@@ -30,9 +30,18 @@ namespace RIAPP.DataService.Core
         /// <inheritdoc/>
         BaseDomainService IDataServiceComponent.DataService => this;
 
+        /// <summary>Disable type-wide caching for services with a request-dependent schema.</summary>
+        protected virtual bool ShareMetadata => true;
+        private RunTimeMetadata? _requestMetadata;
+
         /// <inheritdoc/>
         public RunTimeMetadata GetMetadata()
         {
+            if (!ShareMetadata)
+            {
+                return _requestMetadata ??= MetadataHelper.InitMetadata(this, GetDesignTimeMetadata(false),
+                    ServiceContainer.DataHelper, ServiceContainer.ValueConverter);
+            }
             return MetadataHelper.GetInitializedMetadata(this, ServiceContainer.DataHelper, ServiceContainer.ValueConverter);
         }
 

@@ -67,7 +67,7 @@ namespace RIAPP.DataService.Core.Metadata
         /// <param name="dataHelper">Field and argument conversion service.</param>
         /// <param name="valueConverter">Converter used to map scalar types.</param>
         /// <returns>The model with resolved fields, operations and relationships.</returns>
-        private static RunTimeMetadata InitMetadata(BaseDomainService domainService,
+        internal static RunTimeMetadata InitMetadata(BaseDomainService domainService,
             DesignTimeMetadata designTimeMetadata,
             IDataHelper dataHelper,
             IValueConverter valueConverter)

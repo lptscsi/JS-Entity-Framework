@@ -27,6 +27,9 @@ export class AppComponent implements OnInit, OnDestroy {
         routerLinkActiveOptions: { exact: false }
       },
       {
+        label: 'Archive', icon: 'pi pi-folder-open', routerLink: '/archive'
+      },
+      {
         label: 'Tree',
         icon: 'pi pi-sitemap',
         routerLink: '/tree',

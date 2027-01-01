@@ -7,6 +7,8 @@ using Microsoft.Extensions.Logging;
 using RIAPP.DataService.Core.CodeGen;
 using RIAPP.DataService.Utils;
 using RIAppDemo.BLL.DataServices.Config;
+using RIAppDemo.BLL.DataServices.Archive;
+using RIAPP.DataService.Core.Config;
 using RIAppDemo.BLL.Utils;
 using RIAppDemo.Services;
 using RIAppDemo.Utils;
@@ -101,6 +103,10 @@ namespace AngularTest
                 options.GetUser = getCurrentUser;
                 options.ConnectionString = Configuration[$"ConnectionStrings:DBConnectionStringADW"];
             });
+
+            services.AddSingleton(_ => Npgsql.NpgsqlDataSource.Create(Configuration["ConnectionStrings:DBConnectionStringADW"]));
+            services.AddDomainService<ArchiveSchemaService>(options => options.UserFactory = getCurrentUser);
+            services.AddDomainService<ArchiveService>(options => options.UserFactory = getCurrentUser);
 
             services.AddDynamicDemoService((options) =>
             {

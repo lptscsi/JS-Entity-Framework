@@ -34,8 +34,9 @@ public class DynamicMetadataTests
         public string ConfigFolder => "";
     }
 
-    private sealed class MutableService(IServiceContainer container) : BaseDomainService(container)
+    private sealed class MutableService(IServiceContainer container, bool share = true) : BaseDomainService(container)
     {
+        protected override bool ShareMetadata => share;
         public static string FieldName = "First";
 
         protected override DesignTimeMetadata GetDesignTimeMetadata(bool isDraft, List<Type> dataServiceEntityTypes = null)
@@ -123,6 +124,33 @@ public class DynamicMetadataTests
         request.SetDbSetInfo(info);
         configure?.Invoke(request);
         return DynamicQueryHelper.Query(rows, request, info, service.ServiceContainer.DataHelper);
+    }
+
+    [Fact]
+    public void RequestMetadataIsStableWithinOneContextAndIsolatedAcrossContexts()
+    {
+        MutableService.FieldName = "Document";
+        using MutableService first = new(CreateContainer<MutableService>(), false);
+        var metadata = first.GetMetadata();
+        MutableService.FieldName = "Folder";
+        using MutableService second = new(CreateContainer<MutableService>(), false);
+        Assert.Same(metadata, first.GetMetadata());
+        Assert.Equal("Document", metadata.DbSets["Items"].fieldInfos.Single().fieldName);
+        Assert.Equal("Folder", second.GetMetadata().DbSets["Items"].fieldInfos.Single().fieldName);
+    }
+
+    [Fact]
+    public void ArchiveCatalogHasFixedMetadataWithoutLoadingAnyNavigation()
+    {
+        using var database = Npgsql.NpgsqlDataSource.Create("Host=localhost");
+        using var service = new RIAppDemo.BLL.DataServices.Archive.ArchiveSchemaService(
+            CreateContainer<RIAppDemo.BLL.DataServices.Archive.ArchiveSchemaService>(), database);
+        var sets = service.GetMetadata().DbSets;
+        Assert.Equal(["Id", "Name"], sets["EntityType"].fieldInfos.Select(f => f.fieldName));
+        Assert.Equal(["Id", "Name", "EntityTypeId", "Fields"], sets["Entity"].fieldInfos.Select(f => f.fieldName));
+        Assert.Equal(["Id", "Name", "RootId"], sets["Navigation"].fieldInfos.Select(f => f.fieldName));
+        Assert.Equal(["Id", "NavigationId", "SourceId", "Relation", "TargetId"],
+            sets["EntityLink"].fieldInfos.Select(f => f.fieldName));
     }
 
     [Fact]
