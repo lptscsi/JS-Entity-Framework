@@ -14,6 +14,24 @@ import { ArchiveService, EventRow, Row, Section, Related, Level, FieldDefinition
   styleUrls: ['./archive.component.scss']
 })
 export class ArchiveComponent implements OnInit, OnDestroy {
+  readonly tableOnly=new URLSearchParams(location.search).get('relationships')==='off';
+  designer?: import('@angular/core').Type<unknown>;
+  browser?: import('@angular/core').Type<unknown>;
+  branchEdit?: {ctx:import('./archive.service').ArchivePage;done:(row:Row)=>void};
+  async browse(){
+    try {this.browser=(await import('./relationships/browser.component')).BrowserComponent;}
+    catch {this.error='Unable to open the tree. The table is still available.';}
+  }
+  editBranch(section:Section,ctx:import('./archive.service').ArchivePage,row:Row|undefined,done:(saved:Row)=>void){
+    this.active=section;
+    this.fields=getEditableFields(ctx.set.getFieldInfos());
+    this.branchEdit={ctx,done};
+    this.open(row);
+  }
+  async design() {
+    try { this.designer=(await import('./relationships/designer.component')).DesignerComponent; }
+    catch { this.error='Unable to load the diagram. The table is still available.'; }
+  }
   @ViewChild('editor') editor!: ElementRef<HTMLDialogElement>;
   @ViewChild('panel') panel!: ElementRef<HTMLDialogElement>;
   /** Designer sections backed by the static catalog. */
@@ -97,6 +115,11 @@ export class ArchiveComponent implements OnInit, OnDestroy {
 
   /** Rebuilds the workspace after a navigation or schema change and reopens the preferred set if present. */
   async reload(preferred?: string) {
+    const designing=!!this.designer;
+    const browsing=!!this.browser;
+    this.browser=undefined;
+    this.branchEdit=undefined;
+    this.designer=undefined;
     const generation = ++this.generation;
     clearTimeout(this.searchTimer);
     ++this.pageRun;
@@ -107,6 +130,8 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     try {
       await this.store.reload();
       if (generation !== this.generation) return;
+      if (designing) return await this.design();
+      if (browsing) return await this.browse();
       await this.select([...this.records, ...this.links, ...this.schema].find(s => s.set === preferred)
         ?? this.records[0] ?? this.schema[0]);
     } catch (e) {
@@ -318,8 +343,10 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     this.busy = true;
     this.error = '';
     try {
-      await this.store.save(this.active,this.editing,this.deleting,this.draft);
+      const branch=this.branchEdit;
+      const saved=await this.store.save(this.active,this.editing,this.deleting,this.draft,branch?.ctx);
       this.editor.nativeElement.close();
+      if(branch){branch.done(saved!);return;}
       await this.refresh();
     } catch (e) {
       this.error = this.message(e);
@@ -351,6 +378,11 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     const values = this.draft;
     const previous: Record<string,unknown> = this.editing ? Object.fromEntries(this.fields.map(f=>[f.fieldName,this.editing![f.fieldName]])) : {};
     this.recovery = {...values};
+    if(this.branchEdit){
+      this.browser=undefined;
+      this.branchEdit=undefined;
+      this.schemaConflict=true;
+    }
     if (this.schemaConflict) await this.reload(this.active.set);
     else await this.refresh();
     const latest = this.items(this.active.set).find(r=>r['Id']===id);

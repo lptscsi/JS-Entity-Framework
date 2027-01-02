@@ -15,7 +15,7 @@ interface ArchiveInput {
   generation?: number; schema?: number; field?: string;
 }
 type Summary = Pick<PageInfo,'generation'|'unresolved'|'related'>;
-type ArchivePage = QueryResult<IEntityItem,Summary>;
+export type ArchivePage = QueryResult<IEntityItem,Summary>;
 /** A tracked record whose field names come from runtime metadata. */
 export type Row = DynamicRecord;
 /** Identifies a catalog, record or relationship list independently of its translated label. */
@@ -69,7 +69,7 @@ interface EdgeSummary { parent: string; link: number; incoming: boolean; child: 
  * Carries the server's continuation boundaries and relationship summaries for one projection
  * generation.
  */
-interface PageInfo { next?: string; previous?: string; generation: number; unresolved: boolean; related: EdgeSummary[] }
+export interface PageInfo { next?: string; previous?: string; generation: number; unresolved: boolean; related: EdgeSummary[] }
 /** Reports durable projection progress that can outlive the preview dialog. */
 export interface Job { stage: string; processed: number; total: number; error?: string; started: string }
 /** Combines scalar JRIAPP metadata with the field's identity, conversion and indexing policy. */
@@ -297,7 +297,10 @@ export class ArchiveService implements OnDestroy {
   }
 
   /** Browsing and endpoint pickers share a transport but never a change journal. */
-  private async request(level: Level, browsing = false) {
+  get workspaceKey(){return [this.epoch,this.navigationId,this.live.metadata?.metadataVersion];}
+
+  async request(level: Level, browsing = false, ownerRow?: Row, signal?: AbortSignal,
+      equal: Record<string,string> = {}) {
     const meta = this.live.metadata!;
     const input: ArchiveInput = {...this.scope(level),search:level.search.trim(),
       schema:this.definitions.find(d=>d.Id===level.section.typeId)?.SchemaRevision,
@@ -315,13 +318,14 @@ export class ArchiveService implements OnDestroy {
       } else {
         query.params = {scope:JSON.stringify({...input,cursor:level.cursor,back:!!level.back,offset:level.offset})};
       }
+      for (const [field,value] of Object.entries(equal)) query.where(field,'Equals',value);
       query.orderBy(level.sort || 'Id',level.descending?'DESC':'ASC');
     };
     let ctx: ArchivePage;
     if (association?.childQuery) {
       const owner = [...this.pages].find(([parent,page]) => parent.section.set === association.parentDbSetName &&
         page.rows.some(row => (row as Row)['Id'] === level.parent));
-      const parent = owner?.[1].rows.find(row => (row as Row)['Id'] === level.parent);
+      const parent = ownerRow ?? owner?.[1].rows.find(row => (row as Row)['Id'] === level.parent);
       const child = this.live.openChildren(association.name,parent,configure);
       if (!child) throw new Error('Parent changed. Refresh the archive.');
       ctx = child;
@@ -331,12 +335,17 @@ export class ArchiveService implements OnDestroy {
       ctx = query.openResult();
     }
     if (browsing) this.loading = ctx;
+    const abort=()=>ctx.dispose();
+    signal?.addEventListener('abort',abort,{once:true});
     try {
       const result = await ctx.ready;
       const info: PageInfo = result.extensions ? {...result.extensions,...result.page} : result.outOfBandData;
       return {ctx,info,set:ctx.set};
     } catch (e) { ctx.dispose(); throw e; }
-    finally { if (this.loading === ctx) this.loading = undefined; }
+    finally {
+      signal?.removeEventListener('abort',abort);
+      if (this.loading === ctx) this.loading = undefined;
+    }
   }
 
   /** Copies endpoint choices and their continuation cursor before disposing the temporary page. */
@@ -448,9 +457,10 @@ export class ArchiveService implements OnDestroy {
    * Submits the editor values through the owning context. On failure it rejects tracked changes while the
    * component retains the form draft.
    */
-  async save(section: Section, row: Row | undefined, deleting: boolean, draft: Record<string, unknown>) {
-    const ctx = this.schema.includes(section) ? undefined : this.pages.get(this.current!)!;
-    const set = this.sets.get(section.set)!;
+  async save(section: Section, row: Row | undefined, deleting: boolean, draft: Record<string, unknown>, owner?:ArchivePage) {
+    const ctx = owner ?? (this.schema.includes(section) ? undefined : this.pages.get(this.current!)!);
+    const set = ctx?.set ?? this.sets.get(section.set)!;
+    let saved=row;
     try {
       if (deleting) {
         if (!row || !set.deleteRow(row)) throw new Error('Cannot delete this row.');
@@ -458,6 +468,7 @@ export class ArchiveService implements OnDestroy {
         const item = row ?? set.createWithDefaults(section.typeId ? {
           SchemaRevision:this.definitions.find(d=>d.Id===section.typeId)!.SchemaRevision
         } : {}) as Row;
+        saved=item as Row;
         if (row) set.beginRow(row);
         for (const field of getEditableFields(set.getFieldInfos())) {
           item[field.fieldName] = parseDynamicInput(draft[field.fieldName], field.dataType);
@@ -471,6 +482,7 @@ export class ArchiveService implements OnDestroy {
         }
       }
       await (ctx ? ctx.submit() : this.catalog.submitResult(set));
+      return saved;
     } catch (error) {
       set.rejectChanges();
       throw error;

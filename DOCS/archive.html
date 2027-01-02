@@ -43,6 +43,8 @@ svg .white{fill:white}
 svg .badge{font:bold 14px var(--mono);letter-spacing:1px}
 svg .wire{stroke:var(--ink);fill:none;stroke-width:2;marker-end:url(#arrow)}
 figcaption{padding:14px 0 0;color:var(--soft);font-size:12px}
+.screen img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
+.screen a:focus-visible{outline:3px solid var(--rust);outline-offset:4px;display:block}
 .key{display:flex;flex-wrap:wrap;gap:8px;margin:26px 0 14px}
 #caption{font-size:16px;min-height:4.7em}
 #map[data-path=a] .b,#map[data-path=b] .a{opacity:.36}
@@ -78,7 +80,7 @@ footer{padding:28px 0 42px;font-size:15px}
 <body id="top">
 <header>
 <div class="brand"><svg viewBox="0 0 40 36" aria-hidden="true"><rect x="1" y="7" width="38" height="28" rx="3" fill="#123b38"/><path d="M5 8V1H18L22 5H35V8" fill="#ba4d26"/><path d="M6 13H34M15 20H25" stroke="#ffcb6b" stroke-width="3"/></svg> JRIAPP / Archive</div>
-<nav aria-label="Chapters"><a href="#browse">Find a record</a><a href="#history">History</a><a href="#forms">Forms</a><a href="#inside">How it runs</a><a href="#worker">Background worker</a></nav>
+<nav aria-label="Chapters"><a href="#browse">Find a record</a><a href="#relationships">Relationships</a><a href="#history">History</a><a href="#forms">Forms</a><a href="#inside">How it runs</a><a href="#worker">Background worker</a></nav>
 <button id="print" type="button">Print / PDF</button>
 </header>
 <main>
@@ -157,6 +159,35 @@ footer{padding:28px 0 42px;font-size:15px}
 </figure>
 </section>
 
+<section id="relationships">
+<article>
+<div class="eyebrow">01A &nbsp; / &nbsp; Record links</div>
+<h2>One contract, two cases</h2>
+<p>Open <b>Record tree</b> from a record table. Select the first case and expand <b>To Договор · contains</b>. Select the second contract, <code>D-2027-002</code>.</p>
+<p>Choose <b>Graph</b>, then <b>From Дело · contains</b>. Both arrows point to the same contract. An edit through either case changes the same record.</p>
+<p><b>Find in diagram</b> searches loaded cards. For more results, return to the tree and search the branch. If a link takes you back to a record on this path, use <b>Jump to ancestor</b>.</p>
+<details><summary>How do I change one parent?</summary>
+<p>In the tree, select the contract under the case you want to replace. Choose <b>Move</b>, select another case and check the original parent in the <a href="archive-relationship-verification/move.jpg">confirmation dialog</a>. Confirm the move and check <b>History</b>. The other case keeps its link.</p>
+<p><b>Link</b> adds a connection. <b>Unlink</b> removes only that connection. If another editor changes it first, <a href="archive-relationship-verification/conflict.jpg">review membership</a> before trying again.</p></details>
+</article>
+<figure class="screen">
+<a href="archive-relationship-verification/parents.jpg"><img loading="lazy" src="archive-relationship-verification/parents.jpg" alt="The first and second cases both point to contract D-2027-002 in the record graph."></a>
+<figcaption>Open the full graph or see the <a href="archive-relationship-verification/mobile.jpg">phone layout</a></figcaption>
+</figure>
+</section>
+<section class="flip">
+<article>
+<div class="eyebrow">01B &nbsp; / &nbsp; Schema</div>
+<h2>Define which types can connect</h2>
+<p>Under <b>Schema</b>, open <b>Relationship designer</b>. On a phone, use the button in the archive header. Each card represents an entity type in the selected context.</p>
+<p>Drag between ports or choose <b>New relationship</b>. Check the source, relation and target before saving. To connect two individual documents, use <b>Link</b> in the record tree.</p>
+<p>Moving cards changes your local layout. <b>Reset layout</b> restores automatic placement. You can only replace or retire a definition when it has no active record links.</p>
+</article>
+<figure class="screen">
+<a href="archive-relationship-verification/designer.jpg"><img loading="lazy" src="archive-relationship-verification/designer.jpg" alt="Relationship designer with entity cards, directed links and the selected case type's fields."></a>
+<figcaption>Test workspace with an additional reverse relationship</figcaption>
+</figure>
+</section>
 <section id="history">
 <article>
 <div class="eyebrow">02 &nbsp; / &nbsp; Record revisions</div>
@@ -268,7 +299,7 @@ footer{padding:28px 0 42px;font-size:15px}
 <h2>Who starts the work?</h2>
 <p class="lead">Suppose you add a required Contractor field. Before you publish, the archive checks every contract and tells you how many need a name. You can close the browser while it works.</p>
 <h3>The backend starts the worker</h3>
-<p>When ASP.NET Core starts, it runs <code>ArchiveWorker</code> as a hosted service. The worker keeps looking for work until the backend stops. PostgreSQL holds its progress.</p>
+<p>When ASP.NET Core starts, <code>ArchiveWorker</code> subscribes to <code>ArchiveWorkAvailable</code> and checks PostgreSQL for unfinished jobs. Each successful archive transaction signals the worker after commit. Several saves can share one wake-up because PostgreSQL holds the jobs and progress.</p>
 <h3>Preview requests a job</h3>
 <p><b>Save draft</b> saves the form, then the UI opens <b>Preview</b>. Preview asks the API to start a job or reconnect to the existing one. The database allows one job per entity definition. Reopening Preview keeps the progress already made.</p>
 <p>The job gets a <b>generation</b> number. This identifies a separate set of searchable rows built for the draft. People keep browsing the published generation.</p>
@@ -278,13 +309,13 @@ footer{padding:28px 0 42px;font-size:15px}
 <p>With no draft, an administrator can use <code>POST /api/archive-schema/jobs/{entityId}/repair</code> to rebuild the published view from saved records.</p></details>
 <details><summary>How does the worker choose a job?</summary>
 <p>Each pass tries to obtain PostgreSQL advisory lock <code>20270102</code>. Only one worker at a time can hold it. The worker selects the eligible job with the oldest heartbeat. It considers Scanning, Indexing and any Ready job with pending edits.</p>
-<p>After one unit of work it releases the lock and checks again immediately. If the lock is busy or there is nothing to do, it waits 750 ms. A polling failure is logged and delays the next attempt by 30 seconds.</p></details>
+<p>After one step the worker releases the lock and checks again immediately. If the lock is busy or there is no work, it waits for a signal or a 15-second timeout. The timeout catches missed notifications and writes from other processes. If a work attempt fails, the worker logs the error and retries after 30 seconds.</p></details>
 </article>
 <figure>
 <div class="diagram">
 <svg viewBox="0 0 480 446" role="img" aria-labelledby="dispatch-title dispatch-desc">
 <title id="dispatch-title">Two requests can create a job</title>
-<desc id="dispatch-desc">Preview and administrative repair share the jobs table. A hosted worker polls it, independently of browser status checks.</desc>
+<desc id="dispatch-desc">Preview and repair share the jobs table. The worker checks it on startup, after a commit signal or after 15 seconds idle. Browser status checks run independently.</desc>
 <g transform="translate(10 12)">
 <rect width="216" height="72" rx="7" fill="#ffcb6b" stroke="#123b38" stroke-width="2"/>
 <text x="108" y="29">Save draft</text><text x="108" y="54" class="small">opens Preview</text></g>
@@ -298,11 +329,11 @@ footer{padding:28px 0 42px;font-size:15px}
 <text x="179" y="29">PostgreSQL · jobs</text><text x="179" y="54" class="small">entity + generation + stage</text></g>
 <path class="wire" d="M241 302V226"/>
 <path class="wire" d="M241 374V399"/>
-<text x="138" y="269" class="small">Poll for work</text>
+<text x="123" y="269" class="small">Signal or 15 s timeout</text>
 <g transform="translate(61 302)">
 <rect width="358" height="72" rx="7" fill="#d6ebe0" stroke="#123b38" stroke-width="2"/>
 <text x="179" y="29">ArchiveWorker</text><text x="179" y="54" class="small">runs with the backend</text></g>
-<text x="240" y="425">Run one step, then poll again</text>
+<text x="240" y="425">Run one step, then check again</text>
 </svg></div>
 <figcaption>05 / A browser can request work and then disconnect</figcaption>
 </figure>

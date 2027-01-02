@@ -1,0 +1,54 @@
+<div class="bar">
+  <h2>Relationship designer</h2>
+  <select aria-label="Add entity" #extra (change)="stage(+extra.value);extra.value=''" [disabled]="!available.length || busy">
+    <option value="">Add entity</option>
+    @for(d of available;track d.Id){<option [value]="d.Id">{{d.Name}}</option>}
+  </select>
+  <button (click)="reset()">Reset layout</button>
+  <button class="primary" [disabled]="busy || !entities.length" (click)="start()">New relationship</button>
+</div>
+<div class="split">
+  @for(model of [graph];track model){
+    <archive-canvas [graph]="model" [layout]="layout" (changed)="saveLayout($event)" (picked)="select($event)"
+      (connect)="start(+$event.source.slice(6),+$event.target.slice(6))"/>
+  }
+  <aside>
+    @if(current;as d){
+      <small>ENTITY TYPE · V{{d.SchemaRevision}}</small><h2>{{d.Name}}</h2>
+      @for(f of fields;track f.fieldName){<div class="pair">{{f.fieldName}}<small>{{f.dataType}}</small></div>}
+    }
+    @if(link;as l){
+      <small>RELATIONSHIP · #{{l.Id}}</small><h2>{{l.Relation}}</h2>
+      <p>{{store.entity(l.SourceId)}} → {{store.entity(l.TargetId)}}</p>
+      <button (click)="start(l.SourceId,l.TargetId,l)">Replace</button>
+      <button (click)="start(l.SourceId,l.TargetId,l,true)">Retire</button>
+    }
+    <h3>Connections</h3>
+    @for(s of store.links;track s.set){
+      <button class="line" (click)="select(s.set)" [class.on]="s.set===selected || (current && (s.link?.SourceId===current.Id || s.link?.TargetId===current.Id))">
+        {{store.entity(s.link!.SourceId)}} · {{s.link!.Relation}} → {{store.entity(s.link!.TargetId)}}
+      </button>
+    }
+  </aside>
+</div>
+@if(error && !draft){<p role="alert">{{error}}</p>}
+@if(draft;as d){
+  <dialog #dialog (cancel)="$event.preventDefault(); !busy && (draft=undefined)">
+    <form (ngSubmit)="submit()">
+      <h2>{{remove?'Retire':editing?'Replace':'New'}} relationship</h2>
+      @if(editing){<p>Active record links prevent retirement or replacement. Replacement creates a new definition.</p>}
+      <label>From<select name="source" [disabled]="remove" [(ngModel)]="d.SourceId">
+        @for(e of entities;track e.Id){<option [ngValue]="e.Id">{{e.Name}}</option>}
+      </select></label>
+      <label>Relation<input name="relation" required [disabled]="remove" [(ngModel)]="d.Relation"></label>
+      <label>To<select name="target" [disabled]="remove" [(ngModel)]="d.TargetId">
+        @for(e of entities;track e.Id){<option [ngValue]="e.Id">{{e.Name}}</option>}
+      </select></label>
+      <p>{{store.entity(d.SourceId)}} · {{d.Relation}} → {{store.entity(d.TargetId)}}</p>
+      @if(!remove && duplicate){<p role="alert">This relationship already exists.</p>}
+      @if(error){<p role="alert">{{error}}</p>}
+      <button type="button" [disabled]="busy" (click)="draft=undefined;error=''">Cancel</button>
+      <button class="primary" [disabled]="busy || (!remove && (duplicate || !d.Relation.trim()))">{{remove?'Confirm retirement':'Save relationship'}}</button>
+    </form>
+  </dialog>
+}

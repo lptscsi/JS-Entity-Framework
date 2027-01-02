@@ -206,6 +206,17 @@ public class ArchivePostgresTests
         request.dbSetName = "Entity2";
         var parents = await service.Page(request, JsonSerializer.Serialize(new { link = 2, parent = shared, incoming = true }));
         Assert.Equal(2, parents.getResult().Count());
+        var junctionIds = new HashSet<int>();
+        foreach (var parent in parents.getResult())
+        {
+            QueryRequest lookup = new() { dbSetName="Link2", pageCount=1, pageSize=2,
+                page=new(), metadataVersion=service.MetadataVersion, extensions=JsonSerializer.SerializeToElement(new {}) };
+            lookup.filterInfo.FilterItems.Add(new(){fieldName="SourceId",values=[parent["Id"].ToString()]});
+            lookup.filterInfo.FilterItems.Add(new(){fieldName="TargetId",values=[shared.ToString()]});
+            var junction = Assert.Single((await service.Page(lookup,null)).getResult());
+            Assert.True(junctionIds.Add((int)junction["Id"]));
+            Assert.True((int)junction["Revision"]>0);
+        }
         Assert.False(await service.HasDocument(3, shared, Guid.NewGuid()));
         Assert.Throws<ArgumentException>(() => ArchiveSession.RecordKey(Guid.Empty));
     });

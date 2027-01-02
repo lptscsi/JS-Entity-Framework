@@ -49,6 +49,8 @@ PostgreSQL 16 (AdventureWorksLT, database "jriapp-demo-db") or custom storage (J
 | `RIAppDemo.DAL/`                  | EF Core model and mappings for the AdventureWorksLT database (`AdventureWorksLT2012Context`).                                                                                                                                                                                                                                                                  |
 | `RIAppDemo.BLL/`                  | Demo business layer: `RIAppDemoServiceEF`, `FolderBrowserService`, `DynamicDataService`, data managers, validators, models and embedded metadata (`Metadata/MainDemo.xml`, `Metadata/FolderBrowser.xml`).                                                                                                                                                      |
 | `Extensions.Logging.RollingFile/` | Rolling-file logger provider (`AddFile(...)`), wired in `Startup.ConfigureServices` via `services.AddLogging(logging => logging.AddFile(options => ...))` and bound from `FileLoggingOptions` (`Application/App_Data/Logs` by default; relative `LogDirectory` resolves against the content root). Logs are written asynchronously in batches (`FlushPeriod`). |
+| `RIAPP.DataService.PostgreSQL/` | Npgsql paging and filtering for registered queries. |
+| `RIAPP.Messaging.Contracts/`, `RIAPP.Messaging/`, `RIAPP.Messaging.Tests/` | Local notifications, worker wake-ups and messaging tests. |
 | `RIAPP.DataService.Tests/`        | xUnit tests. **Not part of `AngularTest.sln`**; run it explicitly.                                                                                                                                                                                                                                                                                             |
 
 ### Frontend workspace (`ClientApp/`)
@@ -157,7 +159,8 @@ budget warning (2.07 MB initial bundle vs the 2.00 MB budget; exit code 0).
 | Library tests | `cd ClientApp; npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless` |
 | App tests | `cd ClientApp; npx ng test ClientApp --watch=false --browsers=ChromeHeadless` |
 | Backend build | `dotnet build AngularTest.sln` |
-| Backend tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` |
+| Data service and archive tests | `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` |
+| Messaging tests | `dotnet test RIAPP.Messaging.Tests/RIAPP.Messaging.Tests.csproj` |
 
 `ng lint` has no configured target; the `tslint.json` files are leftovers.
 
@@ -169,7 +172,9 @@ The shell (`AppComponent`) has a Menubar with **Database** (`/db`), [**Archive**
 `/db` is a tab shell (`DbShellComponent`) with **Products**, **Customers**, **Dynamic**, **Product Categories** and
 **Product Models**. `/db` redirects to `/db/products`.
 
-Archive saves each edit immediately when you choose **Save**. The Database editing tabs use the following workflow.
+Archive saves each edit when you confirm it. Open **Record tree** to browse relationships and **Graph** to inspect a selected record. Under **Schema**, **Relationship designer** edits relationship definitions. The separate **Tree** menu opens the read-only folder browser. See [Manage relationships](archive.md#manage-relationships) for linking, moving and unlinking records.
+
+The Database editing tabs use the following workflow.
 
 - A workspace owns its own `DbContext` instance (isolated change tracking from other tabs).
 - Edits are local until **Submit changes** sends one change set to `/api/<service>/save/`; **Reject changes**
@@ -460,11 +465,17 @@ Common `DbContext` members:
 | `serviceMethods` | Invokable methods discovered from metadata (`ctx.serviceMethods.TestInvoke({...})`). |
 | `metadata` | Client metadata received from the server (`IMetadata`). |
 | `isHasChanges`, `isSubmiting`, `isBusy`, `requestCount` | Context state; `isHasChanges` reflects pending edits across all sets. |
-| `submitChanges()` | Queues one save of all pending changes; returns a promise that resolves on success and rejects on cancellation. Failures are reported through the submit-error event. |
+| `submitChanges()` | Queues a save across ordinary context sets. The promise rejects on cancellation. The submit-error event reports failures. |
+| `submitResult(set)` | Submits one set and rejects with `ServiceFailure` on failure, even when the submit-error event is handled. |
+| `openChildren(association, parent, configure)` | Opens a paged result using the association's child query. Missing, new, detached or deleted parents produce no request. |
 | `rejectChanges()` | Reverts pending edits in every set and raises the `rejected_changes` event. |
 | `acceptChanges()` | Accepts pending edits locally in every set without calling the server. |
 | `abortRequests(reason?, operType?)` | Aborts tracked HTTP requests (`"None"`/omitted = all operations; or `"Query"`, `"Submit"`, `"Invoke"`, `"Refresh"`, `"Init"`). The server may still complete an aborted save. |
 | `dispose()` | Cancels requests, releases sets/associations and clears queued work. |
+
+**Independent pages.** Use `set.createQuery<Input, Output>('ReadRows')` to type the request and response extensions. Set `query.extensions`, `query.pageSize` and `query.page` before calling `query.openResult()`. Start with `{offset: 0}`. For the next page, create a fresh query with the same criteria and `{cursor, direction: 'forward'}` using the previous response's `page.next`.
+
+Await `result.ready` for page boundaries and typed extensions. Each result owns its rows, selection and edits. Use `result.set.beginRow(row)`, `commitRow(row)` and `await result.submit()` to save only that page. Check `result.needsReview` after a sibling save. Use `result.rejectChanges()` to discard local changes and `result.dispose()` when finished. Concurrent identical child requests share one result, so release it after the last consumer finishes. See the [working example and compatibility notes](archive-framework.md).
 
 Events and property notifications (pass a namespace so you can remove all subscriptions with `offNS`):
 
@@ -2297,14 +2308,14 @@ subgrid are implemented.
 
 ### Test commands
 
-Use the build and test commands in section 2. For the archive database suite see [archive test setup](archive.md#installation-for-developers).
+Use the build and test commands in section 2. The [archive test setup](archive.md#run-archive-tests) explains why `JRIAPP_TEST_ARCHIVE` and `JRIAPP_TEST_ARCHIVE_WORKER` need separate disposable databases. The worker suite commits changes.
 
 `PostgresTests` is skipped unless `JRIAPP_TEST_POSTGRES` is set to a connection string for a **local**
 disposable PostgreSQL database named `jriapp_*` other than `jriapp-demo-db` (e.g. `jriapp_test`; it refuses
 anything else) and creates/inserts/deletes rows. `PostgresDemoTests` is skipped unless
 `JRIAPP_TEST_POSTGRES_DEMO` points at the seeded local `jriapp-demo-db` and performs read-only baseline/computed
 column checks. `PostgresModelTests` checks the PostgreSQL model mappings/computed columns/defaults without a
-database. Other tests need no database; `TestService` builds EF models in memory with the Npgsql provider.
+database. Tests using `TestService` can build EF models in memory with the Npgsql provider.
 `RIAPP.DataService.Tests` references `RIAppDemo.BLL` for the dynamic demo tests and demo context tests
 (`DynamicMetadataTests.cs`: 11 tests covering metadata cache invalidation, parent/detail store schema/seed/reset/
 legacy migration/commit/cascade, query helper for parent and detail rows, runtime metadata with two sets/association/
@@ -2384,7 +2395,7 @@ expect(service.getDetailsView(parent)!.items.map((d: any) => d.Id)).toEqual([1])
 | Customer count is not 440 after manual tests | Delete test customers created during probes; 440 is the AdventureWorksLT baseline. |
 | File logger produces no files | Check `Application/App_Data/Logs` (or the configured `FileLoggingOptions:LogDirectory`; relative paths resolve against the content root). The provider is wired in `Startup` and flushes in batches every `FlushPeriod` (2 s), so wait a moment after the log line; check the content root/path, permissions, and console output (background write errors are swallowed). |
 | Codegen URLs fail in non-Development | Code generation is intentionally disabled outside `Development` (`CodeGenConfig`). |
-| `dotnet test AngularTest.sln` runs nothing | The test project is not in the solution; run `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj`. |
+| `dotnet test AngularTest.sln` only runs messaging tests | Run `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` separately for the framework and archive suites. |
 | Production build reports initial bundle exceeded budget | Current build is 2.06 MB vs the 2.00 MB budget (non-fatal warning, exit 0). Adjust budgets in `angular.json` or reduce bundle size if needed. |
 | Console font warnings from PrimeNG theme | Pre-existing harmless theme font warnings in some browsers; not caused by app code. |
 

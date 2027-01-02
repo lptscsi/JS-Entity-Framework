@@ -1,3 +1,6 @@
+.view-actions{display:flex;gap:.5rem;padding:1rem 1rem 0}
+.mobile-designer{display:none}
+@media(max-width:850px){.mobile-designer{display:flex}}
 :host {
   --line: var(--surface-border, #dce3eb);
   --accent: var(--primary-600, #2563eb);

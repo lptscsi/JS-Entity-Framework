@@ -1,0 +1,31 @@
+.branch[hidden]{display:none}
+details{padding:.75rem;max-height:14rem;overflow:auto}
+summary{cursor:pointer;color:var(--primary-700)}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto;transition:none}}
+.branch{overflow:auto;max-height:68vh;padding:0 1rem 1rem}
+.group{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;font-size:.88rem;color:var(--text-color-secondary)}
+.group input{max-width:11rem}
+.group .bar,.branch .line{margin:0}
+.branch .line{padding:.35rem .5rem}
+.branch i{margin-right:.5rem}
+:host { display:block; min-width:0; color:var(--text-color); --border:1px solid var(--surface-border); }
+.bar,.pair {display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+.bar{margin:1rem 0}
+.pair{justify-content:space-between;padding:.55rem 0;border-bottom:var(--border)}
+h2{font-size:1.15rem;margin:.5rem auto .5rem 0;overflow-wrap:anywhere}
+h3,small{color:var(--text-color-secondary);font-size:.8rem}
+h3{text-transform:uppercase;letter-spacing:.08em;margin:1.6rem 0 .65rem}
+button,input,select{font:inherit;color:inherit;max-width:100%;min-width:0;background:var(--surface-card);border:var(--border);border-radius:.5rem;padding:.65rem .85rem}
+button{color:var(--primary-700);cursor:pointer}
+button:hover,.on{background:var(--primary-50)}
+button:disabled{opacity:.55;cursor:default}
+.primary{color:white;background:var(--primary-600)}
+.primary:hover{background:var(--primary-700)}
+.line{display:block;width:100%;text-align:left;border:none;margin:.25rem 0;overflow-wrap:anywhere}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 21rem;border:var(--border);border-radius:1rem;overflow:hidden;background:var(--surface-card)}
+aside{padding:1.25rem;border-left:var(--border);max-height:clamp(380px,58vh,800px);overflow:auto;overflow-wrap:anywhere}
+dialog{position:fixed;inset:0;margin:auto;z-index:10;border:var(--border);border-radius:1rem;background:var(--surface-card);color:inherit;width:min(28rem,94vw);padding:1.5rem;max-height:92vh;overflow:auto}
+dialog::backdrop{background:#10284866}
+label{display:grid;gap:.4rem;margin:1rem 0}
+[role=alert]{color:var(--red-600)}
+@media(max-width:850px){.split{display:block}aside{border-left:none;border-top:var(--border);max-height:none}.bar h2{width:100%}}

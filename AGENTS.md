@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Notes for working in this repo, verified against the code on 2026-12-27. Where prose (README included) and
+Notes for working in this repo. Archive and test instructions updated on 2027-01-02. Where prose (README included) and
 config files disagree, the config files win.
 
 ## Layout
@@ -17,7 +17,9 @@ Two independent processes in one repository:
     data managers, validators, metadata). The dynamic demo service (`DynamicDataService`, `DynamicStore`,
     `DynamicItemDM`, `DynamicItemValidator`) lives here and is exposed at `/api/dynamic`.
   - `Extensions.Logging.RollingFile/` — file logger provider.
-  - `RIAPP.DataService.Tests/` (xunit) — **not in `AngularTest.sln`**, so `dotnet test AngularTest.sln` runs nothing.
+  - `RIAPP.DataService.PostgreSQL/` provides Npgsql paging for archive queries.
+  - `RIAPP.Messaging.Contracts/` and `RIAPP.Messaging/` provide local notifications for the hosted archive worker.
+  - `RIAPP.Messaging.Tests/` runs with the solution. Run `RIAPP.DataService.Tests/` separately.
 - **Frontend** — Angular 19.2 workspace `ClientApp/` at the repo root (PrimeNG 19.1, `@primeuix/themes` 1.x, PrimeFlex 3,
   PrimeIcons 7), started on its own and talking to the backend over HTTP. Projects: `jriapp-lib` (library,
   `projects/jriapp-lib`) and `ClientApp` (app,
@@ -33,15 +35,23 @@ Two independent processes in one repository:
   `FolderService` (`services/folder.service.ts`) and `/api/folders` (`FolderBrowserService`); `/about` is the
   other page.
 
-No CI (`.github/workflows/` is empty); local build and tests are the only gate.
+The Archive route (`/archive`) uses `app/archive/`, `/api/archive-schema` and `/api/archive/{navigationId}`.
+The designer and record graph share a lazy-loaded ng-diagram canvas in `app/archive/relationships/`.
+The archive record tree uses PrimeNG Tree. The separate `/tree` route browses the file system.
+Use `/archive?relationships=off` to check the table alone.
+
+No CI (`.github/workflows/` is empty). Run local builds and tests.
 
 ## Commands
 
 ### .NET — repo root
 
-- `dotnet build AngularTest.sln` — clean (0 warnings/0 errors).
-- `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj` — **54 passed, 2 skipped**
-  (`PostgresTests` and `PostgresDemoTests`). The dynamic demo tests (`DynamicMetadataTests.cs`, 11 tests) cover
+- `dotnet build AngularTest.sln -c Release` builds the host, framework and messaging projects.
+- `dotnet test AngularTest.sln -c Release` runs the 18 messaging tests.
+- `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj -c Release` runs the separate framework
+  and archive suite. With no database variables set, 79 passed and 18 skipped. With just the two archive
+  fixtures, 95 passed and two sales PostgreSQL tests skipped.
+  The dynamic demo tests (`DynamicMetadataTests.cs`, 11 tests) cover
   metadata cache invalidation, `DynamicStore` persistence/schema mutations, detail table seed/reset/legacy
   migration/commit/cascade, `DynamicQueryHelper` for parent and detail rows, runtime metadata with two sets/
   association/calculated fields and the `Expando` validator; `PostgresModelTests` checks the demo context's
@@ -55,7 +65,10 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
   build EF models. `PostgresTests` is skipped unless `JRIAPP_TEST_POSTGRES` is a connection string to a **local**
   disposable PostgreSQL database named `jriapp_*` other than `jriapp-demo-db` (use e.g. `jriapp_test`).
   `PostgresDemoTests` is skipped unless `JRIAPP_TEST_POSTGRES_DEMO` points at the seeded local `jriapp-demo-db`
-  (read-only checks). With both env vars set the suite is **56 passed**.
+  (read-only checks).
+- See [archive test setup](DOCS/archive.md#run-archive-tests). Set `JRIAPP_TEST_ARCHIVE` to a pristine local
+  `jriapp_archive_*` connection and `JRIAPP_TEST_ARCHIVE_WORKER` to a separate seeded `jriapp_archive_worker_*`
+  connection. The worker suite commits changes. Keep scale and browser writes on separate disposable fixtures.
 
 ### Angular — `ClientApp/`
 
@@ -66,14 +79,9 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
 - `ng build ClientApp` (`--configuration production` for the optimized build). Always name the project: bare
   `ng build` (what `npm run build` runs) fails with "Cannot determine project".
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
-- `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 341 specs, ~10 s (needs Chrome). The
+- `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 346 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 106 app specs (48 existing, including 4
-  `BindDirective`, 2 `DataSourceDirective`, and 1 `TableJriapDirective` specs; 34 dynamic
-  specs: 12 `DynamicService` helpers/init/reinitialize/invokes/detail-views/calculated-fields, 6
-  `DynamicRecordDialogComponent`, 4 `DynamicSchemaDialogComponent`, 12 `DynamicComponent`; plus 24 Customers
-  master-detail specs: 10 `CustomersComponent` selection/refresh/delete/state/keyboard/detail-subgrid tests and 14
-  `CustomerService` sales-order view/helper/debounce/detail tests).
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 122 app specs, including archive navigation, graph layout, branch ownership and link recovery.
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
 ### Angular test notes
@@ -108,6 +116,9 @@ No CI (`.github/workflows/` is empty); local build and tests are the only gate.
   `.p-menubar-item-link`/`.p-menubar-item-link-active`. Check the live DOM when overriding new component styles.
 
 ## Running
+
+For the archive, follow [installation for developers](DOCS/archive.md#installation-for-developers)
+after creating the sales database. Recreating the sales database also deletes the archive in it.
 
 Backend and frontend are started separately; both must be up for the app to work.
 

@@ -1,0 +1,106 @@
+<div class="bar">
+  <h2>{{root.level.label}} · Records</h2>
+  @if(center){
+    <button (click)="showGraph()">Record tree</button>
+    <input type="search" [(ngModel)]="find" placeholder="Find in diagram" aria-label="Find in diagram">
+    <small>{{graph.cards.length}} records · {{graph.arrows.length}} links {{partial?'· Partial view':''}}</small>
+  }@else{
+    <input type="search" aria-label="Search branch" placeholder="Search these records" [(ngModel)]="root.level.search" (keydown.enter)="load(root)">
+    <button (click)="load(root)">Search</button>
+  }
+  <button (click)="reset()">Navigation root</button>
+</div>
+<div class="split">
+  <div class="branch" [hidden]="!!center">
+    <ng-container *ngTemplateOutlet="paging;context:{$implicit:root}"/>
+    <p-tree [value]="nodes" [lazy]="true" ariaLabel="Record relationships" (onNodeExpand)="expand($event.node)" (onNodeCollapse)="collapse($event.node)"
+      [emptyMessage]="root.loading?'Loading records…':'No matching records'">
+      <ng-template pTemplate="default" let-node>
+        @if(node.data.item;as item){
+          <button #pick class="line" [id]="node.key" [class.on]="selected===item" (click)="choose(item,pick)">
+            <i class="pi pi-{{item.branch.level.section.icon}}"></i>
+            {{node.label}} @if(item.ancestor){ · Jump to ancestor }
+          </button>
+        } @else {
+          <div class="group">
+            <strong>{{node.label}}</strong>
+            @if(node.expanded){
+              <input type="search" placeholder="Search branch" aria-label="Search related records" [(ngModel)]="node.data.group.level.search"
+                (keydown)="$event.stopPropagation()" (keydown.enter)="load(node.data.group)">
+              <ng-container *ngTemplateOutlet="paging;context:{$implicit:node.data.group}"/>
+            }
+          </div>
+        }
+      </ng-template>
+    </p-tree>
+  </div>
+  @if(center){
+    @defer(when center){
+      <div>
+        @for(model of [graph];track model){
+        <archive-canvas #canvas [graph]="model" (picked)="selectGraph($event)" (connect)="propose($event.source,$event.target)"/>
+        @if(find){
+          @for(c of matches; track c.id){
+            <button class="line" (click)="selectGraph(c.id);canvas.highlight(c.id);canvas.fit(c.id)">{{c.label}}</button>
+          }@empty{<p>No loaded record matches.</p>}
+        }
+        <details><summary>Visible connections</summary>
+          @for(e of graph.arrows;track e.id){
+            <button class="line" (click)="selectGraph(e.id);canvas.highlight(e.id)">{{vertices.get(e.source)?.label}} · {{e.label}} → {{vertices.get(e.target)?.label}}</button>
+          }
+        </details>
+        }
+      </div>
+    } @error {<p>Diagram unavailable. Return to the record tree or table.</p>}
+  }
+  <aside id="branch-details" tabindex="-1">
+    @if(selected;as item){
+      <small>{{item.branch.level.section.label}} · Revision {{item.row['Revision']}}</small>
+      <h2>{{item.label}}</h2>
+      <div class="bar">
+        <button (click)="edit(item)">Edit</button><button (click)="history(item)">History</button>
+        @if(center!==item){<button (click)="showGraph(item)">{{center?'Center here':'Graph'}}</button>}
+        <button (click)="reset(item.branch.level.section,item.row['Id'])">Refocus</button>
+      </div>
+      @for(f of fields(item);track f.fieldName){
+        <div class="pair"><small>{{f.fieldName}}</small>{{item.row[f.fieldName]}}</div>
+      }
+      <h3>Relationships</h3>
+      <div class="bar">
+        <button class="primary" (click)="manage(item,'Link')">Link</button>
+        @if(item.branch.owner){
+          <button (click)="manage(item,'Move')">Move</button>
+          <button (click)="manage(item,'Unlink')">Unlink</button>
+        }
+      </div>
+      @for(g of item.groups;track g.level.key){
+        <button class="line" (click)="toggle(g)">{{expanded(g)?'Collapse · ':''}}{{g.level.label}}</button>
+        @if(expanded(g)){<ng-container *ngTemplateOutlet="paging;context:{$implicit:g}"/>}
+      } @empty { <p>{{path(item.branch).length>=19?'Refocus to continue.':'No visible links.'}}</p> }
+      @if(!center){<button (click)="selected=undefined;lastFocus?.focus()">Close details</button>}
+    } @else {<h2>Record details</h2><p>Select a record to see fields, history and relationships.</p>}
+  </aside>
+</div>
+<ng-template #paging let-b>
+  <div class="bar">
+    @if(b.loading){<small role="status">Loading…</small>}
+    @if(b.error){<span role="alert">{{b.error}}</span><button (click)="load(b)">Retry from start</button>}
+    @if(b.page){
+      @if(!b.rows.length){<small>No matches</small>}
+      @if(b.page.info.previous){<button (click)="load(b,-1)">Previous</button>}
+      @if(b.page.info.next){<button (click)="load(b,1)">Next</button>}
+    }
+  </div>
+</ng-template>
+@if(intent){<archive-connection [intent]="intent" (closed)="finish($event)"/>}
+@if(drop;as d){
+  <dialog #preview (cancel)="drop=undefined">
+    <h2>Review connection</h2>
+    <p>{{d.source.label}} → {{d.target.label}}</p>
+    @if(d.source.branch.owner;as old){<p>Original parent · {{old.label}}</p>}
+    <p>Move requires a different parent of the same type. Link keeps existing connections.</p>
+    <button (click)="drop=undefined">Cancel</button>
+    <button [disabled]="!canMove(d.source,d.target)" (click)="accept('Move')">Move</button>
+    <button (click)="accept('Link')">Link</button>
+  </dialog>
+}

@@ -1,0 +1,479 @@
+{
+  "candidate111": {
+    "cold": [
+      1104,
+      1104,
+      1100,
+      1103,
+      1083
+    ],
+    "peakWorkingSet": 191086592,
+    "heap": [
+      {
+        "i": 4,
+        "step": 22,
+        "bytes": 13243100,
+        "documents": 2,
+        "nodes": 2960,
+        "jsEventListeners": 402
+      },
+      {
+        "i": 0,
+        "step": 22,
+        "bytes": 13108912,
+        "documents": 2,
+        "nodes": 2935,
+        "jsEventListeners": 402
+      },
+      {
+        "i": 2,
+        "step": 22,
+        "bytes": 13256200,
+        "documents": 2,
+        "nodes": 2960,
+        "jsEventListeners": 402
+      },
+      {
+        "i": 3,
+        "step": 22,
+        "bytes": 13240968,
+        "documents": 2,
+        "nodes": 2960,
+        "jsEventListeners": 402
+      },
+      {
+        "i": 1,
+        "step": 22,
+        "bytes": 13244512,
+        "documents": 2,
+        "nodes": 2962,
+        "jsEventListeners": 402
+      }
+    ],
+    "actions": {
+      "initial": {
+        "samples": 100,
+        "p95": 53.6,
+        "httpSumP95": 15,
+        "requests": [
+          1
+        ],
+        "meanBytes": 48379
+      },
+      "next": {
+        "samples": 100,
+        "p95": 51.9,
+        "httpSumP95": 16.6,
+        "requests": [
+          1
+        ],
+        "meanBytes": 45235
+      },
+      "previous": {
+        "samples": 100,
+        "p95": 54.9,
+        "httpSumP95": 17.7,
+        "requests": [
+          1
+        ],
+        "meanBytes": 45258
+      },
+      "search": {
+        "samples": 100,
+        "p95": 43.6,
+        "httpSumP95": 14.8,
+        "requests": [
+          1
+        ],
+        "meanBytes": 1386
+      },
+      "drill": {
+        "samples": 100,
+        "p95": 37.4,
+        "httpSumP95": 17,
+        "requests": [
+          1
+        ],
+        "meanBytes": 50958
+      },
+      "breadcrumb": {
+        "samples": 100,
+        "p95": 29.6,
+        "httpSumP95": 0,
+        "requests": [
+          0
+        ],
+        "meanBytes": 0
+      },
+      "save": {
+        "samples": 100,
+        "p95": 84.7,
+        "httpSumP95": 42.8,
+        "requests": [
+          2
+        ],
+        "meanBytes": 49390
+      },
+      "history": {
+        "samples": 100,
+        "p95": 65.7,
+        "httpSumP95": 41.3,
+        "requests": [
+          2
+        ],
+        "meanBytes": 21137
+      }
+    }
+  },
+  "candidate211": {
+    "cold": [
+      604,
+      597,
+      600,
+      600,
+      580
+    ],
+    "peakWorkingSet": 190091264,
+    "heap": [
+      {
+        "i": 4,
+        "step": 22,
+        "bytes": 13244996,
+        "documents": 2,
+        "nodes": 2960,
+        "jsEventListeners": 402
+      },
+      {
+        "i": 1,
+        "step": 22,
+        "bytes": 13254052,
+        "documents": 2,
+        "nodes": 2962,
+        "jsEventListeners": 402
+      },
+      {
+        "i": 3,
+        "step": 22,
+        "bytes": 13248416,
+        "documents": 2,
+        "nodes": 2960,
+        "jsEventListeners": 402
+      },
+      {
+        "i": 0,
+        "step": 22,
+        "bytes": 13112980,
+        "documents": 2,
+        "nodes": 2935,
+        "jsEventListeners": 402
+      },
+      {
+        "i": 2,
+        "step": 22,
+        "bytes": 13250572,
+        "documents": 2,
+        "nodes": 2960,
+        "jsEventListeners": 402
+      }
+    ],
+    "actions": {
+      "initial": {
+        "samples": 100,
+        "p95": 50.8,
+        "httpSumP95": 12.8,
+        "requests": [
+          1
+        ],
+        "meanBytes": 48384
+      },
+      "next": {
+        "samples": 100,
+        "p95": 35.6,
+        "httpSumP95": 13.4,
+        "requests": [
+          1
+        ],
+        "meanBytes": 45255
+      },
+      "previous": {
+        "samples": 100,
+        "p95": 37.5,
+        "httpSumP95": 14.6,
+        "requests": [
+          1
+        ],
+        "meanBytes": 45258
+      },
+      "search": {
+        "samples": 100,
+        "p95": 42.9,
+        "httpSumP95": 15.9,
+        "requests": [
+          1
+        ],
+        "meanBytes": 1386
+      },
+      "drill": {
+        "samples": 100,
+        "p95": 37.2,
+        "httpSumP95": 14.7,
+        "requests": [
+          1
+        ],
+        "meanBytes": 50958
+      },
+      "breadcrumb": {
+        "samples": 100,
+        "p95": 29.1,
+        "httpSumP95": 0,
+        "requests": [
+          0
+        ],
+        "meanBytes": 0
+      },
+      "save": {
+        "samples": 100,
+        "p95": 83.6,
+        "httpSumP95": 40.3,
+        "requests": [
+          2
+        ],
+        "meanBytes": 49395
+      },
+      "history": {
+        "samples": 100,
+        "p95": 67.1,
+        "httpSumP95": 41.4,
+        "requests": [
+          2
+        ],
+        "meanBytes": 21141
+      }
+    }
+  },
+  "relationships111": {
+    "cold": [
+      643,
+      1055,
+      638,
+      1052,
+      1071
+    ],
+    "peakWorkingSet": 161697792,
+    "heap": [],
+    "actions": {
+      "coldGraph": {
+        "samples": 5,
+        "p95": 36,
+        "httpSumP95": 0,
+        "requests": [
+          0
+        ],
+        "meanBytes": 0
+      },
+      "branch": {
+        "samples": 100,
+        "p95": 39.5,
+        "httpSumP95": 18.4,
+        "requests": [
+          1
+        ],
+        "meanBytes": 50954
+      },
+      "cached": {
+        "samples": 100,
+        "p95": 33.8,
+        "httpSumP95": 0,
+        "requests": [
+          0
+        ],
+        "meanBytes": 0
+      },
+      "openGraph": {
+        "samples": 100,
+        "p95": 33.5,
+        "httpSumP95": 0,
+        "requests": [
+          0
+        ],
+        "meanBytes": 0
+      },
+      "neighborhood": {
+        "samples": 100,
+        "p95": 145.7,
+        "httpSumP95": 16.9,
+        "requests": [
+          1
+        ],
+        "meanBytes": 51248
+      }
+    }
+  },
+  "relationships211": {
+    "cold": [
+      1089,
+      1086,
+      628,
+      1082,
+      1073
+    ],
+    "peakWorkingSet": 166363136,
+    "heap": [],
+    "actions": {
+      "coldGraph": {
+        "samples": 5,
+        "p95": 39.2,
+        "httpSumP95": 0,
+        "requests": [
+          0
+        ],
+        "meanBytes": 0
+      },
+      "branch": {
+        "samples": 100,
+        "p95": 41,
+        "httpSumP95": 17.2,
+        "requests": [
+          1
+        ],
+        "meanBytes": 50954
+      },
+      "cached": {
+        "samples": 100,
+        "p95": 32.3,
+        "httpSumP95": 0,
+        "requests": [
+          0
+        ],
+        "meanBytes": 0
+      },
+      "openGraph": {
+        "samples": 100,
+        "p95": 31.5,
+        "httpSumP95": 0,
+        "requests": [
+          0
+        ],
+        "meanBytes": 0
+      },
+      "neighborhood": {
+        "samples": 100,
+        "p95": 146,
+        "httpSumP95": 18.2,
+        "requests": [
+          1
+        ],
+        "meanBytes": 51253
+      }
+    }
+  },
+  "branches211": {
+    "cold": [
+      485
+    ],
+    "peakWorkingSet": 99397632,
+    "heap": [
+      {
+        "i": 0,
+        "step": 100,
+        "bytes": 12749340,
+        "documents": 2,
+        "nodes": 3046,
+        "jsEventListeners": 209
+      },
+      {
+        "i": 0,
+        "step": 200,
+        "bytes": 12886424,
+        "documents": 2,
+        "nodes": 3046,
+        "jsEventListeners": 209
+      },
+      {
+        "i": 0,
+        "step": 300,
+        "bytes": 13099704,
+        "documents": 2,
+        "nodes": 3046,
+        "jsEventListeners": 209
+      },
+      {
+        "i": 0,
+        "step": 400,
+        "bytes": 13165692,
+        "documents": 2,
+        "nodes": 3046,
+        "jsEventListeners": 209
+      },
+      {
+        "i": 0,
+        "step": 500,
+        "bytes": 13188392,
+        "documents": 2,
+        "nodes": 3046,
+        "jsEventListeners": 209
+      },
+      {
+        "i": 0,
+        "step": 600,
+        "bytes": 13209128,
+        "documents": 2,
+        "nodes": 3046,
+        "jsEventListeners": 209
+      },
+      {
+        "i": 0,
+        "step": 700,
+        "bytes": 13219080,
+        "documents": 2,
+        "nodes": 3046,
+        "jsEventListeners": 209
+      },
+      {
+        "i": 0,
+        "step": 800,
+        "bytes": 13221400,
+        "documents": 2,
+        "nodes": 3046,
+        "jsEventListeners": 209
+      },
+      {
+        "i": 0,
+        "step": 900,
+        "bytes": 13227580,
+        "documents": 2,
+        "nodes": 3046,
+        "jsEventListeners": 209
+      },
+      {
+        "i": 0,
+        "step": 1000,
+        "bytes": 13248628,
+        "documents": 2,
+        "nodes": 3046,
+        "jsEventListeners": 209
+      }
+    ],
+    "actions": {
+      "branch": {
+        "samples": 1000,
+        "p95": 31.5,
+        "httpSumP95": 0,
+        "requests": [
+          1,
+          0
+        ],
+        "meanBytes": 51
+      },
+      "cached": {
+        "samples": 1000,
+        "p95": 31.5,
+        "httpSumP95": 0,
+        "requests": [
+          0
+        ],
+        "meanBytes": 0
+      }
+    }
+  }
+}

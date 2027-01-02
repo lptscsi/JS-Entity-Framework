@@ -1,5 +1,8 @@
 <header>
   <h1>Document archive</h1>
+  @if (!designer && !browser && !tableOnly) {
+    <button class="mobile-designer" (click)="design()" [disabled]="busy">Relationship designer</button>
+  }
   <label>Context
     <select [disabled]="busy || !navigationId" [(ngModel)]="navigationId" (ngModelChange)="reload()">
       @for (nav of items('Navigation'); track nav['Id']) {
@@ -11,6 +14,13 @@
 </header>
 @if (error && !editor.open) { <p role="alert">{{ error }}</p> }
 @if (expired) { <button (click)="movePage(0)">Restart from the first page</button> }
+@if (browser) {
+  <button (click)="browser=undefined;reload(active.set)">Return to table</button>
+  <ng-container *ngComponentOutlet="browser"/>
+} @else if (designer) {
+  <button (click)="designer=undefined;reload(active.set)">Return to table</button>
+  <ng-container *ngComponentOutlet="designer"/>
+} @else {
 <div class="workspace">
   <select class="mobile-section" aria-label="Archive section" [ngModel]="active" (ngModelChange)="select($event)" [disabled]="busy">
     @for (group of [records, links, schema]; track $index) {
@@ -24,6 +34,7 @@
   <aside>
     @for (group of [records, links, schema]; track $index) {
       <h3>{{ ['Records', 'Relationships', 'Schema'][$index] }}</h3>
+      @if ($index===2 && !tableOnly) { <button (click)="design()" [disabled]="busy">Relationship designer</button> }
       <div [class.link-list]="$index === 1">
       @for (section of group; track section.set) {
         <button [class.current]="active.set === section.set" [disabled]="busy" (click)="select(section)">
@@ -35,6 +46,9 @@
     }
   </aside>
   <section>
+    @if (active.typeId && !tableOnly) {
+      <div class="view-actions"><button class="current">Table</button><button (click)="browse()" [disabled]="busy">Record tree</button></div>
+    }
     @if (active.typeId && trail.length) {
       <nav aria-label="Store breadcrumbs">
         <span><i class="pi pi-database"></i> Store</span>
@@ -156,8 +170,9 @@
     </div>
   </section>
 </div>
+}
 
-<dialog #editor (cancel)="busy && $event.preventDefault()" (close)="error = ''" aria-labelledby="editorTitle">
+<dialog #editor (cancel)="busy && $event.preventDefault()" (close)="error = '';branchEdit=undefined" aria-labelledby="editorTitle">
   <form ngNativeValidate (ngSubmit)="save()">
     <h2 id="editorTitle">{{ deleting ? 'Delete' : editing ? 'Edit' : 'Add' }} &middot; {{ active.label }}</h2>
     @if (recovery) {

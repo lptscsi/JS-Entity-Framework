@@ -14,6 +14,16 @@ Choose **Договор**, then set **Rows** to 10. **Next** shows the last four
 
 **Search rows** covers all records in the current branch. Choose **Reference · exact** under **Search in** and enter `D-2027-002` for a fast lookup. **All fields** searches text across the branch and can take longer. Use the breadcrumb to return to a cached parent page. A link marked **50+** opens a longer list.
 
+## Manage relationships
+
+Select **Schema** and **Relationship designer** to inspect the types in the current context. On a phone the designer is available in the header. Drag a connection between ports or use **New relationship**. Review From, Relation and To before saving. An added card joins the navigation when its link is saved. Moving a card changes only the local layout. Replace retires the old definition and creates a new one. Active links prevent retirement and replacement.
+
+From a record table, open **Record tree**. Select the first case, expand its contains group and select the second contract. Choose **Graph**, then expand **From Дело** to see its two parents. **Find in diagram** searches loaded records. Use the tree's branch search for server results. **Jump to ancestor** handles cycles. **Refocus** starts again with one record. When a branch reaches its page limit, collapse another branch to release space.
+
+Choose **Link** to associate an existing record. **Create record first** saves a record, then asks you to confirm a second save for the link. Cancelling leaves the new record available. If a link fails, use **Review membership** before deciding whether to retry. **Move** changes one relationship to another endpoint of the same type. **Unlink** removes the selected connection and preserves the records. Check **History** to verify the result.
+
+To disable the new views open `/archive?relationships=off`. See the [verification report](archive-relationship-verification/README.md) for reproduction steps and limits.
+
 ## Find and edit one contract
 
 1. Choose **Дело** (cases). Enter `A-01` in **Search rows**.
@@ -72,7 +82,7 @@ The second script is optional and requires an empty archive. It creates 6 employ
 
 The archive and sales demo share `jriapp-demo-db` and the backend's `ConnectionStrings:DBConnectionStringADW` setting. Follow the [startup instructions](../README.md#getting-started) and open `/archive`.
 
-The catalog uses `/api/archive-schema`. Each navigation uses `/api/archive/{navigationId}`. For integration tests set `JRIAPP_TEST_ARCHIVE` to a freshly seeded disposable local database named `jriapp_archive_*` and run `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj`. Tests roll back writes. Catalog and relationship row identity sequences can advance. Record IDs are assigned by the .NET server.
+The catalog uses `/api/archive-schema`. Each navigation uses `/api/archive/{navigationId}`. The server assigns record IDs.
 
 The optional substring index needs the PostgreSQL `pg_trgm` extension. Full text uses the `simple` configuration. The hosted worker processes 500 records per batch. For an administrative rebuild with no draft, POST to `/api/archive-schema/jobs/{entityId}/repair` and poll the corresponding `status` action. A finished repair returns to Idle. The previous projection remains active until the replacement passes verification.
 
@@ -80,4 +90,20 @@ The worker subscribes to `ArchiveWorkAvailable` before draining existing work at
 
 PostgreSQL owns the jobs, checkpoints, pending edits and obsolete generations. A session advisory lock permits one worker at a time. When idle, the worker waits for a signal or a 15-second recovery poll that catches missed signals and writes from other processes. Infrastructure failures trigger a 30-second backoff. Shutdown cancels active work and releases the subscription.
 
-For the opt-in scale fixture, create an empty local database named `jriapp_archive_scale_123` in the Docker container `postgres`. Run `./RIAPP.DataService.Tests/ArchiveScale.ps1 -Database jriapp_archive_scale_123` from the repository root. Allow space for several GB of data, indexes, write logs and a second projection. For a different container, append `-Container` and its name. The generator runs the same two setup files. Keep this workload separate from the live database.
+## Run archive tests
+
+Create two separate, disposable local PostgreSQL databases. Run both installation scripts above against each one, replacing the database name after `-d`. Set the following environment variables to the corresponding **connection strings** in the test shell. Keep credentials out of the repository.
+
+| Variable | Example database | What the suite changes |
+|---|---|---|
+| `JRIAPP_TEST_ARCHIVE` | `jriapp_archive_baseline_1` | Starts from the original seed. Writes roll back, although identity sequences can advance. |
+| `JRIAPP_TEST_ARCHIVE_WORKER` | `jriapp_archive_worker_1` | Commits edits and switches projection generations to test recovery. Use a fresh seed for a repeatable run. |
+
+Run both commands from the repository root. The first includes the archive integration tests when their variables are set. The second runs the messaging tests.
+
+```powershell
+dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj -c Release
+dotnet test RIAPP.Messaging.Tests/RIAPP.Messaging.Tests.csproj -c Release
+```
+
+For scale tests, create another empty database named `jriapp_archive_scale_123` in the local Docker container `postgres`. The generator runs both setup scripts itself using the `nsm` role. Run `./RIAPP.DataService.Tests/ArchiveScale.ps1 -Database jriapp_archive_scale_123 -Small` for 10,000 records and 50,000 links. Omit `-Small` on a fresh database for one million records and five million links. Allow several GB of space. Use `-Container` to specify another container. The [browser checks](archive-relationship-verification/README.md#reproduction) also write data, so keep them separate from both integration databases.

@@ -44,7 +44,9 @@ Before running the project, ensure you have the following installed:
 
 ### 1. Database Setup
 
-**[Try the document archive](DOCS/archive.md)** to follow a case, edit a contract, change the form and compare revisions. Run the two [archive installation scripts](DOCS/archive.md#installation-for-developers) in the demo database after setting up the sales demo.
+**[Try the document archive](DOCS/archive.md)** to follow a case, edit a contract, change its form and compare revisions. Run the two [archive installation scripts](DOCS/archive.md#installation-for-developers) in the demo database after setting up the sales demo.
+
+Open **Record tree** to browse linked documents. Select a contract and choose **Graph** to see its parents, or use **Relationship designer** to define which types can be linked. The [illustrated walkthrough](DOCS/archive.html#relationships) shows how to move one link while preserving the other parent.
 
 For a fresh sales demo, run this from the repository root. **This drops and recreates the entire `jriapp-demo-db` database**, including any archive in it. If sharing one database, install the archive after this step.
 

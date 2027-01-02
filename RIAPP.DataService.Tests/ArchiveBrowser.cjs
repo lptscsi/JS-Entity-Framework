@@ -6,8 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const [api, ui, output, mode] = process.argv.slice(2);
 const host = '127.0.0.1';
-const port = 17435;
-const url = 'http://' + host + ':17436/archive';
+const port = ['gestures','paging'].includes(mode)?19435:17435;
+const url = 'http://' + host + ':'+(port+1)+'/archive';
 if (!/Database=jriapp_archive_scale_\d+;/i.test(process.env.ConnectionStrings__DBConnectionStringADW + ';'))
   throw Error('Use an isolated archive scale database');
 const child = spawn('dotnet', [path.resolve(api), '--urls', 'http://' + host + ':' + port],
@@ -20,7 +20,7 @@ const server = http.createServer((req, res) => {
     upstream.on('error', () => res.writeHead(502).end());
     req.pipe(upstream);
   } else {
-    const file = req.url === '/archive' ? 'index.html' : path.basename(req.url.split('?')[0]);
+    const file = req.url.split('?')[0] === '/archive' ? 'index.html' : path.basename(req.url.split('?')[0]);
     const src = path.join(ui,file);
     if (!fs.statSync(src,{throwIfNoEntry:false})?.isFile()) return res.writeHead(404).end();
     res.setHeader('content-type', {'.js':'text/javascript','.css':'text/css','.html':'text/html','.woff2':'font/woff2'}[path.extname(file)] || 'application/octet-stream');
@@ -59,6 +59,96 @@ async function session(i) {
   await page.evaluate(()=>performance.setResourceTimingBufferSize(5000));
   cold[i] = Date.now()-start;
   console.log('cold',i,cold[i]);
+  if(mode==='rollback'){
+    const assert=require('node:assert/strict');
+    await page.goto(url+'?relationships=off');
+    await page.waitForSelector('tbody .actions');
+    assert.equal(await page.getByText('Relationship designer',{exact:true}).count(),0);
+    assert.equal(await page.getByText('Record tree',{exact:true}).count(),0);
+    await page.locator('tbody tr').filter({hasText:'Дело №3'}).first().locator('td.related button').filter({hasText:'contains'}).click();
+    const row=page.locator('tbody tr').filter({hasText:'Demo linked contract'});
+    await row.getByText('History').click();
+    await page.getByText('Relationships at this change').waitFor();
+    assert.match(await page.locator('dialog[open]').innerText(),/Дело №3/);
+    console.log('Committed link and history visible with relationship views disabled');
+    return;
+  }
+  if(mode==='gestures'||mode==='paging'){
+    const assert=require('node:assert/strict');
+    const button=name=>page.getByRole('button',{name,exact:true}).first();
+    const click=name=>button(name).click();
+    const drag=async()=>{
+      const port=async (n,side)=>{
+        const box=await page.locator('archive-card').nth(n).locator('[side='+side+']').boundingBox();
+        return [box.x+box.width/2,box.y+box.height/2];
+      };
+      await page.mouse.move(...await port(0,'right'));
+      await page.mouse.down();
+      await page.mouse.move(...await port(1,'left'),{steps: 25});
+      await page.mouse.up();
+    };
+    if(mode==='gestures'){
+      await click('Relationship designer');
+      await page.waitForSelector('archive-card');
+      await click('Reset layout');
+      await page.waitForTimeout(300);
+      await drag();
+      await page.waitForSelector('archive-designer dialog[open]');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('archive-designer dialog',{state:'detached'});
+      assert(!trace.some(t=>t.path.endsWith('/save/')));
+      await click('Return to table');
+    }
+    await click('Record tree');
+    const rows=page.locator('.branch .line');
+    await rows.first().click();
+    await page.locator('#branch-details .line').first().click();
+    if(mode==='paging'){
+      const links=page.locator('.branch .line[id*="/Link2/"]');
+      await links.first().waitFor();
+      const id=()=>links.first().getAttribute('id');
+      const first=await id();
+      await click('Next');
+      await button('Previous').waitFor();
+      const second=await id();
+      await click('Next');
+      await links.first().waitFor();
+      assert.notEqual(await id(),second);
+      const title=await links.first().innerText();
+      await click('Previous');
+      await links.first().waitFor();
+      assert.equal(await id(),second);
+      await click('Previous');
+      await links.first().waitFor();
+      assert.equal(await id(),first);
+      const input=page.getByLabel('Search related records');
+      await input.fill(title.trim());
+      await input.press('Enter');
+      await links.first().waitFor();
+      assert.equal(await links.first().innerText(),title);
+      console.log('Three pages, both directions, branch search passed');
+      return;
+    }
+    await page.locator('.branch .line[id*="/Link2/"]').filter({hasText:'№2'}).first().click();
+    await click('Graph');
+    await page.locator('#branch-details .line').filter({hasText:'From'}).first().click();
+    await page.locator('archive-card').nth(2).waitFor();
+    await page.waitForTimeout(350);
+    await drag();
+    await page.getByText('Review connection').waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('archive-browser dialog',{state:'detached'});
+    assert(!trace.some(t=>t.path.endsWith('/save/')));
+    await click('Return to table');
+    await page.waitForSelector('tbody .actions');
+    await page.route(/\/\d+\.[a-f\d]+\.js$/,route=>route.abort());
+    await page.reload();
+    await click('Relationship designer');
+    await page.getByRole('alert').filter({hasText:'Unable to load the diagram'}).waitFor();
+    await page.waitForSelector('tbody .actions');
+    console.log('Designer and record drag, Escape, no writes, table fallback passed');
+    return;
+  }
   if(mode==='probe') {
     console.log((await page.locator('body').innerText()).slice(0,800));
     return;
@@ -160,6 +250,73 @@ async function session(i) {
     heap.push({i,step,bytes,...counters});
     console.log('heap',i,step,bytes,counters.jsEventListeners);
   }
+  if (mode==='relationships'||mode==='branches') {
+    const round = async iteration => {
+      const results=await page.evaluate(async ({iteration,stress})=>{
+        const q=s=>document.querySelector(s);
+        const all=s=>[...document.querySelectorAll(s)];
+        const button=t=>all('button').find(b=>b.innerText.trim()===t);
+        const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+        async function wait(fn) {
+          const end=performance.now()+12000;
+          do {
+            await frame();
+            if(performance.now()>end)throw Error('Missing '+fn+' '+document.body.innerText.slice(-180));
+          }while(!fn());
+        }
+        const result=[];
+        async function time(name,action,done){
+          const start=performance.now();
+          action();
+          await wait(done);
+          await new Promise(resolve=>{
+            const channel=new MessageChannel();
+            channel.port1.onmessage=()=>{channel.port1.close();channel.port2.close();resolve();};
+            channel.port2.postMessage(null);
+          });
+          const ms=performance.now()-start;
+          const r=performance.getEntriesByType('resource').filter(e=>e.startTime>=start && e.name.includes('/api/'));
+          result.push({name,ms,requests:r.length,http:r.map(e=>e.duration),bytes:r.reduce((s,e)=>s+e.encodedBodySize,0)});
+        }
+        if(!q('archive-browser')){
+          button('Record tree').click();
+          await wait(()=>q('.branch .line'));
+        }
+        q('.branch .line').click();
+        await wait(()=>q('#branch-details .line'));
+        const expand=()=>q('#branch-details .line').click();
+        await time('branch',expand,()=>all('.branch .line').length>=50);
+        const toggle=q('.group').closest('.p-tree-node-content').querySelector('button');
+        toggle.click();
+        await wait(()=>all('.branch .line').length===8);
+        await time('cached',()=>toggle.click(),()=>all('.branch .line').length>=50);
+        if(stress){
+          button('Refocus').click();
+          await wait(()=>all('.branch .line').length===1);
+          button('Navigation root').click();
+          await wait(()=>all('.branch .line').length===8);
+          return result;
+        }
+        all('.branch .line')[51].click();
+        await frame();
+        await time('openGraph',()=>button('Graph').click(),()=>q('archive-card'));
+        await time('neighborhood',expand,()=>all('ng-diagram-edge path[d]').filter(e=>e.getAttribute('d')).length>=50);
+        if(all('archive-card').length!==51)throw Error('Wrong graph size');
+        button('Return to table').click();
+        await wait(()=>button('Record tree') && !button('Record tree').disabled && q('tbody tr'));
+        return result;
+      },{iteration,stress:mode==='branches'});
+      for(const sample of results){
+        if(sample.name==='cached' && sample.requests)throw Error('Unexpected request on cache hit');
+        if(iteration>=0||sample.name==='openGraph'&&iteration===-2)
+          samples.push({...sample,name:iteration<0?'coldGraph':sample.name,i,iteration});
+      }
+    };
+    if(mode==='branches'){
+      for(let n=1;n<=1000;n++){await round(n);if(n%100===0)await memory(n);}
+    }else for(let n=-2;n<20;n++)await round(n);
+    return;
+  }
   if (mode==='retention') {
     await measure('initial',-1,contracts);
     for (let n=1;n<=1000;n++) {
@@ -206,13 +363,13 @@ async function session(i) {
   await memory(rounds);
 }
 (async()=>{
-  server.listen(17436,host);
+  server.listen(port+1,host);
   for(let i=0;i<60;i++) {
     try { if((await fetch('http://'+host+':'+port+'/')).status===404) break; } catch {}
     await sleep(250);
   }
   browser = await chromium.launch({channel:'chrome',headless:true});
-  await Promise.all(Array.from({length:['baseline','candidate'].includes(mode)?5:1},(_,i)=>session(i)));
+  await Promise.all(Array.from({length:['baseline','candidate','relationships'].includes(mode)?5:1},(_,i)=>session(i)));
   for(const name of new Set(samples.map(s=>s.name))) {
     const times=samples.filter(s=>s.name===name).map(s=>s.ms).sort((a,b)=>a-b);
     console.log(name,times.length,times[Math.ceil(times.length*.95)-1]);
