@@ -2,11 +2,11 @@
 
 If a page expires after a projection repair or server restart, choose **Restart from the first page**. If another user changes a record or publishes a form while you edit, use **Reload and compare**. Review renamed, removed and incompatible fields before choosing **Reapply**. An interrupted save may have committed. Refresh and check history before retrying.
 
-Developers can read the [JRIApp architecture evaluation](archive-jriapp-evaluation.md), [framework integration guide](archive-framework.md) and [verification report](archive-verification/README.md).
+Developers can read the [JRIApp architecture evaluation](archive-jriapp-evaluation.md), [framework integration guide](archive-framework.md) and [latest demo verification report](archive-demo-verification/README.md). The [earlier framework benchmarks](archive-verification/README.md) cover a separate build.
 
 [Open the illustrated archive guide](archive.html) to follow a sample contract through linked cases, revision history and form changes.
 
-Open **Archive** in the top menu. On a phone, use **Archive section** to switch lists and scroll the table sideways to reach the actions. These examples use the sample archive.
+Open **Archive** in the top menu. On a phone, use **Browse archive** to switch lists and scroll the table sideways to reach the actions. These examples use the sample archive.
 
 ## Browse a large list
 
@@ -107,14 +107,16 @@ Choose **Index** for each field in a draft. **B-tree** supports sorting and exac
 
 ## Guided datasets
 
-The local presenter can opt into simulated roles and diagnostics with the Development settings `Archive__SimulateRoles=true` and `Archive__Inspector=true`. Both default to off. This is a local simulation with shared record visibility. It does not authenticate anyone.
+The Development settings `Archive__SimulateRoles=true` and `Archive__Inspector=true` enable the role selector and JRIAPP inspector independently. Both default to off. The worker dashboard is available in Development independently of the inspector. With simulated roles enabled, choose Administrator to see it. All roles share record visibility and the simulation provides no authentication.
 
 For a repeatable demonstration use a dedicated local Docker database. From the repository root in PowerShell 7 with the local postgres container and nsm administrator run
 
 ```powershell
-$db = 'jriapp_archive_demo_270102'
-docker exec postgres createdb -U nsm $db
+$db = 'jriapp_archive_demo_' + [DateTime]::UtcNow.ToString('yyyyMMddHHmmssfff')
 $tool = './RIAPP.DataService.Tests/ArchiveDemo.ps1'
+if (Test-Path -LiteralPath "Application/App_Data/Archive/$db") { throw 'Choose a fresh fixture name.' }
+docker exec postgres createdb -U nsm $db
+if ($LASTEXITCODE -ne 0) { throw 'Database creation failed. Stop before initialization.' }
 & $tool -Database $db -Profile Business
 & $tool -Database $db -Profile Business -Action Initialize -ConfirmDatabase $db
 & $tool -Database $db -Profile Business -Action Verify
@@ -123,7 +125,9 @@ $env:ConnectionStrings__DBConnectionStringADW = $cs.Replace('jriapp-demo-db',$db
 dotnet run --project Application
 ```
 
-Start the client in another shell as usual. On /archive open **Try a scenario** and choose **Follow a shared contract**. The first relationship opens the exact shared record. Use **Contained in** to check both parents. Business also includes an invoice review context with one correction, a restored contract and a cycle. The guide is available only in Development on prepared fixtures. Opening it makes no changes.
+Keep the generated database name for later maintenance. Initialize requires a new fixture with no existing `Application/App_Data/Archive/<database>` directory. Dropping a database leaves its files on disk. If the directory already exists, generate a fresh name and preserve the old files. Use Reset only for an existing database with a matching ownership marker.
+
+Start the client in another shell as usual. On /archive open **Try a scenario** and choose **Follow a shared contract**. From A-01, open **contains** and select D-2027-002. Use **Contained in** to check both parents. Business also includes an invoice review context with one correction, a restored contract and a cycle. The guide is available only in Development on prepared fixtures. Opening it makes no changes.
 
 Stop the host and its worker before maintenance. Use Reset instead of Initialize to replace the two archive schemas on the marked fixture. This removes your archive edits. Reload open tabs afterwards. Verify checks a freshly prepared profile. Small is the default with 72 records. Business has 5,000, Large has 100,000 and Stress has a million. Allow roughly 1 GB for Large and 10 GB for Stress plus temporary and WAL space. To interrupt use Ctrl+C, wait for the Docker session to exit and run Reset. Remove the connection override from the shell when returning to the sales demo.
 
@@ -144,7 +148,15 @@ See [collection maintenance](archive-framework.md#collection-maintenance) to che
 
 The catalog uses `/api/archive-schema`. Each navigation uses `/api/archive/{navigationId}`. The server assigns record IDs.
 
-The optional substring index needs the PostgreSQL `pg_trgm` extension. Full text uses the `simple` configuration. The hosted worker processes 500 records per batch. For an administrative rebuild with no draft, POST to `/api/archive-schema/jobs/{entityId}/repair` and poll the corresponding `status` action. A finished repair returns to Idle. The previous projection remains active until the replacement passes verification.
+The optional substring index needs the PostgreSQL `pg_trgm` extension. Full text uses the `simple` configuration. The hosted worker processes up to 500 records per scan batch.
+
+### Repair through the API
+
+Choose a published entity with no draft or existing job. When role simulation is enabled, send `X-Archive-Persona: Administrator` on every job request, including status. A request without that header defaults to Reader.
+
+1. Generate a fresh UUID for the repair. Send `POST /api/archive-schema/jobs/{entityId}/repair?expected={uuid}` and keep the returned job token and generation.
+2. Poll `POST /api/archive-schema/jobs/{entityId}/status`. Status reads require no token. The previous projection stays active until verification succeeds. A completed repair activates the new generation and returns to Idle.
+3. To pause Scanning or Indexing, send `POST /api/archive-schema/jobs/{entityId}/cancel?expected={token}`. To continue a Paused or Failed job, address the cause and send `POST /api/archive-schema/jobs/{entityId}/resume?expected={token}`. Use the current job token for both commands. On HTTP 409, refresh status and review the job before retrying.
 
 The worker subscribes to `ArchiveWorkAvailable` before draining existing work at startup. Each successful archive transaction sends one local notification after commit. A capacity-one mailbox combines bursts, so one wake-up checks all outstanding jobs. Delivery failure leaves the committed response intact. Reads and rolled-back changes send no signal.
 

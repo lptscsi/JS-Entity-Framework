@@ -80,7 +80,7 @@ footer{padding:28px 0 42px;font-size:15px}
 <body id="top">
 <header>
 <div class="brand"><svg viewBox="0 0 40 36" aria-hidden="true"><rect x="1" y="7" width="38" height="28" rx="3" fill="#123b38"/><path d="M5 8V1H18L22 5H35V8" fill="#ba4d26"/><path d="M6 13H34M15 20H25" stroke="#ffcb6b" stroke-width="3"/></svg> JRIAPP / Archive</div>
-<nav aria-label="Chapters"><a href="#browse">Find a record</a><a href="#relationships">Relationships</a><a href="#history">History</a><a href="#forms">Forms</a><a href="#inside">How it runs</a><a href="#worker">Background worker</a></nav>
+<nav aria-label="Chapters"><a href="#terms">Key terms</a><a href="#browse">Find a record</a><a href="#relationships">Relationships</a><a href="#history">History</a><a href="#forms">Forms</a><a href="#inside">How it runs</a><a href="#worker">Background worker</a></nav>
 <button id="print" type="button">Print / PDF</button>
 </header>
 <main>
@@ -127,6 +127,35 @@ footer{padding:28px 0 42px;font-size:15px}
 <figcaption>01 / Selected links from the sample data</figcaption>
 </figure>
 </div>
+<section id="terms" aria-labelledby="terms-title">
+<article>
+<div class="eyebrow">Key terms &nbsp; / &nbsp; One contract</div>
+<h2 id="terms-title">What changed?</h2>
+<p class="lead">Imagine opening D-2027-002 and seeing a new Currency field. Did someone edit this contract, or did the form change for everyone?</p>
+<h3>Revision · What did someone save?</h3>
+<p>A <b>record</b> is one item, such as this contract. Its <b>revision</b> counts saves to that item. If you correct the title, r1 becomes r2. History keeps a <b>snapshot</b> of each revision, including its values, the form it used and any file reference. Restoring r1 creates another revision, so you can still see the intervening edits.</p>
+<h3 id="draft">Draft · What might change for everyone?</h3>
+<p>The <b>schema</b> defines the fields and rules for a whole type of record. A <b>schema draft</b> is a saved proposal to change those rules. An administrator can add Currency and try a default of RUB. Everyone else keeps using the published form, v1, while the administrator reviews the proposal.</p>
+<p><b>Preview</b> checks how the proposed form would handle existing records. <b>Publish</b> makes the reviewed form v2 available to everyone. An editor’s <b>record draft</b> is different. It holds unsaved changes to just the open record.</p>
+</article>
+<figure>
+<h3 id="generation">Generation · Which data does search use?</h3>
+<p>To avoid reading the entire history every time you search, the archive prepares a searchable row for each contract. It applies the form’s rules to the latest saved values. This derived view is the <b>projection</b>. Each time the archive builds a fresh set of these rows, it assigns that set a <b>generation</b> number. You can see the number even while the set is still being built.</p>
+<p>While you search the <b>active generation</b>, a background worker can build another set alongside it. If the administrator publishes the draft, the archive switches the form and the searchable rows together. A <b>repair</b> rebuilds the rows using the same published form.</p>
+<table aria-label="Changes to one contract during publication and repair">
+<thead><tr><th scope="col">Action</th><th scope="col">Saved record</th><th scope="col">Live form</th><th scope="col">Active generation</th></tr></thead>
+<tbody>
+<tr><th scope="row">Open contract</th><td>r1</td><td>v1</td><td>12</td></tr>
+<tr><th scope="row">Preview Currency</th><td>r1</td><td>v1</td><td>12</td></tr>
+<tr><th scope="row">Publish form</th><td>r1</td><td><b>v2</b></td><td><b>13</b></td></tr>
+<tr><th scope="row">Edit title</th><td><b>r2</b></td><td>v2</td><td>13</td></tr>
+<tr><th scope="row">Finish repair</th><td>r2</td><td>v2</td><td><b>14</b></td></tr>
+</tbody>
+</table>
+<figcaption>Illustrative numbers. Bold entries changed in that step. Generation numbers can skip.</figcaption>
+<p class="note"><b>Why Currency shows RUB at r1.</b> The new form supplies the default when you read the contract. History still shows exactly what was saved under v1. The next edit saves the record using v2.</p>
+</figure>
+</section>
 <section id="browse" class="flip">
 <article>
 <div class="eyebrow">01 &nbsp; / &nbsp; Navigation</div>
@@ -164,6 +193,9 @@ footer{padding:28px 0 42px;font-size:15px}
 <article>
 <div class="eyebrow">01A &nbsp; / &nbsp; Record links</div>
 <h2>One contract, two cases</h2>
+<details><summary>What are a type, a link and an inverse name?</summary>
+<p>An <b>entity definition</b> describes a kind of record, such as Case or Contract. A <b>relationship definition</b> says which kinds can connect. A <b>link</b> connects two actual records. For example, case A-01 contains contract D-2027-002.</p>
+<p>The case is the <b>source</b> and the contract is the <b>target</b>. From the contract, <b>Contained in</b> is the <b>inverse name</b> for that same link. A second case adds a second link to the same contract. Unlinking one case leaves the other link and the contract intact.</p></details>
 <p>Open <strong>Advanced search</strong>, choose <strong>All visible types</strong> and search for D-2027-002 in contracts. Select the ID to see the details drawer. Switch between the table, tree and record graph to inspect the same contract.</p>
 <p>For more than 100 children the tree opens a scrollable collection. Choose <b>Open collection</b> for smaller groups. Use <b>Last</b> to jump straight to the end or filter by an indexed field. The graph shows large relationships as groups.</p>
 <p>Open <b>Record tree</b> from a record table. Select the first case and expand <b>To Договор · contains</b>. Select the second contract, <code>D-2027-002</code>.</p>
@@ -240,6 +272,9 @@ footer{padding:28px 0 42px;font-size:15px}
 <article>
 <div class="eyebrow">03 &nbsp; / &nbsp; Form versions</div>
 <h2>Change the form for every contract</h2>
+<details><summary>How can I tell a rename from a new field?</summary>
+<p>Each field has a <b>stable ID</b> that stays with it when its name changes. Rename Reference in place and the archive can still find the old value. Deleting the field and adding another with the same name gives the new field a different ID.</p>
+<p>A <b>default</b> supplies a value when one is missing. If the new form requires a contractor and there is no value or default, the archive needs a <b>correction</b>. An <b>upgrade</b> saves a record under the current form once its values meet the rules. Some records can upgrade without manual corrections.</p></details>
 <p>A <b>schema</b> describes the fields on a form and the rules for filling them in. A new form version can change how thousands of records appear while preserving their original values.</p>
 <h3>Try a rename in a practice archive</h3>
 <ol>
@@ -307,6 +342,14 @@ footer{padding:28px 0 42px;font-size:15px}
 <article>
 <div class="eyebrow">05 &nbsp; / &nbsp; Background worker</div>
 <h2>Who starts the work?</h2>
+<details id="worker-terms"><summary>How do I read the worker dashboard?</summary>
+<p>A <b>job</b> is a saved request to prepare a <a href="#generation">generation</a>. The <b>worker</b> runs in the API process and can keep working after you close the browser. During <b>Scanning</b> it reads records in groups called <b>batches</b>. During <b>Indexing</b> it builds structures that help the database find and sort records quickly.</p>
+<p>The <b>checkpoint</b> is the last record ID reached in the scan. <b>Processed</b> counts rows scanned. For example, after a batch of 500, the checkpoint identifies the last of those records so a restarted worker knows where to continue. An unknown total means the final count is still pending.</p>
+<p><b>Pending</b> counts records the worker needs to revisit because someone saved changes during the build. If you edit an early contract after the worker passes it, the worker can pick up your edit without starting over. It checks for outstanding changes before switching generations.</p>
+<p>The <b>heartbeat</b> is the last progress signal recorded for this job. <b>Last poll</b> tells you when this API process checked for work. A recent poll can coexist with an old heartbeat on a paused job. Check the stage before assuming the worker is stuck.</p>
+<p><b>Ready</b> on a draft means you can review it. Readers still see the previously published form until you publish. A successful repair switches automatically. <b>Idle</b> means there is no current projection job for that type. Collection counts and endpoint history have their own progress indicators.</p></details>
+<details><summary>Why are there separate relationship checkpoints?</summary>
+<p><b>Collection counts</b> tell you how many visible records a relationship leads to from each side. <b>Endpoint history</b> helps either record find the events for its links. These tasks work through link IDs separately from the contract scan. Their checkpoints can differ, and counts may be temporarily unavailable while they rebuild.</p></details>
 <p class="lead">Suppose you add a required Contractor field. Before you publish, the archive checks every contract and tells you how many need a name. You can close the browser while it works.</p>
 <h3>The backend starts the worker</h3>
 <p>When ASP.NET Core starts, <code>ArchiveWorker</code> subscribes to <code>ArchiveWorkAvailable</code> and checks PostgreSQL for unfinished jobs. Each successful archive transaction signals the worker after commit. Several saves can share one wake-up because PostgreSQL holds the jobs and progress.</p>
@@ -316,10 +359,11 @@ footer{padding:28px 0 42px;font-size:15px}
 <details><summary>Which request does what?</summary>
 <p><code>POST /api/archive-schema/drafts</code> saves the definition. Editing or discarding a draft retires its previous job. Preview then uses <code>POST /api/archive-schema/jobs/{entityId}/start</code> with the draft token.</p>
 <p>While scanning or indexing, the browser requests <code>status</code> about every 900 ms. Closing Preview stops those checks. The worker has its own schedule.</p>
-<p>With no draft, an administrator can use <code>POST /api/archive-schema/jobs/{entityId}/repair</code> to rebuild the published view from saved records.</p></details>
+<p>For a published entity with no draft or job, choose <b>Repair projection</b> in the Development worker dashboard. The equivalent request is <code>POST /api/archive-schema/jobs/{entityId}/repair?expected={uuid}</code> with a fresh UUID. When simulating roles, send <code>X-Archive-Persona: Administrator</code> on all job requests.</p></details>
 <details><summary>How does the worker choose a job?</summary>
 <p>Each pass tries to obtain PostgreSQL advisory lock <code>20270102</code>. Only one worker at a time can hold it. The worker selects the eligible job with the oldest heartbeat. It considers Scanning, Indexing and any Ready job with pending edits.</p>
-<p>After one step the worker releases the lock and checks again immediately. If the lock is busy or there is no work, it waits for a signal or a 15-second timeout. The timeout catches missed notifications and writes from other processes. If a work attempt fails, the worker logs the error and retries after 30 seconds.</p></details>
+<p>After a step the worker releases the lock and checks again, optionally after a Development delay. If the lock is busy or there is no work, it waits for a signal or a 15-second timeout. The timeout catches missed notifications and writes from other processes.</p>
+<p>If the worker cannot poll, it logs the error and waits 30 seconds before trying again. A projection marked <b>Failed</b> stays stopped. Correct the cause and choose <b>Resume</b> to continue from the checkpoint and repeat indexing.</p></details>
 </article>
 <figure>
 <div class="diagram">

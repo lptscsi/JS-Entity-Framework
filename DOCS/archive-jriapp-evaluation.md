@@ -1,6 +1,6 @@
 # Evaluating JRIApp for the archive
 
-Assessment of revision `66d42ed`. This document evaluates the existing demo and the case for continuing its architecture. The [integration guide](archive-framework.md) covers implementation details.
+Updated for revision `52979c1` after the five archive demo milestones. The original assessment covered `66d42ed`. The [integration guide](archive-framework.md) covers implementation details.
 
 ## Decision
 
@@ -20,6 +20,14 @@ The case is weaker for a read-only archive with fixed fields. For that product, 
 | Publish a form, rebuild data or inspect history | The host can share the service context | Dedicated commands, immutable versions, historical labels, worker checkpoints and recovery |
 
 The [Angular archive service](../ClientApp/projects/client-app/src/app/archive/archive.service.ts) shows the split. It initializes separate catalog, live and historical contexts. It uses `openChildren` and `openResult` for browsing and submits the selected result or catalog set. The [controller](../Application/Controllers/ArchiveController.cs) exposes separate routes for drafts, publication, jobs, inspection, upgrades, documents and history.
+
+## What the expanded demo demonstrates
+
+**Keep the shared editing pipeline.** Common field changes and CSV creates reuse runtime descriptors, validation and change tracking. In the [batch exercise](archive-demo-verification/04-showcase/phase-3.md), a stale middle row rolled back all three edits. A separate 21-record save committed in groups of 20 and one. The archive UI still owns transaction boundaries, progress reporting and recovery from uncertain submissions.
+
+**Keep the query extension opt-in.** The archive resolves stable field IDs, validates nested conditions and chooses indexed sort fields. The provider handles composite paging. The archive inspector makes the resulting queries and submitted flags visible without enabling global framework tracing.
+
+**Keep file and job lifecycles in the archive.** Uploads, ZIP downloads, schema publication and worker recovery have independent storage and retry rules. The [demo walkthrough](archive-demo-verification/README.md) verified file restoration and checkpoint recovery across restarts. The performance figures later in this document come from the earlier framework comparison.
 
 ## Two changes that test the design
 
@@ -70,7 +78,7 @@ A scoped result also has a lifetime. Closing a branch must release it, and an ed
 
 1. **Keep the current division of responsibility.** Use JRIApp where an operation needs runtime metadata, tracked edits or association-aware pages. Use explicit endpoints for operations with their own commands, lifecycle or historical semantics.
 2. **Require evidence before extending the framework.** Demonstrate a second consumer or independent mapping, preserve existing client behavior and test the complete HTTP path from metadata through query and save. Retain the shared-contract and concurrent-publication scenarios.
-3. **Treat production readiness as a separate decision.** The demo uses a single identity. Before multi-user deployment, verify permission isolation for metadata, record visibility, counters, cursors and historical links. Measure write contention, rebuild duration and storage growth under sustained load. The [scalability decision](adr/0001-archive-scalability.md) documents the projection trade-offs.
+3. **Treat production readiness as a separate decision.** The default host uses a demo identity. Development can simulate four roles with different write permissions and shared record visibility. Before multi-user deployment, authenticate users and verify permission isolation for metadata, record visibility, counters, cursors and historical links. Measure write contention, rebuild duration and storage growth under sustained load. The [scalability decision](adr/0001-archive-scalability.md) documents the projection trade-offs.
 4. **Revisit the choice if maintenance becomes the bottleneck.** Track time spent changing shared framework code for archive-only features and investigate repeated regressions in other consumers. If replacement becomes plausible, prototype one contract list, one related collection and one conflicting edit using direct HTTP. Hold SQL, fixtures, UI and concurrency constant. Compare rendered p95, request bytes, retained memory, implementation effort and recovery correctness.
 
 A replacement should preserve the current correctness checks and meet the existing performance budgets while demonstrating a meaningful reduction in maintenance burden. The repository currently has no controlled comparison or engineering-cost data that establishes that benefit.

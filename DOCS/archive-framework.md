@@ -24,11 +24,25 @@ try {
 
 Open a fresh query for each result. Keep the result alive while displaying or editing rows. Set page to `{cursor, direction: 'forward'}` or use the previous token with backward. Preserve search, relationship scope, generation, filters and order across requests. Start at offset zero when criteria change. Archive limits are 1 to 100 rows and offsets through 10000. Use `context.openChildren(association.name, parent, configure)` with a callback setting the relationship extensions and page. Identical concurrent reads share a result. One owner should dispose it. See [the archive consumer](../ClientApp/projects/client-app/src/app/archive/archive.service.ts).
 
+## Advanced search and composite paging
+
+The [search component](../ClientApp/projects/client-app/src/app/archive/archive-search.component.ts) stores named searches in browser local storage. It sends a version 1 query in `extensions.advanced` for the current page scope. Cross-type searches open a separate result for each visible type. Preserve the existing flat filters for callers that omit the advanced query.
+
+[ArchiveQuery](../RIAppDemo.BLL/DataServices/Archive/ArchiveQuery.cs) resolves stable field IDs against the published definition and validates the operators and typed values. The query accepts up to 20 conditions across three levels and up to three distinct B-tree sort fields. The archive passes the resolved order to `PageMapping.Order`. The [PostgreSQL provider](../RIAPP.DataService.PostgreSQL/PostgresPageProvider.cs) uses the ordered values and record key to continue through ties. Changing the filter or order requires a fresh first page.
+
 ## Edit a page
 
 Use `result.set.beginRow(row)` for existing rows or `result.set.createWithDefaults({SchemaRevision: revision})` for a new record. Only fields carrying allowClientDefault accept initialization. Assign editable properties, then call validateRow and commitRow. Read fieldErrors(row, name) for validation messages. cancelRow abandons the current edit. deleteRow stages removal. Await result.submit() for this result alone. result.rejectChanges() discards the journal. Keep a separate draft by stable field ID before leaving the page or refreshing. Reload stale siblings and review needsReview before discarding edits.
 
 ServiceFailure exposes code and details including fieldPath, set and rowKey when supplied. A handled submit-error event still rejects the scoped promise. Never automatically replay writes after conflicts or transport failures. Existing load(), ChildDataView and context.submitChanges() retain their behavior. Use the context's ordinary sets for atomic multi-set submission.
+
+## Batches, inspection and files
+
+The [batch dialog](../ClientApp/projects/client-app/src/app/archive/batch.component.ts) previews explicit selections on one page. Common edits and CSV creates use the page journal through `ArchiveService.submitRows`. The server caps a change set at 20 rows. A stale revision rolls back that transaction. The client stops submitting later groups and keeps the earlier results visible. Reload before retrying uncertain writes. Each membership change uses a separate junction result. Upgrades and restores use the dedicated upgrade command.
+
+The [inspector](../ClientApp/projects/client-app/src/app/archive/archive-inspector.ts) wraps the archive HTTP client and records validation and submit events in memory. Enable it with `Archive__Inspector=true` in Development. Its 100-event history clears when identity or navigation changes. Requests made directly with `fetch`, including attachment transfers, bypass this adapter.
+
+[Document operations](../RIAppDemo.BLL/DataServices/Archive/ArchiveAttachments.cs) associate immutable file references with record revisions. Uploads check the record and schema revisions. History and restore preserve the reference for each snapshot. Use the controller's document and bundle routes for file bytes. See the [installation and file setup](archive.md#find-and-edit-one-contract) before testing replacement or restore.
 
 ## Server and deployment
 
