@@ -16,9 +16,11 @@ public partial class ArchiveService
 {
     /// <summary>Describes a page's search, relationship direction, cursor and expected schema and generation.</summary>
     private record Scope(string Search="", int Link=0, Guid? Parent=null, bool Incoming=false,
-        string Cursor=null, bool Back=false, int Generation=0, int? Offset=null, int Schema=0,string Field=null);
+        string Cursor=null, bool Back=false, int Generation=0, int? Offset=null, int Schema=0,string Field=null,
+        string Match=null,string Through=null,bool Counts=false,Guid? Anchor=null);
     internal sealed record ArchiveInput(string Search="", int Link=0, Guid? Parent=null, bool Incoming=false,
-        int Generation=0, int Schema=0, string Field=null);
+        int Generation=0, int Schema=0, string Field=null,bool Last=false,string Match=null,string Through=null,
+        bool Counts=false, Guid? Anchor=null);
 
     private Scope ReadScope(QueryRequest request, string legacy)
     {
@@ -35,8 +37,11 @@ public partial class ArchiveService
             (input.Link == 0) != (input.Parent == null) || input.Incoming && input.Link == 0 ||
             input.Link != 0 && (HistoricalEntity != 0 || links.ContainsKey(request.dbSetName)))
             throw new ArgumentException("Invalid relationship scope.");
+        if(input.Last && (input.Link==0 || request.page.cursor!=null || request.page.offset!=null))
+            throw new ArgumentException("Last requires an unpositioned branch.");
         return new Scope(input.Search,input.Link,input.Parent,input.Incoming,request.page.cursor,
-            request.page.direction=="backward",input.Generation,request.page.offset,input.Schema,input.Field);
+            input.Last || request.page.direction=="backward",input.Generation,request.page.offset,input.Schema,input.Field,
+            input.Match,input.Through,input.Counts,input.Anchor);
     }
     /// <summary>Binds a sort value and record ID to the query context and traversal direction.</summary>
     private record Boundary(string Context,string Id,string Value,bool Back);
@@ -104,9 +109,33 @@ public partial class ArchiveService
     /// Loads a bounded sample of related IDs for every visible record in one query, including creator
     /// labels.
     /// </summary>
-    private async Task<List<object>> Summaries(ArchiveSession s,int entity,Guid[] ids)
+    private async Task<List<object>> Summaries(ArchiveSession s,int entity,Guid[] ids,bool counts)
     {
         if(ids.Length==0)return [];
+        if(counts && await s.Number("""SELECT (to_regclass('"entity-data".collection_state') IS NOT NULL)::int""")==1)
+            return await s.Query("""
+                WITH directions AS (
+                  SELECT id,false incoming,target_id other,relation FROM "entity-schema"."entity-link"
+                  WHERE navigation_id=$1 AND source_id=$2 AND NOT retired
+                  UNION ALL
+                  SELECT id,true,source_id,relation FROM "entity-schema"."entity-link"
+                  WHERE navigation_id=$1 AND target_id=$2 AND NOT retired
+                )
+                SELECT p.id,d.id,d.incoming,s.child,s.label,CASE WHEN st.ready THEN b.total END
+                FROM unnest($3::uuid[]) p(id) CROSS JOIN directions d CROSS JOIN "entity-data".collection_state st
+                LEFT JOIN "entity-data".branch_count b ON (b.epoch,b.link_id,b.incoming,b.parent)=(st.epoch,d.id,d.incoming,p.id)
+                LEFT JOIN LATERAL (
+                   SELECT e.target_id child,c.label FROM "entity-data"."record-link" e
+                   JOIN "entity-schema".entity t ON t.id=d.other
+                   JOIN "entity-data"."store-current" c ON (c.entity_id,c.generation,c.record_id)=(t.id,t.generation,e.target_id)
+                   WHERE d.relation='created-by' AND NOT d.incoming AND NOT e.deleted AND e.link_id=d.id
+                     AND e.source_id=p.id AND NOT c.deleted AND c.status<>'Correction'
+                   ORDER BY e.target_id LIMIT 3
+                ) s ON true
+                WHERE NOT st.ready OR b.total>0
+                """,r=>(object)new {parent=r.GetGuid(0),link=r.GetInt32(1),incoming=r.GetBoolean(2),
+                    child=r.IsDBNull(3)?(Guid?)null:r.GetGuid(3),label=r.IsDBNull(4)?null:r.GetString(4),
+                    total=r.IsDBNull(5)?(long?)null:r.GetInt64(5)},NavigationId,entity,ids);
         return await s.Query("""
             WITH directions AS (
                SELECT id, false incoming,target_id other,relation FROM "entity-schema"."entity-link"
@@ -140,7 +169,7 @@ public partial class ArchiveService
         int size=request.pageSize;
         if (scope == null) throw new ArgumentException("Missing page scope.");
         long offset=scope.Offset??(long)request.pageIndex*size;
-        if(scope.Search==null || scope.Back && scope.Cursor==null || size is <1 or >100 || request.pageCount!=1 || request.pageIndex<0 || offset is <0 or >10000 ||
+        if(scope.Search==null || scope.Back && scope.Cursor==null && request.page==null || size is <1 or >100 || request.pageCount!=1 || request.pageIndex<0 || offset is <0 or >10000 ||
            (scope.Cursor!=null && offset!=0) || scope.Search.Length>200)
             throw new ArgumentException("Request one page of 1-100 rows. Use Next after 10,000 rows.");
         await using var connection=await Database.OpenConnectionAsync(Cancellation);
@@ -178,12 +207,40 @@ public partial class ArchiveService
             where=$"p.entity_id={kind} AND p.generation={generation} AND NOT p.deleted"+Relation(kind,scope,Param);
         }
         var baseScope=where;
+        if(scope.Anchor!=null && (scope.Link==0 || scope.Cursor!=null || scope.Back || offset!=0 ||
+            request.sortInfo?.SortItems.Any(x=>x.fieldName!="Id" || x.sortOrder==SortOrder.DESC)==true))
+            throw new ArgumentException("An anchor requires an ascending branch ID query.");
         var baseArgs=args.ToArray();
         if(!historic && entity!=null)where+=" AND p.status<>'Correction'";
-        if(scope.Search.Length>0)
+        // Drive ID seeks from the membership index, even when the last child is far
+        // from the end of the record table. Keep the correction probe independent.
+        var queueSource=source;
+        if(scope.Link!=0 && scope.Search.Length==0 && request.filterInfo?.FilterItems.Any()!=true &&
+            (request.sortInfo?.SortItems.FirstOrDefault()?.fieldName??"Id")=="Id")
+        {
+            var parentKey=scope.Incoming?"target_id":"source_id";
+            var childKey=scope.Incoming?"source_id":"target_id";
+            source=$"""
+                "entity-data"."record-link" membership
+                JOIN LATERAL (SELECT r.revision,r.schema_revision,r.document_id,r.attributes
+                    FROM "entity-data"."store-current" r WHERE r.entity_id={kind} AND r.generation={generation}
+                    AND r.record_id=membership.{childKey} AND NOT r.deleted AND r.status<>'Correction' OFFSET 0) child ON true
+                CROSS JOIN LATERAL (SELECT membership.{childKey} record_id,child.*) p
+                """;
+            where=$"membership.link_id={scope.Link} AND NOT membership.deleted AND membership.{parentKey}=$1";
+        }
+        if(scope.Match!=null && (scope.Link==0 || string.IsNullOrWhiteSpace(scope.Search) ||
+            scope.Match is not ("prefix" or "range" or "equals" or "id") ||
+            (scope.Match=="range")!=(scope.Through!=null) || scope.Through?.Length>40))
+            throw new ArgumentException("Invalid branch filter.");
+        if(scope.Match=="id")
+            where+=" AND p.record_id="+Param(ArchiveSession.RecordKey(Guid.Parse(scope.Search)));
+        else if(scope.Search.Length>0)
         {
             var term=Param(scope.Search.Trim());
             var target=link!=null?"concat_ws(' ',p.source_id,p.target_id)":historic?"lower(p.attributes::text)":"p.searchable";
+            if(scope.Match!=null && string.IsNullOrEmpty(scope.Field))
+                throw new ArgumentException("Choose an indexed field.");
             if(string.IsNullOrEmpty(scope.Field))
                 where+=$" AND (strpos({target},lower({term}))>0 OR p.record_id::text={term})";
             else
@@ -191,7 +248,17 @@ public partial class ArchiveService
                 var column=definition?.Columns.SingleOrDefault(c=>c.Field.fieldName==scope.Field)
                     ??throw new ArgumentException("Unknown search field.");
                 var (expr,dbType)=ArchiveIndex.Expression(column,"p.");
+                if(scope.Match!=null && ArchiveIndex.Policy(definition,column)!="btree")
+                    throw new ArgumentException("Choose a B-tree field.");
+                if(scope.Match=="range" && (column.Field.dataType!=DataType.Date ||
+                    !DateOnly.TryParseExact(scope.Search,"yyyy-MM-dd",out var start) ||
+                    !DateOnly.TryParseExact(scope.Through,"yyyy-MM-dd",out var end) || start>end))
+                    throw new ArgumentException("Choose an ordered date range.");
                 where+=" AND "+(ArchiveIndex.Policy(definition,column) switch {
+                    "btree" when scope.Match=="range"=>$"{expr} BETWEEN {term} AND {Param(scope.Through)}",
+                    "btree" when scope.Match=="prefix" && column.Field.dataType==DataType.String=>
+                        $"{expr} LIKE replace(replace(replace(lower({term}),'!','!!'),'%','!%'),'_','!_') || '%' ESCAPE '!'",
+                    "btree" when scope.Match=="prefix"=>throw new ArgumentException("Prefix requires text."),
                     "trigram" when scope.Search.Trim().Length>=3=>$"{expr} LIKE '%' || replace(replace(replace(lower({term}),'!','!!'),'%','!%'),'_','!_') || '%' ESCAPE '!'",
                     "trigram"=>throw new ArgumentException("Use at least three characters for substring search."),
                     "fulltext"=>$"to_tsvector('simple'::regconfig,{expr}) @@ plainto_tsquery('simple'::regconfig,{term})",
@@ -210,14 +277,27 @@ public partial class ArchiveService
             if(sort && policy!="btree")throw new ArgumentException("Choose a field with a B-tree index.");
             return ArchiveIndex.Expression(column,"p.");
         }
+        long? revision=null,visibleTotal=null;
+        if(scope.Link!=0 && await s.Number("""SELECT (to_regclass('"entity-data".collection_state') IS NOT NULL)::int""")==1)
+        {
+            var state=(await s.Query("""
+                SELECT s.revision,CASE WHEN s.ready THEN coalesce(b.total,0) END FROM "entity-data".collection_state s
+                LEFT JOIN "entity-data".branch_count b ON (b.epoch,b.link_id,b.incoming,b.parent)=(s.epoch,$1,$2,$3)
+                """,r=>(revision:r.GetInt64(0),total:r.IsDBNull(1)?(long?)null:r.GetInt64(1)),scope.Link,scope.Incoming,scope.Parent)).Single();
+            revision=state.revision;
+            visibleTotal=state.total;
+        }
+        if(scope.Anchor.HasValue)where+=" AND p.record_id>="+Param(ArchiveSession.RecordKey(scope.Anchor.Value));
         var context=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new {
+            revision,scope.Match,scope.Through,
             NavigationId,set,generation,historic,scope.Search,scope.Field,scope.Parent,scope.Incoming,scope.Link,
             request.filterInfo,request.sortInfo,size
         })));
         var boundary = scope.Cursor == null ? null : Decode(scope.Cursor, context, scope.Back);
         var cols=link==null?"p.schema_revision,p.document_id,p.attributes::text":"p.source_id,p.target_id";
         var mapping = new PageMapping(source, where, "p.record_id", "p.revision," + cols, Field,
-            id => link == null ? ArchiveSession.RecordKey(Guid.Parse(id)) : int.Parse(id), ArchiveSession.RecordKey);
+            id => link == null ? ArchiveSession.RecordKey(Guid.Parse(id)) : int.Parse(id), ArchiveSession.RecordKey,
+            AllowLast:scope.Link!=0 && request.page!=null);
         var provider = ServiceContainer.ServiceProvider is IKeyedServiceProvider registered
             ? registered.GetRequiredKeyedService<IPageProvider>((typeof(ArchiveService),"ReadRows"))
             : new RIAPP.DataService.PostgreSQL.PostgresPageProvider();
@@ -245,20 +325,20 @@ public partial class ArchiveService
             }, Cancellation);
         string Cursor(bool back)
         {
-            if(rows.Count==0 || !(back==scope.Back?more:scope.Cursor!=null||offset>0))return null;
+            if(rows.Count==0 || !(back==scope.Back?more:scope.Cursor!=null||offset>0||scope.Anchor!=null))return null;
             var edge=back?rows[0]:rows[^1];
             return Sign(new(context,edge.id.ToString(),edge.value,back));
         }
         bool records=entity!=null && !historic;
-        var related=records?await Summaries(s,kind,rows.Select(x=>(Guid)x.id).ToArray()):[];
-        var unresolved=records && await s.Number($"SELECT 1 FROM {source} WHERE {baseScope} AND p.status='Correction' LIMIT 1",baseArgs)==1;
+        var related=records?await Summaries(s,kind,rows.Select(x=>(Guid)x.id).ToArray(),scope.Counts):[];
+        var unresolved=records && await s.Number($"SELECT 1 FROM {queueSource} WHERE {baseScope} AND p.status='Correction' LIMIT 1",baseArgs)==1;
         var result = new QueryResult<Expando>(rows.Select(x=>x.row),total);
         if (request.page == null)
             result.extraInfo = new {generation,next=Cursor(false),previous=Cursor(true),related,unresolved};
         else
         {
             result.page = new PageBoundaries(Cursor(false), Cursor(true));
-            result.extensions = new {generation,related,unresolved};
+            result.extensions = new {generation,related,unresolved,revision,visibleTotal};
         }
         return result;
     }

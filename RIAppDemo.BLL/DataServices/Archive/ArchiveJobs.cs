@@ -267,7 +267,14 @@ public sealed partial class ArchiveSession
             {
                 var old=(await s.Query("""SELECT entity_id,generation FROM "entity-data".obsolete LIMIT 1""",
                     r=>(entity:r.GetInt32(0),gen:r.GetInt32(1)))).SingleOrDefault();
-                if(old.entity==0)return false;
+                if(old.entity==0)
+                {
+                    if(await s.Number("""SELECT (to_regprocedure('"entity-data".count_batch()') IS NOT NULL)::int""")==0)
+                        return false;
+                    if(await s.Number("""SELECT "entity-data".count_batch()::int""")==1)return true;
+                    return await s.Number("""SELECT (to_regprocedure('"entity-data".event_batch()') IS NOT NULL)::int""")==1
+                        && await s.Number("""SELECT "entity-data".event_batch()::int""")==1;
+                }
                 await s.DropIndexes(old.entity,old.gen);
                 if(await s.Number("""
                     WITH removed AS (DELETE FROM "entity-data"."store-current" WHERE entity_id=$1 AND generation=$2

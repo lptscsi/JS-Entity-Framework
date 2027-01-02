@@ -10,7 +10,7 @@ namespace RIAPP.DataService.Core.Types;
 /// <summary>Source, expressions and projection are trusted service mappings, never wire values.</summary>
 public sealed record PageMapping(string Source, string Predicate, string Key, string Columns,
     Func<string,bool,(string Sql,string Type)> Field, Func<string,object> ParseId,
-    Func<Guid,Guid>? ValidateGuid = null);
+    Func<Guid,Guid>? ValidateGuid = null, bool AllowLast = false);
 
 public sealed record SeekPoint(string Id, string? Value);
 public sealed record RowPage<T>(List<T> Rows, bool More, int? Total);

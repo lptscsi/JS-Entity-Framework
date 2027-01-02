@@ -19,7 +19,7 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
     public int NavigationId { get; set; }
     /// <summary>Disables type-wide caching because navigations and historical revisions have different fields.</summary>
     protected override bool ShareMetadata => false;
-    protected override string[] Capabilities => ["queryPage", "typedExtensions", "lazyAssociations", "structuredErrors"];
+    protected override string[] Capabilities => ["collections", "queryPage", "typedExtensions", "lazyAssociations", "structuredErrors"];
     private string version;
     public override string MetadataVersion => version;
     /// <summary>Pairs a stable entity identity with the definition selected for this request.</summary>
@@ -106,8 +106,8 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
         });
 
     /// <summary>Reads a page of record and relationship changes for the active navigation.</summary>
-    public Task<object> History(int entity,Guid id,int offset) =>
-        ReadWith(s => s.History(NavigationId,entity,id,offset));
+    public Task<object> History(int entity,Guid id,int offset,long? before=null,bool lazy=false) =>
+        ReadWith(s => s.History(NavigationId,entity,id,offset,before,lazy));
 
     /// <summary>Projects one snapshot for correction or restore, or pages the correction and deletion queues.</summary>
     public Task<List<object>> Inspect(int entity,bool deleted,Guid? id,int revision,Guid? after=null,string search="",int link=0,Guid? parent=null,bool incoming=false) =>

@@ -265,3 +265,181 @@ CREATE TRIGGER immutable BEFORE UPDATE OR DELETE ON "entity-data"."store-version
 CREATE TRIGGER immutable BEFORE UPDATE OR DELETE ON "entity-data"."edge-version" FOR EACH ROW EXECUTE FUNCTION "entity-data".immutable();
 
 COMMIT;
+
+-- Archive collections upgrade v1. Also safe to run on an existing archive.
+BEGIN;
+SELECT pg_advisory_xact_lock(20270101);
+SET LOCAL search_path = "entity-data", "entity-schema", public;
+
+CREATE TABLE collection_state (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    epoch bigint NOT NULL DEFAULT 1,
+    checkpoint integer NOT NULL DEFAULT 0,
+    ready boolean NOT NULL,
+    revision bigint NOT NULL DEFAULT 1
+);
+INSERT INTO collection_state(ready) SELECT NOT EXISTS (SELECT FROM "record-link");
+
+CREATE TABLE branch_count (
+    epoch bigint NOT NULL, link_id integer NOT NULL, incoming boolean NOT NULL,
+    parent uuid NOT NULL, total bigint NOT NULL CHECK (total>=0),
+    PRIMARY KEY(epoch,link_id,incoming,parent)
+);
+
+-- A definition belongs to exactly one navigation. Visibility in this demo is global.
+CREATE VIEW visible_memberships AS
+SELECT l.id,l.link_id,b.incoming,b.parent
+FROM "record-link" l
+CROSS JOIN LATERAL (VALUES (false,l.source_id,l.target_type,l.target_id),
+                           (true,l.target_id,l.source_type,l.source_id)) b(incoming,parent,kind,child)
+JOIN entity e ON e.id=b.kind
+JOIN "store-current" c ON (c.entity_id,c.generation,c.record_id)=(b.kind,e.generation,b.child)
+WHERE NOT l.deleted AND NOT c.deleted AND c.status<>'Correction';
+
+CREATE FUNCTION reset_counts() RETURNS void LANGUAGE sql SET search_path="entity-data" AS $$
+ UPDATE collection_state SET epoch=epoch+1,checkpoint=0,ready=false,revision=revision+1
+$$;
+
+CREATE FUNCTION reconcile_counts() RETURNS boolean LANGUAGE plpgsql
+SET search_path="entity-data","entity-schema" AS $$
+BEGIN
+ IF EXISTS (
+    SELECT FROM (SELECT link_id,incoming,parent,count(*) n FROM visible_memberships GROUP BY 1,2,3) actual
+    FULL JOIN (SELECT link_id,incoming,parent,total FROM branch_count JOIN collection_state USING(epoch)
+               WHERE total>0) stored USING(link_id,incoming,parent)
+    WHERE n IS DISTINCT FROM total
+ ) AND (SELECT ready FROM collection_state) THEN
+   PERFORM reset_counts();
+   RETURN false;
+ END IF;
+ RETURN true;
+END $$;
+
+CREATE FUNCTION count_edge() RETURNS trigger LANGUAGE plpgsql
+SET search_path="entity-data","entity-schema" AS $$
+DECLARE state collection_state%ROWTYPE; b record;
+BEGIN
+ UPDATE collection_state SET revision=revision+1 RETURNING * INTO state;
+ -- The worker owns unscanned IDs. Already scanned IDs receive the same deltas as live counts.
+ IF NOT state.ready AND NEW.id>state.checkpoint THEN RETURN NULL; END IF;
+ IF TG_OP='UPDATE' AND NOT OLD.deleted THEN
+   FOR b IN SELECT x.* FROM (VALUES (false,OLD.source_id,OLD.target_type,OLD.target_id),
+                                    (true,OLD.target_id,OLD.source_type,OLD.source_id)) x(incoming,parent,kind,child)
+     JOIN entity e ON e.id=x.kind
+     JOIN "store-current" c ON (c.entity_id,c.generation,c.record_id)=(x.kind,e.generation,x.child)
+     WHERE NOT c.deleted AND c.status<>'Correction'
+   LOOP
+     UPDATE branch_count SET total=total-1 WHERE epoch=state.epoch AND link_id=OLD.link_id
+       AND incoming=b.incoming AND parent=b.parent;
+     IF NOT FOUND THEN RAISE EXCEPTION 'Missing relationship counter'; END IF;
+   END LOOP;
+ END IF;
+ IF NOT NEW.deleted THEN
+   INSERT INTO branch_count SELECT state.epoch,link_id,incoming,parent,1
+     FROM visible_memberships WHERE id=NEW.id
+   ON CONFLICT(epoch,link_id,incoming,parent) DO UPDATE SET total=branch_count.total+1;
+ END IF;
+ RETURN NULL;
+END $$;
+CREATE TRIGGER update_counts AFTER INSERT OR UPDATE ON "record-link"
+ FOR EACH ROW EXECUTE FUNCTION count_edge();
+
+CREATE FUNCTION invalidate_counts() RETURNS trigger LANGUAGE plpgsql
+SET search_path="entity-data","entity-schema" AS $$
+BEGIN
+ IF TG_TABLE_NAME='entity' THEN
+   PERFORM reset_counts();
+ ELSIF EXISTS(SELECT FROM entity WHERE id=NEW.entity_id AND generation=NEW.generation) THEN
+   IF TG_OP='INSERT' THEN
+     IF EXISTS (SELECT FROM "record-link" WHERE NOT deleted AND source_type=NEW.entity_id AND source_id=NEW.record_id)
+        OR EXISTS (SELECT FROM "record-link" WHERE NOT deleted AND target_type=NEW.entity_id AND target_id=NEW.record_id)
+     THEN PERFORM reset_counts(); END IF;
+   ELSIF (OLD.deleted OR OLD.issues<>'[]') IS DISTINCT FROM (NEW.deleted OR NEW.issues<>'[]') THEN
+     PERFORM reset_counts();
+   ELSE
+     UPDATE collection_state SET revision=revision+1;
+   END IF;
+ END IF;
+ RETURN NULL;
+END $$;
+CREATE TRIGGER generation_counts AFTER UPDATE OF generation ON entity
+ FOR EACH ROW WHEN (OLD.generation<>NEW.generation) EXECUTE FUNCTION invalidate_counts();
+CREATE TRIGGER visibility_counts AFTER INSERT OR UPDATE ON "store-current"
+ FOR EACH ROW EXECUTE FUNCTION invalidate_counts();
+
+CREATE TABLE counter_check(due timestamptz NOT NULL);
+INSERT INTO counter_check VALUES (now()+interval '1 day');
+CREATE FUNCTION count_batch() RETURNS boolean LANGUAGE plpgsql
+SET search_path="entity-data","entity-schema" AS $$
+DECLARE state collection_state%ROWTYPE; hi integer;
+BEGIN
+ -- Check daily without holding the mutation lock during the comparison.
+ IF EXISTS(SELECT FROM collection_state WHERE ready)
+    AND EXISTS(SELECT FROM counter_check WHERE due<=now()) THEN
+   UPDATE counter_check SET due=now()+interval '1 day' WHERE due<=now();
+   IF FOUND THEN PERFORM reconcile_counts(); RETURN true; END IF;
+ END IF;
+ IF NOT pg_try_advisory_xact_lock(20270101) THEN RETURN false; END IF;
+ SELECT * INTO state FROM collection_state FOR UPDATE;
+ IF state.ready THEN
+    DELETE FROM branch_count WHERE ctid IN (SELECT ctid FROM branch_count WHERE epoch<state.epoch LIMIT 5000);
+    RETURN FOUND;
+ END IF;
+ SELECT max(id) INTO hi FROM (SELECT id FROM "record-link" WHERE id>state.checkpoint ORDER BY id LIMIT 5000) b;
+ IF hi IS NULL THEN
+   UPDATE collection_state SET ready=true,revision=revision+1;
+ ELSE
+   INSERT INTO branch_count SELECT state.epoch,link_id,incoming,parent,count(*)
+     FROM visible_memberships WHERE id>state.checkpoint AND id<=hi
+     GROUP BY link_id,incoming,parent ORDER BY link_id,incoming,parent
+   ON CONFLICT(epoch,link_id,incoming,parent) DO UPDATE SET total=branch_count.total+excluded.total;
+   UPDATE collection_state SET checkpoint=hi;
+ END IF;
+ RETURN true;
+END $$;
+COMMIT;
+
+-- Endpoint events upgrade v1
+BEGIN;
+SELECT pg_advisory_xact_lock(20270101);
+SET LOCAL search_path="entity-data","entity-schema",public;
+CREATE TABLE endpoint_event (
+    navigation_id integer NOT NULL,kind integer NOT NULL,record_id uuid NOT NULL,change_id bigint NOT NULL,
+    PRIMARY KEY(navigation_id,kind,record_id,change_id)
+);
+CREATE INDEX edge_source_page ON "edge-version"(navigation_id,source_type,source_id,edge_id,change_id);
+CREATE INDEX edge_target_page ON "edge-version"(navigation_id,target_type,target_id,edge_id,change_id);
+CREATE TABLE endpoint_progress(singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),checkpoint integer DEFAULT 0,ready boolean);
+INSERT INTO endpoint_progress(ready) SELECT NOT EXISTS(SELECT FROM "edge-version");
+
+CREATE VIEW endpoint_source AS
+ SELECT v.edge_id,v.revision,v.navigation_id,x.kind,x.record_id,v.change_id
+ FROM "edge-version" v LEFT JOIN "edge-version" old ON old.edge_id=v.edge_id AND old.revision=v.revision-1
+ CROSS JOIN LATERAL (VALUES(v.source_type,v.source_id),(v.target_type,v.target_id),
+                    (old.source_type,old.source_id),(old.target_type,old.target_id)) x(kind,record_id)
+ WHERE x.kind IS NOT NULL;
+
+CREATE FUNCTION log_endpoint() RETURNS trigger LANGUAGE plpgsql SET search_path="entity-data" AS $$
+BEGIN
+ INSERT INTO endpoint_event SELECT navigation_id,kind,record_id,change_id FROM endpoint_source
+ WHERE edge_id=NEW.edge_id AND revision=NEW.revision ON CONFLICT DO NOTHING;
+ RETURN NULL;
+END $$;
+CREATE TRIGGER log_endpoint AFTER INSERT ON "edge-version" FOR EACH ROW EXECUTE FUNCTION log_endpoint();
+
+CREATE FUNCTION event_batch() RETURNS boolean LANGUAGE plpgsql SET search_path="entity-data" AS $$
+DECLARE lo integer; hi integer;
+BEGIN
+ SELECT checkpoint INTO lo FROM endpoint_progress WHERE NOT ready FOR UPDATE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ SELECT max(id) INTO hi FROM (SELECT id FROM "record-link" WHERE id>lo ORDER BY id LIMIT 10000) page;
+ IF hi IS NULL THEN
+   UPDATE endpoint_progress SET ready=true;
+ ELSE
+   INSERT INTO endpoint_event SELECT DISTINCT navigation_id,kind,record_id,change_id FROM endpoint_source
+     WHERE edge_id>lo AND edge_id<=hi ON CONFLICT DO NOTHING;
+   UPDATE endpoint_progress SET checkpoint=hi;
+ END IF;
+ RETURN true;
+END $$;
+COMMIT;

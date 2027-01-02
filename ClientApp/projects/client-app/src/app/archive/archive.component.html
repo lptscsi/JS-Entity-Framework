@@ -142,7 +142,7 @@
                 </td>
                 <td class="related">
                   @for (group of related(row); track group) {
-                    <button (click)="drill(row, group)">{{ group.label }} ({{ group.ids.size>50?'50+':group.ids.size }})</button>
+                    <button (click)="drill(row, group)">{{ group.label }} ({{ group.total ?? (group.ids.size && group.total === undefined ? (group.ids.size>50?'50+':group.ids.size) : '…') }})</button>
                   } @empty { &mdash; }
                 </td>
               }
@@ -345,11 +345,12 @@
           }
         </table>
         <h3>Relationships at this change</h3>
+        @if(event.deferred){<button [disabled]="busy" (click)="edgePage(event,0)">Show historical links</button>}
         @if (event.edgeStarts && event.edgeStarts.length>1) { <button [disabled]="busy" (click)="edgePage(event,-1)">Previous links</button> }
         @if (event.edges.length===50) { <button [disabled]="busy" (click)="edgePage(event,1)">Next links</button> }
         @for (edge of event.edges; track $index) {
           <p>{{edge.outgoing ? 'To' : 'From'}} {{edge.entity}} &middot; {{edge.label || '#'+edge.id}} ({{edge.relation}})</p>
-        } @empty { <p>No relationships</p> }
+        } @empty { @if(!event.deferred){<p>No relationships</p>} }
         @if (event.entry.operation !== 'Delete') {
           <footer><button (click)="restore()">Restore revision {{event.entry.revision}}</button></footer>
         }

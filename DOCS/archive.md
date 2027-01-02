@@ -12,9 +12,13 @@ Open **Archive** in the top menu. On a phone, use **Archive section** to switch 
 
 Choose **Договор**, then set **Rows** to 10. **Next** shows the last four sample contracts and **Previous** returns to the first ten. Enter a page number and press Enter to jump within the first 10,000 rows. Use Next for deeper pages. Changing search, sort or page size starts at page one.
 
-**Search rows** covers all records in the current branch. Choose **Reference · exact** under **Search in** and enter `D-2027-002` for a fast lookup. **All fields** searches text across the branch and can take longer. Use the breadcrumb to return to a cached parent page. A link marked **50+** opens a longer list.
+**Search rows** covers all records in the current branch. Choose **Reference · exact** under **Search in** and enter `D-2027-002` for a fast lookup. **All fields** searches text across the branch and can take longer. Use the breadcrumb to return to a cached parent page. A number beside a relationship counts visible records. An ellipsis means the count is being rebuilt. Older servers show **50+** for longer lists.
 
 ## Manage relationships
+
+Choose **Record tree**, select a case and open its **contains** relationship. Above 100 records or while the count is unknown the collection opens automatically. Choose **Open collection** for smaller groups. Scroll in either direction or use **Previous** and **Next**. With focus in the list, Home and End jump to the first and last windows. The scrollbar covers the loaded rows. Search for a reference or record ID to jump to a specific record. Indexed text fields support prefixes and date fields support ranges. The total always covers the entire visible branch. **Clear** removes the filter.
+
+In **Graph**, select a group to view a bounded member page. The group label includes the full branch count. Use **Open collection** to browse the rest. Selecting an individual member enables the usual edit and relationship actions.
 
 Select **Schema** and **Relationship designer** to inspect the types in the current context. On a phone the designer is available in the header. Drag a connection between ports or use **New relationship**. Review From, Relation and To before saving. An added card joins the navigation when its link is saved. Moving a card changes only the local layout. Replace retires the old definition and creates a new one. Active links prevent retirement and replacement.
 
@@ -44,7 +48,7 @@ Choose **Reload and compare**. Review the latest values beside your draft. Keep 
 
 ## Compare or restore earlier work
 
-Choose **History**, then **View original** on an earlier entry. Choose **Compare** on another entry to see both versions. “Absent” means a field was missing. “null” means it was explicitly cleared. The relationships below the table show who and what was linked at the selected change.
+Choose **History**, then **View original** on an earlier entry. Choose **Compare** on another entry to see both versions. “Absent” means a field was missing. “null” means it was explicitly cleared. Choose **Show historical links** to load the first 50 links as they appeared at that change.
 
 To undo an edit, select the earlier entry, choose **Restore revision** and check both revision numbers. Fill any newly required fields, then choose **Confirm Restore**. Restoring revision 1 over revision 2 adds revision 3. It keeps revision 2 in history and leaves today's links alone.
 
@@ -81,6 +85,8 @@ psql -h 127.0.0.1 -U postgres -d jriapp-demo-db -v ON_ERROR_STOP=1 -f DOCS/postg
 The second script is optional and requires an empty archive. It creates 6 employees, 8 cases, 14 contracts, 20 acts and 24 invoices with 125 links. Both scripts run in transactions. The general sales demo reset drops the entire database, including any archive installed there.
 
 The archive and sales demo share `jriapp-demo-db` and the backend's `ConnectionStrings:DBConnectionStringADW` setting. Follow the [startup instructions](../README.md#getting-started) and open `/archive`.
+
+For an existing archive follow the [collection upgrade and rollback instructions](archive-framework.md#collection-upgrade). Avoid rerunning the clean installation. The [large collection report](archive-large-collections-verification/README.md) includes the measured latency and limits.
 
 The catalog uses `/api/archive-schema`. Each navigation uses `/api/archive/{navigationId}`. The server assigns record IDs.
 

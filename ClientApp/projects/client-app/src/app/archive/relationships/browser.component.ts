@@ -12,6 +12,7 @@ import { ArchiveService, Level, Row, Section } from '../archive.service';
 import { Branches, BranchPage, Lease } from './branches';
 
 interface Branch {
+  total?:number|null;
   level: Level;
   owner?: Item;
   lease?: Lease;
@@ -47,24 +48,34 @@ export class BrowserComponent implements OnInit,OnDestroy {
   private opened=new Set<Branch>();
   graph:Graph={cards:[],arrows:[]};
   vertices=new Map<string,Item>();
+  aggregates=new Map<string,Branch>();
+  groupStart=0;
+  get centerGroups(){return this.center?.groups.filter(g=>this.large(g))??[];}
+  groupPage(delta:number){
+    this.groupStart=Math.max(0,this.groupStart+delta*20);
+    this.opened.clear();
+    this.draw();
+  }
   edges=new Map<string,Item>();
   partial=false;
   find='';
   drop?:{source:Item;target:Item};
   showGraph(item?:Item){
+    this.groupStart=0;
     this.opened.clear();
     this.center=item;
     this.find='';
     this.draw();
   }
   draw(){
+    this.aggregates.clear();
     this.vertices.clear();
     this.edges.clear();
     this.partial=false;
     const graph:Graph={cards:[],arrows:[]};
     const add=(i:Item)=>{
       if(this.vertices.has(i.id))return true;
-      if(this.vertices.size>=100){this.partial=true;return false;}
+      if(graph.cards.length>=100){this.partial=true;return false;}
       const section=i.branch.level.section;
       this.vertices.set(i.id,i);
       graph.cards.push({id:i.id,label:i.label,detail:section.label+' · r'+i.row['Revision'],icon:section.icon});
@@ -75,12 +86,24 @@ export class BrowserComponent implements OnInit,OnDestroy {
       // Map iteration includes newly discovered records, visiting each identity once.
       for(const owner of this.vertices.values()){
         for(const g of owner.groups){
+          if(this.store.aggregateGraph && this.large(g)){
+            if(owner===this.center && !this.centerGroups.slice(this.groupStart,this.groupStart+20).includes(g)){
+              this.partial=true;
+              continue;
+            }
+            const id='group/'+owner.id+'/'+g.level.key;
+            if(graph.cards.length>=100 || graph.arrows.length>=200){this.partial=true;continue;}
+            this.aggregates.set(id,g);
+            graph.cards.push({id,label:g.level.label,detail:'Select to browse',icon:'folder-open'});
+            const [source,target]=g.level.key!.endsWith('/true')?[id,owner.id]:[owner.id,id];
+            graph.arrows.push({id:'arrow/'+id,source,target,label:'Group'});
+          }
           if(!g.page || !this.opened.has(g))continue;
           if(g.page.info.next || g.page.info.previous)this.partial=true;
           const [set,reverse]=g.level.key!.split('/');
           const label=this.store.links.find(l=>l.set===set)!.link!.Relation;
           for(const row of g.rows){
-            if(this.edges.size>=200){this.partial=true;break;}
+            if(graph.arrows.length>=200){this.partial=true;break;}
             if(!add(row.ancestor??row))break;
             const [source,target]=reverse==='true'?[row.id,owner.id]:[owner.id,row.id];
             const id=[set,source,target].join(':');
@@ -98,6 +121,8 @@ export class BrowserComponent implements OnInit,OnDestroy {
     return this.graph.cards.filter(c=>c.label.toLowerCase().includes(term)||c.id.includes(term));
   }
   selectGraph(id:string){
+    const group=this.aggregates.get(id)??this.aggregates.get(id.replace(/^arrow\//,''));
+    if(group){this.selected=group.owner;this.toggle(group);return;}
     const item=this.vertices.get(id)??this.edges.get(id);
     if(item)this.selected=item;
   }
@@ -122,7 +147,11 @@ export class BrowserComponent implements OnInit,OnDestroy {
       this.collapse(g.node!);
       this.draw();
     }else{
-      if(this.center)this.opened.add(g);
+      if(this.center){
+        if(this.graph.cards.length>=100 || this.graph.arrows.length>=200){this.partial=true;return;}
+        g.level.size=Math.min(50,100-this.graph.cards.length,200-this.graph.arrows.length);
+        this.opened.add(g);
+      }
       g.node!.expanded=true;
       this.expand(g.node!);
       if(this.center && g.page)this.draw();
@@ -146,8 +175,9 @@ export class BrowserComponent implements OnInit,OnDestroy {
   }
   lastFocus?: HTMLElement;
   ngOnInit(){this.reset();}
-  ngOnDestroy(){if(this.root)this.release(this.root);}
+  ngOnDestroy(){this.closeGrid();if(this.root)this.release(this.root);}
   reset(section=this.store.records[0],id?:string){
+    this.closeGrid();
     this.showGraph();
     if(this.root)this.release(this.root);
     this.selected=undefined;
@@ -183,12 +213,14 @@ export class BrowserComponent implements OnInit,OnDestroy {
         if(!link)continue;
         for(const incoming of [false,true]){
           if((incoming?link.TargetId:link.SourceId)!==b.level.section.typeId)continue;
-          const count=b.page!.info.related.filter(e=>e.parent===row['Id'] && e.link===link.Id && e.incoming===incoming).length;
-          if(!count)continue;
+          const matches=b.page!.info.related.filter(e=>e.parent===row['Id'] && e.link===link.Id && e.incoming===incoming);
+          if(!matches.length)continue;
+          const total=matches[0].total;
+          const count=total===undefined?(matches.length>50?'50+':matches.length):total??'…';
           const section=this.store.records.find(s=>s.typeId===(incoming?link.SourceId:link.TargetId))!;
           const key='Link'+link.Id+'/'+incoming;
-          const text=(incoming?'From ':'To ')+section.label+' · '+link.Relation+' ('+(count>50?'50+':count)+')';
-          const group:Branch={owner:item,rows:[],level:{key,section,label:text,parent:row['Id'],search:''},
+          const text=(incoming?'From ':'To ')+section.label+' · '+link.Relation+' ('+count+')';
+          const group:Branch={total,owner:item,rows:[],level:{key,section,label:text,parent:row['Id'],search:''},
             node:{key:node.key+'/'+key,label:text,leaf:false,children:[]}};
           group.node!.data={group};
           if(!incoming && link.Relation==='contains')item.groups.unshift(group);
@@ -229,6 +261,11 @@ export class BrowserComponent implements OnInit,OnDestroy {
   }
   expand(node:TreeNode){
     const group:Branch|undefined=node.data?.group;
+    if(group && !this.center && this.large(group)){
+      node.expanded=false;
+      this.openGrid(group);
+      return;
+    }
     if(group && !group.page && !group.loading)void this.load(group);
   }
   collapse(node:TreeNode){
@@ -255,10 +292,130 @@ export class BrowserComponent implements OnInit,OnDestroy {
   }
   invalidate(item:Item){
     const id=item.row['Id'];
+    const branch=this.grid;
+    const owner=branch?.owner;
+    if(branch && owner){
+      const anchor=owner.row['Id'];
+      const key=branch.level.key;
+      this.closeGrid();
+      this.pool.clear();
+      this.showGraph();
+      this.release(this.root);
+      this.selected=undefined;
+      const section=owner.branch.level.section;
+      this.root={level:{section,label:section.label,search:''},rows:[]};
+      void this.load(this.root,0,anchor).then(()=>{
+        const next=this.root.rows.find(x=>x.row['Id']===anchor)?.groups.find(g=>g.level.key===key);
+        if(next)this.openGrid(next,id);
+      });
+      return;
+    }
     this.pool.clear();
     this.reset(item.branch.level.section,id);
   }
   fields(item:Item){
     return item.branch.page!.set.getFieldInfos().filter(f=>!f.fieldName.startsWith('_') && typeof item.row[f.fieldName]!=='object');
+  }
+
+  @ViewChild('viewport') viewport?:ElementRef<HTMLElement>;
+  large(g:Branch){return this.store.collections && (g.total==null || g.total>100);}
+  grid?:Branch;
+  windows:Branch[]=[];
+  pending?:Branch;
+  filterField='Id';
+  term='';
+  through='';
+  mode='equals';
+  private debounce?:ReturnType<typeof setTimeout>;
+  get indexed():{fieldName:string;dataType:string}[]{
+    const def=this.store.definitions.find(d=>d.Id===this.grid?.level.section.typeId);
+    return JSON.parse(def?.Fields??'[]').filter((f:{index:string})=>f.index==='btree');
+  }
+  get fieldType(){return this.indexed.find(f=>f.fieldName===this.filterField)?.dataType;}
+  openGrid(g:Branch,anchor?:string){
+    this.closeGrid();
+    this.showGraph();
+    this.grid=g;
+    this.term=this.through='';
+    this.mode='equals';
+    this.filterField=this.indexed.find(f=>f.fieldName==='Reference')?.fieldName??'Id';
+    this.selected=g.owner;
+    void this.windowPage(0,false,anchor);
+  }
+  closeGrid(){
+    clearTimeout(this.debounce);
+    if(this.grid)this.selected=this.grid.owner;
+    if(this.pending)this.release(this.pending);
+    this.pending=undefined;
+    this.windows.forEach(b=>this.release(b));
+    this.windows=[];
+    this.grid=undefined;
+  }
+  filterLater(){
+    clearTimeout(this.debounce);
+    if(this.pending)this.release(this.pending);
+    this.pending=undefined;
+    this.debounce=setTimeout(()=>void this.windowPage(0),300);
+  }
+  get before(){return this.windows[0]?.page?.info.previous;}
+  get gridTotal(){return this.windows[0]?.page?.info.visibleTotal;}
+  get after(){return this.windows.at(-1)?.page?.info.next;}
+  scrollGrid(el:HTMLElement){
+    if(this.pending)return;
+    if(el.scrollTop<80 && this.before)void this.windowPage(-1,true);
+    else if(el.scrollHeight-el.scrollTop-el.clientHeight<80 && this.after)void this.windowPage(1,true);
+  }
+  async windowPage(direction:number,scroll=false,anchor?:string){
+    clearTimeout(this.debounce);
+    const grid=this.grid;
+    if(!grid)return;
+    if(this.pending)this.release(this.pending);
+    const cursor=direction===1?this.after:direction===-1?this.before:undefined;
+    const search=this.term.trim();
+    const match=search?(this.filterField==='Id'?'id':this.mode):undefined;
+    const b:Branch={owner:grid.owner,rows:[],level:{...grid.level,search,anchor,
+      field:match && match!=='id'?this.filterField:undefined,match,through:match==='range'?this.through:undefined,
+      last:direction===2,cursor,back:direction===-1,size:50}};
+    this.pending=b;
+    grid.error='';
+    try{
+      b.lease=this.pool.acquire(b.level,b.owner?.row);
+      const page=await b.lease.ready;
+      if(this.pending!==b)return;
+      b.page=page;
+      b.rows=(page.set.items as Row[]).map(row=>this.make(b,row));
+      if(anchor && !b.rows.length){
+        this.release(b);
+        this.pending=undefined;
+        return void this.windowPage(2);
+      }
+      const el=this.viewport?.nativeElement;
+      let top=scroll && el?el.scrollTop:0;
+      if(!scroll){
+        this.windows.forEach(old=>this.release(old));
+        this.windows=[];
+        this.selected=grid.owner;
+      }
+      if(direction===-1){
+        this.windows.unshift(b);
+        if(scroll)top+=b.rows.length*44;
+      }else this.windows.push(b);
+      if(this.windows.length>2){
+        const old=direction===-1?this.windows.pop()!:this.windows.shift()!;
+        if(direction===1)top-=old.rows.length*44;
+        if(this.selected?.branch===old)this.selected=grid.owner;
+        this.release(old);
+      }
+      requestAnimationFrame(()=>{
+        const view=this.viewport?.nativeElement;
+        if(!view||!this.windows.includes(b))return;
+        view.scrollTop=direction===2?view.scrollHeight:top;
+        if(anchor)view.querySelector<HTMLButtonElement>('.member')?.focus();
+        else if(!scroll && document.activeElement?.tagName!=='INPUT')view.focus();
+      });
+    }catch(error){
+      b.lease?.release();
+      if(this.pending===b)grid.error=error instanceof Error?error.message:'Unable to load collection';
+    }finally{if(this.pending===b)this.pending=undefined;}
   }
 }

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const [api, ui, output, mode] = process.argv.slice(2);
 const host = '127.0.0.1';
-const port = ['gestures','paging'].includes(mode)?19435:17435;
+const port = mode.startsWith('collections')?18435:['gestures','paging'].includes(mode)?19435:17435;
 const url = 'http://' + host + ':'+(port+1)+'/archive';
 if (!/Database=jriapp_archive_scale_\d+;/i.test(process.env.ConnectionStrings__DBConnectionStringADW + ';'))
   throw Error('Use an isolated archive scale database');
@@ -250,6 +250,78 @@ async function session(i) {
     heap.push({i,step,bytes,...counters});
     console.log('heap',i,step,bytes,counters.jsEventListeners);
   }
+  if(mode==='collections-retention'){
+    await page.getByRole('button',{name:'Record tree',exact:true}).click();
+    await page.locator('.branch .line').first().click();
+    for(let n=1;n<=100;n++){
+      await page.locator('#branch-details .line').first().click();
+      await page.locator('.member').nth(49).waitFor();
+      await page.locator('.window').evaluate(el=>el.scrollTop=el.scrollHeight);
+      await page.locator('.member').nth(99).waitFor();
+      if(await page.locator('.member').count()!==100)throw Error('Grid overflow');
+      await page.getByRole('button',{name:'Back to tree'}).click();
+      if(n%10===0)await memory(n);
+    }
+    return;
+  }
+  if(mode==='collections'){
+    for(let iteration=-2;iteration<20;iteration++){
+      const results=await page.evaluate(async iteration=>{
+        const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+        const btn=(name,root='')=>all(root+' button').find(b=>b.innerText.trim()===name);
+        const out=[];
+        async function run(name,action,ready){
+          const start=performance.now();
+          action();
+          do {
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            if(performance.now()-start>12000)throw Error('Timeout '+name+' '+document.body.innerText.slice(-250));
+          }while(!ready());
+          await new Promise(resolve=>setTimeout(resolve,0));
+          const ms=performance.now()-start;
+          const r=performance.getEntriesByType('resource').filter(e=>e.startTime>=start && e.name.includes('/api/'));
+          if(name)out.push({name,ms,requests:r.length,http:r.map(e=>e.duration),bytes:r.reduce((s,e)=>s+e.encodedBodySize,0)});
+        }
+        if(!q('archive-browser'))await run('',()=>btn('Record tree').click(),()=>q('.branch .line'));
+        const pick=n=>all('.branch .line')[n].click();
+        const members=()=>all('.member');
+        const open=()=>q('#branch-details .line').click();
+        await run('',()=>btn('Navigation root').click(),()=>q('.branch .line'));
+        pick(0);
+        await run('',()=>{},()=>q('#branch-details .line'));
+        await run('branch',open,()=>members().length===50);
+        await run('',()=>btn('Back to tree').click(),()=>!q('.window'));
+        await run('cached',open,()=>members().length===50);
+        await run('next',()=>btn('Next','.collection').click(),()=>q('.member')?.innerText.includes('D-123'));
+        await run('end',()=>btn('Last').click(),()=>members().at(-1)?.innerText.includes('D-100072'));
+        await run('filter',()=>{
+          const f=q('[aria-label="Filter collection"]');
+          f.value='D-'+(90010+iteration);
+          f.dispatchEvent(new Event('input',{bubbles:true}));
+          f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+        },()=>members().length===1);
+        await run('',()=>btn('Back to tree').click(),()=>!q('.window'));
+        await run('group',()=>btn('Graph').click(),()=>all('archive-card').length===2 && q('ng-diagram-edge path[d]'));
+        await run('members',open,()=>all('archive-card').length===52 && all('ng-diagram-edge path[d]').length>=51);
+        await run('',()=>btn('Record tree').click(),()=>!q('archive-canvas'));
+        await run('',()=>btn('Navigation root').click(),()=>all('.branch .line').length===8);
+        for(const n of [0,1]){
+          await run('',()=>pick(n),()=>q('#branch-details').innerText.includes(n?'999928':'100000'));
+          const suffix=n?'Million':'100k';
+          await run('history'+suffix,()=>btn('History','#branch-details').click(),()=>btn('Show historical links')?.disabled===false);
+          await run('edges'+suffix,()=>btn('Show historical links').click(),()=>btn('Next links')?.disabled===false);
+          if(n)await run('older',()=>btn('Load earlier changes').click(),()=>all('dialog[open] .line').length>20);
+          await run('',()=>btn('Close','dialog[open]').click(),()=>!q('dialog[open]'));
+        }
+        await run('',()=>btn('Return to table').click(),()=>!q('archive-browser') && btn('Record tree')?.disabled===false);
+        return out;
+      },iteration);
+      if(iteration>=0)samples.push(...results.map(x=>({...x,i,iteration})));
+      if(iteration===0 || iteration===10)await memory(iteration);
+    }
+    await memory(20);
+    return;
+  }
   if (mode==='relationships'||mode==='branches') {
     const round = async iteration => {
       const results=await page.evaluate(async ({iteration,stress})=>{
@@ -368,8 +440,13 @@ async function session(i) {
     try { if((await fetch('http://'+host+':'+port+'/')).status===404) break; } catch {}
     await sleep(250);
   }
+  if(mode==='preview'){
+    console.log(url);
+    await new Promise(resolve=>process.stdin.once('data',resolve));
+    return;
+  }
   browser = await chromium.launch({channel:'chrome',headless:true});
-  await Promise.all(Array.from({length:['baseline','candidate','relationships'].includes(mode)?5:1},(_,i)=>session(i)));
+  await Promise.all(Array.from({length:['baseline','candidate','relationships','collections'].includes(mode)?5:1},(_,i)=>session(i)));
   for(const name of new Set(samples.map(s=>s.name))) {
     const times=samples.filter(s=>s.name===name).map(s=>s.ms).sort((a,b)=>a-b);
     console.log(name,times.length,times[Math.ceil(times.length*.95)-1]);
@@ -383,7 +460,7 @@ async function session(i) {
 }).finally(async()=>{
   const peak = require('node:child_process').spawnSync('powershell.exe',
     ['-NoProfile','-Command','(Get-Process -Id '+child.pid+').PeakWorkingSet64'],{encoding:'utf8', windowsHide:true});
-  fs.writeFileSync(output+'.json',JSON.stringify({samples,envelopes,cold,heap,trace,peakWorkingSet:Number(peak.stdout)}));
+  if(mode!=='preview')fs.writeFileSync(output+'.json',JSON.stringify({samples,envelopes:mode.startsWith('collections')?{}:envelopes,cold,heap,trace:mode.startsWith('collections')?[]:trace,peakWorkingSet:Number(peak.stdout)}));
   await browser?.close();
   server.closeAllConnections();server.close();child.kill();
 });

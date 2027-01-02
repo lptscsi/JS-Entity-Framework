@@ -121,7 +121,8 @@ public class ArchiveController(ArchiveService service) : ArchiveEndpoint<Archive
 
     /// <summary>Pages record and relationship events in descending change order.</summary>
     [HttpGet("history/{entity:int}/{id:guid}")]
-    public Task<object> History(int entity, Guid id, int offset = 0) => DomainService.History(entity, id, offset);
+    public Task<object> History(int entity, Guid id, int offset = 0, long? before = null, bool lazy = false) =>
+        DomainService.History(entity, id, offset, before, lazy);
 
     /// <summary>Lists deleted or incompatible records, or evaluates one revision against the current form.</summary>
     [HttpGet("inspect/{entity:int}")]

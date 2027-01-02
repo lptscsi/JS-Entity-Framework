@@ -25,6 +25,29 @@ describe('Record relationships',()=>{
   it('orders the same junction consistently from both endpoints',()=>{
     expect(endpoints('case','contract',false)).toEqual(endpoints('contract','case',true));
   });
+  it('switches at 101, keeps unknown totals bounded and never edits a group',()=>{
+    setup();
+    const browser=TestBed.runInInjectionContext(()=>new BrowserComponent());
+    Object.assign(browser.store,{collections:true,aggregateGraph:true});
+    const g:any={total:100,level:{key:'Link2/false',label:'Contains'},rows:[]};
+    expect(browser.large(g)).toBeFalse();
+    g.total=null;
+    expect(browser.large(g)).toBeTrue();
+    g.total=101;
+    expect(browser.large(g)).toBeTrue();
+    const center:any={id:'owner',branch:{level:{section}},row:{Revision:1},groups:[g]};
+    g.owner=center;
+    browser.showGraph(center);
+    expect(browser.graph.cards.length).toBe(2);
+    expect(browser.aggregates.size).toBe(1);
+    browser.propose('owner',browser.graph.cards[1].id);
+    expect(browser.drop).toBeUndefined();
+    center.groups=Array.from({ length: 21 },(_,i)=>({...g,level:{key:'Link'+i+'/false',label:'Group '+i}}));
+    browser.draw();
+    expect(browser.aggregates.size).toBe(20);
+    browser.groupPage(1);
+    expect(browser.aggregates.size).toBe(1);
+  });
   it('bounds displayed edges and nodes with a shared target',()=>{
     setup();
     const browser=TestBed.runInInjectionContext(()=>new BrowserComponent());

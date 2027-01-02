@@ -3,7 +3,11 @@
   @if(center){
     <button (click)="showGraph()">Record tree</button>
     <input type="search" [(ngModel)]="find" placeholder="Find in diagram" aria-label="Find in diagram">
-    <small>{{graph.cards.length}} records · {{graph.arrows.length}} links {{partial?'· Partial view':''}}</small>
+    <small>{{vertices.size}} records · {{aggregates.size}} groups · {{edges.size}} links {{partial?'· Partial view':''}}</small>
+    @if(store.aggregateGraph && centerGroups.length>20){
+      <button [disabled]="!groupStart" (click)="groupPage(-1)">Previous groups</button>
+      <button [disabled]="groupStart+20>=centerGroups.length" (click)="groupPage(1)">Next groups</button>
+    }
   }@else{
     <input type="search" aria-label="Search branch" placeholder="Search these records" [(ngModel)]="root.level.search" (keydown.enter)="load(root)">
     <button (click)="load(root)">Search</button>
@@ -11,7 +15,47 @@
   <button (click)="reset()">Navigation root</button>
 </div>
 <div class="split">
-  <div class="branch" [hidden]="!!center">
+  @if(grid && !center){
+    <section class="collection">
+      <button (click)="closeGrid()">Back to tree</button>
+      <h2>{{grid.owner?.label}}</h2>
+      <strong>{{grid.level.label}}</strong>
+      <div class="bar">
+        <select aria-label="Indexed field" [(ngModel)]="filterField" (ngModelChange)="mode='equals';term='';filterLater()">
+          <option value="Id">Record ID</option>
+          @for(f of indexed;track f.fieldName){<option>{{f.fieldName}}</option>}
+        </select>
+        <select aria-label="Comparison" [(ngModel)]="mode" (ngModelChange)="filterLater()">
+          <option value="equals">Equals</option>
+          @if(fieldType==='String'){<option value="prefix">Starts with</option>}
+          @if(fieldType==='Date'){<option value="range">Between</option>}
+        </select>
+        <input aria-label="Filter collection" [(ngModel)]="term" [type]="fieldType==='Date'?'date':'search'"
+          (ngModelChange)="filterLater()" (keydown.enter)="windowPage(0)">
+        @if(mode==='range'){<input aria-label="Through" type="date" [(ngModel)]="through" (ngModelChange)="filterLater()">}
+        <button (click)="term='';windowPage(0)">Clear</button>
+      </div>
+      <div class="bar">
+        <button (click)="windowPage(0)">First</button>
+        <button [disabled]="!before || !!pending" (click)="windowPage(-1)">Previous</button>
+        <button [disabled]="!after || !!pending" (click)="windowPage(1)">Next</button>
+        <button (click)="windowPage(2)">Last</button>
+        <small role="status">{{pending?'Loading…':term?'Filtered results':'Collection'}} · {{gridTotal ?? '…'}} total</small>
+      </div>
+      @if(grid.error){<p role="alert">{{grid.error}} <button (click)="windowPage(0)">Retry from start</button></p>}
+      <div class="window" #viewport tabindex="0" role="region" aria-label="Related records"
+        (scroll)="scrollGrid(viewport)" (keydown.home)="$event.preventDefault();windowPage(0)" (keydown.end)="$event.preventDefault();windowPage(2)">
+        @for(part of windows;track part){
+          @for(entry of part.rows;track entry.id){
+            <button #pick class="member" [class.on]="selected===entry" (click)="choose(entry,pick)">
+              <span>{{entry.label}}</span><small>{{entry.row['Reference'] || entry.row['Id']}}</small>
+            </button>
+          }@empty{<p>No matching records</p>}
+        }
+      </div>
+    </section>
+  }
+  <div class="branch" [hidden]="!!center || !!grid">
     <ng-container *ngTemplateOutlet="paging;context:{$implicit:root}"/>
     <p-tree [value]="nodes" [lazy]="true" ariaLabel="Record relationships" (onNodeExpand)="expand($event.node)" (onNodeCollapse)="collapse($event.node)"
       [emptyMessage]="root.loading?'Loading records…':'No matching records'">
@@ -45,6 +89,9 @@
           }@empty{<p>No loaded record matches.</p>}
         }
         <details><summary>Visible connections</summary>
+          @for(pair of aggregates;track pair[0]){
+            <button class="line" (click)="selectGraph(pair[0])">{{pair[1].owner?.label}} · {{pair[1].level.label}}</button>
+          }
           @for(e of graph.arrows;track e.id){
             <button class="line" (click)="selectGraph(e.id);canvas.highlight(e.id)">{{vertices.get(e.source)?.label}} · {{e.label}} → {{vertices.get(e.target)?.label}}</button>
           }
@@ -75,6 +122,7 @@
       </div>
       @for(g of item.groups;track g.level.key){
         <button class="line" (click)="toggle(g)">{{expanded(g)?'Collapse · ':''}}{{g.level.label}}</button>
+        @if(store.collections && !grid){<button (click)="openGrid(g)">Open collection</button>}
         @if(expanded(g)){<ng-container *ngTemplateOutlet="paging;context:{$implicit:g}"/>}
       } @empty { <p>{{path(item.branch).length>=19?'Refocus to continue.':'No visible links.'}}</p> }
       @if(!center){<button (click)="selected=undefined;lastFocus?.focus()">Close details</button>}

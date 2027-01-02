@@ -11,6 +11,8 @@ class ArchiveContext extends DbContext {
 }
 
 interface ArchiveInput {
+  counts?:boolean; anchor?:string;
+  last?: boolean; match?: string; through?: string;
   link?: number; parent?: string; incoming?: boolean; search: string;
   generation?: number; schema?: number; field?: string;
 }
@@ -35,6 +37,7 @@ export interface Related {
   section: Section;
   label: string;
   ids: Set<string>;
+  total?: number|null;
   key?: string;
   creator?: boolean;
 }
@@ -43,6 +46,8 @@ export interface Related {
  * the same set.
  */
 export interface Level {
+  anchor?:string;
+  last?: boolean; match?: string; through?: string;
   section: Section;
   label: string;
   search: string;
@@ -64,12 +69,13 @@ export interface Level {
   key?: string;
 }
 /** Describes one sampled link relative to a visible row, optionally carrying a creator label. */
-interface EdgeSummary { parent: string; link: number; incoming: boolean; child: string; label?: string }
+interface EdgeSummary { parent: string; link: number; incoming: boolean; child?: string; label?: string; total?: number|null }
 /**
  * Carries the server's continuation boundaries and relationship summaries for one projection
  * generation.
  */
-export interface PageInfo { next?: string; previous?: string; generation: number; unresolved: boolean; related: EdgeSummary[] }
+export interface PageInfo { next?: string; previous?: string; generation: number; unresolved: boolean; related: EdgeSummary[];
+  revision?: number; visibleTotal?: number|null }
 /** Reports durable projection progress that can outlive the preview dialog. */
 export interface Job { stage: string; processed: number; total: number; error?: string; started: string }
 /** Combines scalar JRIAPP metadata with the field's identity, conversion and indexing policy. */
@@ -111,6 +117,7 @@ export interface Inspection {
 }
 /** Combines a timeline entry with a page of relationships as they existed at that change. */
 export interface EventRow {
+  deferred?:boolean;
   entry: { change: number; revision: number; schema: number; operation: string; actor: string;
     at: string; restoredFrom?: number; values: Record<string, unknown> };
   edgeStarts?: number[];
@@ -298,11 +305,17 @@ export class ArchiveService implements OnDestroy {
 
   /** Browsing and endpoint pickers share a transport but never a change journal. */
   get workspaceKey(){return [this.epoch,this.navigationId,this.live.metadata?.metadataVersion];}
+  get collections(){return this.live.metadata?.capabilities?.includes('collections') &&
+    new URLSearchParams(location.search).get('collections')!=='off';}
+  get optimizedHistory(){return this.collections && new URLSearchParams(location.search).get('history')!=='legacy';}
+  get aggregateGraph(){return this.collections && new URLSearchParams(location.search).get('groups')!=='off';}
 
   async request(level: Level, browsing = false, ownerRow?: Row, signal?: AbortSignal,
       equal: Record<string,string> = {}) {
     const meta = this.live.metadata!;
     const input: ArchiveInput = {...this.scope(level),search:level.search.trim(),
+      counts:this.collections?true:undefined,anchor:level.anchor,
+      last:level.last,match:level.match,through:level.through,
       schema:this.definitions.find(d=>d.Id===level.section.typeId)?.SchemaRevision,
       generation:level.info?.generation,field:level.field};
     const association = level.key ? meta.associations.find(a => a.childDbSetName === level.key!.split('/')[0] &&
@@ -441,10 +454,11 @@ export class ArchiveService implements OnDestroy {
         const creator = link.Relation==='created-by';
         const label = creator ? (edge.incoming?'Created '+section.label:'Created by')
           : edge.incoming ? section.label+' ('+link.Relation+')' : link.Relation+' '+section.label;
-        group = {section,label,ids:new Set(),key:relationKey,creator:creator && !edge.incoming};
+        group = {section,label,ids:new Set(),key:relationKey,creator:creator && !edge.incoming,total:edge.total};
         groups.push(group);
         this.relations.set(key,groups);
       }
+      if (!edge.child) continue;
       if (group.creator && group.ids.size<3) group.label += (group.ids.size?', ':' ')+(edge.label || '#'+edge.child);
       group.ids.add(edge.child);
     }

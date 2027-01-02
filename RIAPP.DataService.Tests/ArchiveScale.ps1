@@ -1,11 +1,17 @@
 # Opt-in fixture for a fresh local Docker archive. Run from repository root.
 param([Parameter(Mandatory)][string]$Database, [ValidatePattern("^[a-zA-Z0-9_-]+$")][string]$Container="postgres",
-      [switch]$Small)
+      [switch]$Small, [switch]$Collections)
 $records = if ($Small) { 10000 } else { 1000000 }
 if ($Database -cnotmatch '^jriapp_archive_scale_[0-9]+$') { throw 'Expected a disposable jriapp_archive_scale_<number> database' }
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 foreach ($file in 'create-archive.sql','seed-archive.sql') {
-    Get-Content -Encoding UTF8 -Raw "DOCS/postgresql/$file" | docker exec -i $Container psql -q -U nsm -v ON_ERROR_STOP=1 -d $Database
+    $scriptText = Get-Content -Encoding UTF8 -Raw "DOCS/postgresql/$file"
+    if ($file -eq 'create-archive.sql') {
+        $marker = $scriptText.IndexOf('-- Archive collections upgrade')
+        $upgrade = $scriptText.Substring($marker)
+        $scriptText = $scriptText.Substring(0,$marker)
+    }
+    $scriptText | docker exec -i $Container psql -q -U nsm -v ON_ERROR_STOP=1 -d $Database
     if ($LASTEXITCODE) {throw 'Use an empty database'}
 }
 $sql = @'
@@ -33,6 +39,32 @@ BEGIN
           SELECT 3,1,record_id,1,1,1,attributes,document_id,false,attributes->>title,lower(concat_ws(' ',attributes->>title,attributes->>ref)) FROM added;
         COMMIT;
     END LOOP;
+    IF current_setting('archive.collections')::boolean THEN
+        ANALYZE "entity-data".store;
+        -- Avoid caching sequential foreign-key checks while record-link still has only seed rows.
+        SET enable_seqscan = off;
+        UPDATE "entity-data"."record-link" SET deleted=true, revision=revision+1 WHERE link_id=2;
+        COMMIT;
+        FOR start_id IN 73..records BY 10000 LOOP
+            INSERT INTO "entity-data"."record-link"(link_id,source_type,source_id,target_type,target_id)
+            SELECT 2,2,pg_temp.fixture(parent),3,pg_temp.fixture(i)
+            FROM (VALUES (7,least(records-72,100000)),(8,records-72),(9,0),(10,1),
+                         (11,50),(12,51),(13,100),(14,101)) sizes(parent,n)
+            CROSS JOIN LATERAL generate_series(start_id,least(start_id+9999,n+72)) i;
+            INSERT INTO "entity-data"."record-link"(link_id,source_type,source_id,target_type,target_id)
+            SELECT 3,3,pg_temp.fixture(i),1,pg_temp.fixture(1)
+            FROM generate_series(start_id,least(start_id+9999,records)) i;
+            COMMIT;
+        END LOOP;
+        FOR k IN 1..40 LOOP
+            UPDATE "entity-data"."record-link" SET source_id=pg_temp.fixture(14-k%2),revision=revision+1
+            WHERE link_id=2 AND target_id=pg_temp.fixture(173) AND NOT deleted
+              AND source_id=pg_temp.fixture(13+k%2);
+            IF NOT FOUND THEN RAISE EXCEPTION 'Missing move'; END IF;
+            COMMIT;
+        END LOOP;
+        RETURN;
+    END IF;
     FOR start_id IN 0..last_link BY 10000 LOOP
         INSERT INTO "entity-data"."record-link"(link_id,source_type,source_id,target_type,target_id)
         SELECT 2,2,pg_temp.fixture(7+i/(records-72)),3,pg_temp.fixture(73+i%(records-72)) FROM generate_series(start_id,least(start_id+9999,last_link)) i;
@@ -54,5 +86,8 @@ ANALYZE "entity-data"."edge-version";
 SELECT count(*) FROM "entity-data".store;
 SELECT count(*) FROM "entity-data"."record-link";
 '@
+$sql = "SET archive.collections = '$($Collections.IsPresent)';" + $sql
 $sql | docker exec -i $Container psql -q -U nsm -v ON_ERROR_STOP=1 -v records=$records -d $Database
 if ($LASTEXITCODE) {throw 'Fixture failed'}
+$upgrade | docker exec -i $Container psql -q -U nsm -v ON_ERROR_STOP=1 -d $Database
+if ($LASTEXITCODE) {throw 'Collection upgrade failed'}

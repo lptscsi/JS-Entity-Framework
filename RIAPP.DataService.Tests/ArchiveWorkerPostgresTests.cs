@@ -5,6 +5,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using RIAPP.DataService.Core;
+using RIAPP.DataService.Core.Types;
+using System.Text.Json;
 using RIAPP.Messaging;
 using RIAppDemo.BLL.DataServices.Archive;
 using Xunit;
@@ -49,6 +51,20 @@ public class ArchiveWorkerPostgresTests
         var id = Guid.NewGuid();
         const string generation = """SELECT generation FROM "entity-schema".entity WHERE id=2""";
         var original = await session.Number(generation);
+        using var reader = new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(),db);
+        await reader.Initialize(1);
+        var parent=(await session.Records(2)).OrderBy(x=>x.Id).First().Id;
+        var request=new QueryRequest{dbSetName="Entity3",pageSize=1,pageCount=1,page=new(),
+            metadataVersion=reader.ServiceGetMetadata().metadataVersion,
+            extensions=JsonSerializer.SerializeToElement(new{parent,link=2,counts=true})};
+        async Task StartPage()
+        {
+            request.page=new();
+            var first=await reader.Page(request,null);
+            Assert.NotNull(first.page.next);
+            request.page=new(first.page.next,"forward");
+        }
+        await StartPage();
         using (var audit = bus.Subscribe(typeof(ArchiveWorkAvailable)))
         {
             await service.Job(2, "status", id);
@@ -77,6 +93,8 @@ public class ArchiveWorkerPostgresTests
             var poll = await clock.Next(15);
             var active = await session.Number(generation);
             Assert.NotEqual(original, active);
+            await Assert.ThrowsAsync<ArgumentException>(()=>reader.Page(request,null));
+            await StartPage();
             Assert.Equal(0, await session.Number("""SELECT count(*) FROM "entity-data".obsolete"""));
             Assert.Equal(0, await session.Number("""SELECT count(*) FROM "entity-data"."store-current" WHERE entity_id=2 AND generation=$1""", original));
 
@@ -93,6 +111,7 @@ public class ArchiveWorkerPostgresTests
             await ArchiveSession.Transaction(db, "worker test", stop.Token, s => s.Save(1, 2,
                 new(record.Id, record.Revision, 1, new() { [title] = $"Recovery {record.Revision}" }, "Edit")));
             Assert.True(await session.Number("""SELECT count(*) FROM "entity-data".pending""") > 0);
+            await Assert.ThrowsAsync<ArgumentException>(()=>reader.Page(request,null));
             poll();
             await clock.Next(15);
             Assert.Equal(0, await session.Number("""SELECT count(*) FROM "entity-data".pending"""));

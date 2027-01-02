@@ -14,7 +14,7 @@ public sealed class PostgresPageProvider : IPageProvider
         cancellation.ThrowIfCancellationRequested();
         int size = request.pageSize;
         if (size is < 1 or > 100 || request.pageCount != 1 || offset is < 0 or > 10000 ||
-            (boundary != null && offset != 0) || (backward && boundary == null))
+            (boundary != null && offset != 0) || (backward && boundary == null && (!mapping.AllowLast || offset!=0)))
             throw new ArgumentException("Invalid page.");
         var args = parameters.ToList();
         string Param(object value) { args.Add(value); return "$" + args.Count; }

@@ -52,11 +52,19 @@ public sealed partial class ArchiveSession
     /// Combines attribute changes and link events, including moves away from this record. Each event uses
     /// the record state visible at that change.
     /// </summary>
-    internal async Task<object> History(int nav,int entity,Guid id,int offset)
+    internal async Task<object> History(int nav,int entity,Guid id,int offset,long? before=null,bool lazy=false)
     {
         await EnsureVisible(nav,entity);
-        var entries = await Query("""
-            WITH events AS (
+        if(before<=0 || before!=null && offset!=0)throw new ArgumentException("Invalid history cursor.");
+        var indexed=lazy && await Number("""SELECT (to_regclass('"entity-data".endpoint_progress') IS NOT NULL)::int""")==1
+            && await Number("""SELECT ready::int FROM "entity-data".endpoint_progress""")==1;
+        var events=indexed ? """
+                (SELECT DISTINCT change_id FROM "entity-data"."store-version"
+                 WHERE entity_id=$1 AND record_id=$2 AND change_id<$5 ORDER BY change_id DESC LIMIT 21+$4)
+                UNION
+                (SELECT change_id FROM "entity-data".endpoint_event
+                 WHERE navigation_id=$3 AND kind=$1 AND record_id=$2 AND change_id<$5 ORDER BY change_id DESC LIMIT 21+$4)
+            """ : """
                 SELECT change_id FROM "entity-data"."store-version" WHERE entity_id=$1 AND record_id=$2
                 UNION
                 SELECT change_id FROM "entity-data"."edge-version"
@@ -68,6 +76,10 @@ public sealed partial class ArchiveSession
                   ON successor.edge_id=prior.edge_id AND successor.revision=prior.revision+1
                 WHERE prior.navigation_id=$3 AND successor.navigation_id=$3 AND
                       ((prior.source_type=$1 AND prior.source_id=$2) OR (prior.target_type=$1 AND prior.target_id=$2))
+            """;
+        var entries = await Query($"""
+            WITH events AS (
+                SELECT change_id FROM ({events}) all_events WHERE change_id<$5
                 ORDER BY change_id DESC LIMIT 21 OFFSET $4
             )
             SELECT c.id,c.changed_at,c.actor,c.reason,v.revision,v.schema_revision,v.attributes::text,
@@ -80,12 +92,12 @@ public sealed partial class ArchiveSession
                 change=r.GetInt64(0),at=r.GetDateTime(1),actor=r.GetString(2),reason=r.IsDBNull(3)?null:r.GetString(3),
                 revision=r.GetInt32(4),schema=r.GetInt32(5),values=JsonNode.Parse(r.GetString(6)),document=r.GetGuid(7),
                 operation=r.GetString(8),restoredFrom=r.IsDBNull(9)?(int?)null:r.GetInt32(9)
-            },entity,id,nav,Math.Max(offset,0));
+            },entity,id,nav,Math.Max(offset,0),before??long.MaxValue);
         var page = new List<object>();
         foreach (var entry in entries.Take(20))
         {
-            var edges = await HistoricalEdges(nav,entity,id,entry.change,0);
-            page.Add(new { entry,edges });
+            var edges = lazy ? new List<object>() : await HistoricalEdges(nav,entity,id,entry.change,0);
+            page.Add(new { entry,edges,deferred=lazy });
         }
         return new { page, more=entries.Count>20 };
     }
@@ -96,15 +108,24 @@ public sealed partial class ArchiveSession
     /// </summary>
     internal Task<List<object>> HistoricalEdges(int nav,int entity,Guid id,long change,int after) =>
         Query("""
-            WITH neighbors AS MATERIALIZED (
+            WITH candidates AS (
+              (SELECT e.* FROM "entity-data"."edge-version" e
+               WHERE navigation_id=$1 AND source_type=$3 AND source_id=$4 AND change_id<=$2 AND edge_id>$5 AND operation<>'Delete'
+               AND NOT EXISTS (SELECT FROM "entity-data"."edge-version" later WHERE later.edge_id=e.edge_id
+                               AND later.revision=e.revision+1 AND later.change_id<=$2)
+               ORDER BY edge_id LIMIT 50)
+              UNION ALL
+              (SELECT e.* FROM "entity-data"."edge-version" e
+               WHERE navigation_id=$1 AND target_type=$3 AND target_id=$4 AND change_id<=$2 AND edge_id>$5 AND operation<>'Delete'
+               AND (source_type<>$3 OR source_id<>$4)
+               AND NOT EXISTS (SELECT FROM "entity-data"."edge-version" later WHERE later.edge_id=e.edge_id
+                               AND later.revision=e.revision+1 AND later.change_id<=$2)
+               ORDER BY edge_id LIMIT 50)
+            ), neighbors AS MATERIALIZED (
                 SELECT e.edge_id,e.relation,e.source_type=$3 AND e.source_id=$4 AS outgoing,
                        CASE WHEN e.source_type=$3 AND e.source_id=$4 THEN e.target_type ELSE e.source_type END AS kind,
                        CASE WHEN e.source_type=$3 AND e.source_id=$4 THEN e.target_id ELSE e.source_id END AS other
-                FROM "entity-data"."edge-version" e
-                WHERE e.navigation_id=$1 AND e.change_id<=$2 AND e.edge_id>$5 AND e.operation<>'Delete'
-                  AND ((e.source_type=$3 AND e.source_id=$4) OR (e.target_type=$3 AND e.target_id=$4))
-                  AND NOT EXISTS (SELECT FROM "entity-data"."edge-version" later
-                      WHERE later.edge_id=e.edge_id AND later.revision=e.revision+1 AND later.change_id<=$2)
+                FROM candidates e
                 ORDER BY e.edge_id LIMIT 50
             )
             SELECT n.relation,n.outgoing,d.name,n.other,v.attributes->>(f->>'fieldId'),n.edge_id

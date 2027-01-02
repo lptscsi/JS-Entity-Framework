@@ -1,0 +1,133 @@
+                                                                                             QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=10.96..85.42 rows=51 width=16) (actual time=98.717..98.734 rows=51 loops=1)
+   Buffers: shared hit=4443
+   ->  Merge Semi Join  (cost=10.96..47340.25 rows=32414 width=16) (actual time=98.715..98.730 rows=51 loops=1)
+         Merge Cond: (p.record_id = e.target_id)
+         Buffers: shared hit=4443
+         ->  Index Only Scan Backward using current_3_entity_id_generation_record_id_idx1 on current_3 p  (cost=0.42..42332.83 rows=999840 width=16) (actual time=0.230..65.480 rows=899979 loops=1)
+               Index Cond: ((entity_id = 3) AND (generation = 1) AND (record_id < 'ffffffff-ffff-7fff-bfff-ffffffffffff'::uuid))
+               Heap Fetches: 12
+               Buffers: shared hit=4438
+         ->  Index Only Scan Backward using active_edge on "record-link" e  (cost=0.56..3678.25 rows=51121 width=16) (actual time=0.223..0.227 rows=51 loops=1)
+               Index Cond: ((link_id = 2) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid))
+               Heap Fetches: 0
+               Buffers: shared hit=5
+ Planning:
+   Buffers: shared hit=468
+ Planning Time: 3.287 ms
+ Execution Time: 98.766 ms
+(17 rows)
+
+                                                                                          QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=10.96..20.88 rows=51 width=16) (actual time=1.060..1.084 rows=51 loops=1)
+   Buffers: shared hit=139
+   ->  Merge Semi Join  (cost=10.96..6321.10 rows=32414 width=16) (actual time=1.060..1.081 rows=51 loops=1)
+         Merge Cond: (p.record_id = e.target_id)
+         Buffers: shared hit=139
+         ->  Index Only Scan Backward using current_3_entity_id_generation_record_id_idx1 on current_3 p  (cost=0.42..3600.79 rows=84994 width=16) (actual time=0.015..0.025 rows=51 loops=1)
+               Index Cond: ((entity_id = 3) AND (generation = 1) AND (record_id < '01900000-0000-7000-8000-000000090000'::uuid))
+               Heap Fetches: 0
+               Buffers: shared hit=5
+         ->  Index Only Scan Backward using active_edge on "record-link" e  (cost=0.56..3678.25 rows=51121 width=16) (actual time=0.009..0.703 rows=10124 loops=1)
+               Index Cond: ((link_id = 2) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid))
+               Heap Fetches: 0
+               Buffers: shared hit=134
+ Planning Time: 0.267 ms
+ Execution Time: 1.097 ms
+(15 rows)
+
+                                                                                    QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=98.84..98.89 rows=20 width=16) (actual time=0.031..0.032 rows=1 loops=1)
+   Buffers: shared hit=10
+   ->  Sort  (cost=98.84..98.89 rows=20 width=16) (actual time=0.031..0.031 rows=1 loops=1)
+         Sort Key: p.record_id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=10
+         ->  Nested Loop  (cost=9.43..98.41 rows=20 width=16) (actual time=0.026..0.027 rows=1 loops=1)
+               Buffers: shared hit=10
+               ->  HashAggregate  (cost=9.00..9.20 rows=20 width=16) (actual time=0.016..0.017 rows=1 loops=1)
+                     Group Key: e.target_id
+                     Batches: 1  Memory Usage: 24kB
+                     Buffers: shared hit=5
+                     ->  Index Only Scan Backward using active_edge on "record-link" e  (cost=0.56..8.95 rows=20 width=16) (actual time=0.013..0.014 rows=1 loops=1)
+                           Index Cond: ((link_id = 2) AND (source_id = '01900000-0000-7000-8000-000000000010'::uuid))
+                           Heap Fetches: 0
+                           Buffers: shared hit=5
+               ->  Index Only Scan using current_3_entity_id_generation_record_id_idx1 on current_3 p  (cost=0.42..4.45 rows=1 width=16) (actual time=0.009..0.009 rows=1 loops=1)
+                     Index Cond: ((entity_id = 3) AND (generation = 1) AND (record_id = e.target_id) AND (record_id < 'ffffffff-ffff-7fff-bfff-ffffffffffff'::uuid))
+                     Heap Fetches: 1
+                     Buffers: shared hit=5
+ Planning Time: 0.245 ms
+ Execution Time: 0.061 ms
+(22 rows)
+
+                                                                                        QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.99..121.01 rows=51 width=16) (actual time=0.149..0.228 rows=51 loops=1)
+   Buffers: shared hit=158 read=1
+   ->  Nested Loop  (cost=0.99..120299.13 rows=51118 width=16) (actual time=0.149..0.225 rows=51 loops=1)
+         Buffers: shared hit=158 read=1
+         ->  Index Only Scan Backward using active_edge on "record-link" e  (cost=0.56..3805.98 rows=51118 width=16) (actual time=0.009..0.011 rows=51 loops=1)
+               Index Cond: ((link_id = 2) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid) AND (target_id < 'ffffffff-ffff-7fff-bfff-ffffffffffff'::uuid))
+               Heap Fetches: 0
+               Buffers: shared hit=5
+         ->  Memoize  (cost=0.43..4.47 rows=1 width=0) (actual time=0.004..0.004 rows=1 loops=51)
+               Cache Key: e.target_id
+               Cache Mode: binary
+               Hits: 0  Misses: 51  Evictions: 0  Overflows: 0  Memory Usage: 6kB
+               Buffers: shared hit=153 read=1
+               ->  Subquery Scan on c  (cost=0.42..4.46 rows=1 width=0) (actual time=0.004..0.004 rows=1 loops=51)
+                     Buffers: shared hit=153 read=1
+                     ->  Index Only Scan using current_3_entity_id_generation_record_id_idx1 on current_3 r  (cost=0.42..4.45 rows=1 width=16) (actual time=0.003..0.004 rows=1 loops=51)
+                           Index Cond: ((entity_id = 3) AND (generation = 1) AND (record_id = e.target_id))
+                           Heap Fetches: 0
+                           Buffers: shared hit=153 read=1
+ Planning Time: 0.132 ms
+ Execution Time: 0.501 ms
+(21 rows)
+
+                                                                                        QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.99..157.49 rows=51 width=16) (actual time=0.127..0.224 rows=51 loops=1)
+   Buffers: shared hit=159 read=1
+   ->  Nested Loop  (cost=0.99..88156.15 rows=28728 width=16) (actual time=0.127..0.221 rows=51 loops=1)
+         Buffers: shared hit=159 read=1
+         ->  Index Only Scan Backward using active_edge on "record-link" e  (cost=0.56..2142.21 rows=28728 width=16) (actual time=0.114..0.120 rows=51 loops=1)
+               Index Cond: ((link_id = 2) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid) AND (target_id < '01900000-0000-7000-8000-000000090000'::uuid))
+               Heap Fetches: 0
+               Buffers: shared hit=5 read=1
+         ->  Memoize  (cost=0.43..4.47 rows=1 width=0) (actual time=0.002..0.002 rows=1 loops=51)
+               Cache Key: e.target_id
+               Cache Mode: binary
+               Hits: 0  Misses: 51  Evictions: 0  Overflows: 0  Memory Usage: 6kB
+               Buffers: shared hit=154
+               ->  Subquery Scan on c  (cost=0.42..4.46 rows=1 width=0) (actual time=0.001..0.001 rows=1 loops=51)
+                     Buffers: shared hit=154
+                     ->  Index Only Scan using current_3_entity_id_generation_record_id_idx1 on current_3 r  (cost=0.42..4.45 rows=1 width=16) (actual time=0.001..0.001 rows=1 loops=51)
+                           Index Cond: ((entity_id = 3) AND (generation = 1) AND (record_id = e.target_id))
+                           Heap Fetches: 0
+                           Buffers: shared hit=154
+ Planning Time: 0.132 ms
+ Execution Time: 0.411 ms
+(21 rows)
+
+                                                                                 QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.98..98.35 rows=20 width=16) (actual time=0.012..0.013 rows=1 loops=1)
+   Buffers: shared hit=10
+   ->  Nested Loop  (cost=0.98..98.35 rows=20 width=16) (actual time=0.012..0.013 rows=1 loops=1)
+         Buffers: shared hit=10
+         ->  Index Only Scan Backward using active_edge on "record-link" e  (cost=0.56..9.00 rows=20 width=16) (actual time=0.007..0.007 rows=1 loops=1)
+               Index Cond: ((link_id = 2) AND (source_id = '01900000-0000-7000-8000-000000000010'::uuid) AND (target_id < 'ffffffff-ffff-7fff-bfff-ffffffffffff'::uuid))
+               Heap Fetches: 0
+               Buffers: shared hit=5
+         ->  Index Only Scan using current_3_entity_id_generation_record_id_idx1 on current_3 r  (cost=0.42..4.45 rows=1 width=16) (actual time=0.005..0.005 rows=1 loops=1)
+               Index Cond: ((entity_id = 3) AND (generation = 1) AND (record_id = e.target_id))
+               Heap Fetches: 1
+               Buffers: shared hit=5
+ Planning Time: 0.132 ms
+ Execution Time: 0.021 ms
+(14 rows)

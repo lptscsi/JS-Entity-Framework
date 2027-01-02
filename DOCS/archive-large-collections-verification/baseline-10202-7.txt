@@ -1,0 +1,157 @@
+                                                                                                   QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=49121.62..49121.75 rows=51 width=32) (actual time=1172.135..1172.141 rows=51 loops=1)
+   Buffers: shared hit=4104937
+   ->  Sort  (cost=49121.62..49121.96 rows=134 width=32) (actual time=1172.134..1172.138 rows=51 loops=1)
+         Sort Key: l.target_id
+         Sort Method: top-N heapsort  Memory: 28kB
+         Buffers: shared hit=4104937
+         ->  Nested Loop  (cost=37.05..49117.15 rows=134 width=32) (actual time=0.069..1165.048 rows=100000 loops=1)
+               Buffers: shared hit=4104937
+               ->  Hash Join  (cost=36.50..45127.79 rows=5000 width=24) (actual time=0.009..244.131 rows=1000000 loops=1)
+                     Hash Cond: ((c.entity_id = e.id) AND (c.generation = e.generation))
+                     Buffers: shared hit=4937
+                     ->  Append  (cost=0.00..39841.24 rows=999998 width=24) (actual time=0.003..121.035 rows=1000000 loops=1)
+                           Buffers: shared hit=4936
+                           ->  Seq Scan on current_1 c_1  (cost=0.00..1.07 rows=6 width=24) (actual time=0.003..0.004 rows=6 loops=1)
+                                 Filter: ((NOT deleted) AND (status <> 'Correction'::text))
+                                 Buffers: shared hit=1
+                           ->  Seq Scan on current_2 c_2  (cost=0.00..1.10 rows=8 width=24) (actual time=0.001..0.002 rows=8 loops=1)
+                                 Filter: ((NOT deleted) AND (status <> 'Correction'::text))
+                                 Buffers: shared hit=1
+                           ->  Index Only Scan using current_3_entity_id_generation_record_id_idx1 on current_3 c_3  (cost=0.42..34835.53 rows=999940 width=24) (actual time=0.007..75.926 rows=999942 loops=1)
+                                 Heap Fetches: 37
+                                 Buffers: shared hit=4931
+                           ->  Seq Scan on current_4 c_4  (cost=0.00..1.25 rows=20 width=24) (actual time=0.007..0.010 rows=20 loops=1)
+                                 Filter: ((NOT deleted) AND (status <> 'Correction'::text))
+                                 Buffers: shared hit=1
+                           ->  Seq Scan on current_5 c_5  (cost=0.00..2.30 rows=24 width=24) (actual time=0.002..0.005 rows=24 loops=1)
+                                 Filter: ((NOT deleted) AND (status <> 'Correction'::text))
+                                 Buffers: shared hit=2
+                     ->  Hash  (cost=20.60..20.60 rows=1060 width=8) (actual time=0.003..0.003 rows=5 loops=1)
+                           Buckets: 2048  Batches: 1  Memory Usage: 17kB
+                           Buffers: shared hit=1
+                           ->  Seq Scan on entity e  (cost=0.00..20.60 rows=1060 width=8) (actual time=0.001..0.002 rows=5 loops=1)
+                                 Buffers: shared hit=1
+               ->  Index Scan using active_edge on "record-link" l  (cost=0.56..0.79 rows=1 width=36) (actual time=0.001..0.001 rows=0 loops=1000000)
+                     Index Cond: ((link_id = 2) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid) AND (target_id = c.record_id))
+                     Filter: (c.entity_id = target_type)
+                     Buffers: shared hit=4100000
+ Planning:
+   Buffers: shared hit=4
+ Planning Time: 0.453 ms
+ Execution Time: 1172.162 ms
+(41 rows)
+
+                                                                                  QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=0.84..21.59 rows=1 width=32) (actual time=0.485..0.487 rows=1 loops=1)
+   Join Filter: (l.target_type = c.entity_id)
+   Buffers: shared hit=8 read=3
+   ->  Nested Loop  (cost=0.71..16.76 rows=1 width=44) (actual time=0.468..0.468 rows=1 loops=1)
+         Buffers: shared hit=4 read=3
+         ->  Index Scan using reverse_edge on "record-link" l  (cost=0.56..8.58 rows=1 width=36) (actual time=0.461..0.461 rows=1 loops=1)
+               Index Cond: ((link_id = 2) AND (target_id = '01900000-0000-7000-8000-000000009999'::uuid) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid))
+               Buffers: shared hit=2 read=3
+         ->  Index Scan using entity_pkey on entity e  (cost=0.15..8.17 rows=1 width=8) (actual time=0.004..0.004 rows=1 loops=1)
+               Index Cond: (id = l.target_type)
+               Buffers: shared hit=2
+   ->  Append  (cost=0.13..4.77 rows=5 width=24) (actual time=0.015..0.016 rows=1 loops=1)
+         Buffers: shared hit=4
+         ->  Index Only Scan using current_1_entity_id_generation_record_id_idx1 on current_1 c_1  (cost=0.13..0.17 rows=1 width=24) (never executed)
+               Index Cond: ((entity_id = e.id) AND (generation = e.generation) AND (record_id = '01900000-0000-7000-8000-000000009999'::uuid))
+               Heap Fetches: 0
+         ->  Index Only Scan using current_2_entity_id_generation_record_id_idx1 on current_2 c_2  (cost=0.13..0.17 rows=1 width=24) (never executed)
+               Index Cond: ((entity_id = e.id) AND (generation = e.generation) AND (record_id = '01900000-0000-7000-8000-000000009999'::uuid))
+               Heap Fetches: 0
+         ->  Index Only Scan using current_3_entity_id_generation_record_id_idx1 on current_3 c_3  (cost=0.42..4.06 rows=1 width=24) (actual time=0.013..0.014 rows=1 loops=1)
+               Index Cond: ((entity_id = e.id) AND (generation = e.generation) AND (record_id = '01900000-0000-7000-8000-000000009999'::uuid))
+               Heap Fetches: 0
+               Buffers: shared hit=4
+         ->  Index Only Scan using current_4_entity_id_generation_record_id_idx1 on current_4 c_4  (cost=0.14..0.17 rows=1 width=24) (never executed)
+               Index Cond: ((entity_id = e.id) AND (generation = e.generation) AND (record_id = '01900000-0000-7000-8000-000000009999'::uuid))
+               Heap Fetches: 0
+         ->  Index Only Scan using current_5_entity_id_generation_record_id_idx1 on current_5 c_5  (cost=0.14..0.18 rows=1 width=24) (never executed)
+               Index Cond: ((entity_id = e.id) AND (generation = e.generation) AND (record_id = '01900000-0000-7000-8000-000000009999'::uuid))
+               Heap Fetches: 0
+ Planning:
+   Buffers: shared hit=4
+ Planning Time: 0.520 ms
+ Execution Time: 0.509 ms
+(33 rows)
+
+                                                                            QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Update on "record-link"  (cost=0.56..8.58 rows=0 width=0) (actual time=0.989..0.989 rows=0 loops=1)
+   Buffers: shared hit=10 read=5 dirtied=3
+   ->  Index Scan using reverse_edge on "record-link"  (cost=0.56..8.58 rows=1 width=11) (actual time=0.272..0.273 rows=1 loops=1)
+         Index Cond: ((link_id = 2) AND (target_id = '01900000-0000-7000-8000-000000000073'::uuid) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid))
+         Filter: (NOT deleted)
+         Buffers: shared hit=3 read=2
+ Planning:
+   Buffers: shared hit=3 dirtied=1
+ Planning Time: 0.099 ms
+ Trigger snapshot_edge: time=1.149 calls=1
+ Execution Time: 2.154 ms
+(11 rows)
+
+                                                                                                                                   QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=146113.88..146113.94 rows=21 width=8) (actual time=2608.120..2608.125 rows=12 loops=1)
+   Buffers: shared hit=2976 read=30089 dirtied=3 written=3
+   ->  Sort  (cost=146113.88..146243.11 rows=51691 width=8) (actual time=2599.239..2599.243 rows=12 loops=1)
+         Sort Key: "store-version".change_id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=2976 read=30089 dirtied=3 written=3
+         ->  HashAggregate  (cost=144203.30..144720.21 rows=51691 width=8) (actual time=2599.096..2599.217 rows=12 loops=1)
+               Group Key: "store-version".change_id
+               Batches: 1  Memory Usage: 1561kB
+               Buffers: shared hit=2973 read=30089 dirtied=3 written=3
+               ->  Append  (cost=0.42..144074.08 rows=51691 width=8) (actual time=0.833..2592.202 rows=100011 loops=1)
+                     Buffers: shared hit=2973 read=30089 dirtied=3 written=3
+                     ->  Index Only Scan using store_version_as_of on "store-version"  (cost=0.42..4.44 rows=1 width=8) (actual time=0.832..0.833 rows=1 loops=1)
+                           Index Cond: ((entity_id = 2) AND (record_id = '01900000-0000-7000-8000-000000000007'::uuid))
+                           Heap Fetches: 0
+                           Buffers: shared read=4
+                     ->  Bitmap Heap Scan on "edge-version"  (cost=1825.49..33941.00 rows=51432 width=8) (actual time=7.109..121.407 rows=100007 loops=1)
+                           Recheck Cond: (((navigation_id = 1) AND (source_type = 2) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid)) OR ((navigation_id = 1) AND (target_type = 2) AND (target_id = '01900000-0000-7000-8000-000000000007'::uuid)))
+                           Heap Blocks: exact=1439
+                           Buffers: shared hit=7 read=1519
+                           ->  BitmapOr  (cost=1825.49..1825.49 rows=51432 width=0) (actual time=6.919..6.920 rows=0 loops=1)
+                                 Buffers: shared hit=6 read=80
+                                 ->  Bitmap Index Scan on edge_source  (cost=0.00..1795.33 rows=51432 width=0) (actual time=6.912..6.912 rows=100008 loops=1)
+                                       Index Cond: ((navigation_id = 1) AND (source_type = 2) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid))
+                                       Buffers: shared hit=3 read=80
+                                 ->  Bitmap Index Scan on edge_target  (cost=0.00..4.44 rows=1 width=0) (actual time=0.005..0.005 rows=0 loops=1)
+                                       Index Cond: ((navigation_id = 1) AND (target_type = 2) AND (target_id = '01900000-0000-7000-8000-000000000007'::uuid))
+                                       Buffers: shared hit=3
+                     ->  Hash Join  (cost=34712.48..109353.26 rows=258 width=8) (actual time=16.129..2465.392 rows=3 loops=1)
+                           Hash Cond: ((s.edge_id = p.edge_id) AND (s.revision = (p.revision + 1)))
+                           Buffers: shared hit=2966 read=28566 dirtied=3 written=3
+                           ->  Seq Scan on "edge-version" s  (cost=0.00..56260.24 rows=2100339 width=16) (actual time=0.023..2178.082 rows=2100339 loops=1)
+                                 Filter: (navigation_id = 1)
+                                 Buffers: shared hit=1440 read=28566 dirtied=3 written=3
+                           ->  Hash  (cost=33941.00..33941.00 rows=51432 width=8) (actual time=16.039..16.040 rows=100007 loops=1)
+                                 Buckets: 131072 (originally 65536)  Batches: 1 (originally 1)  Memory Usage: 4931kB
+                                 Buffers: shared hit=1526
+                                 ->  Bitmap Heap Scan on "edge-version" p  (cost=1825.49..33941.00 rows=51432 width=8) (actual time=1.342..7.561 rows=100007 loops=1)
+                                       Recheck Cond: (((navigation_id = 1) AND (source_type = 2) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid)) OR ((navigation_id = 1) AND (target_type = 2) AND (target_id = '01900000-0000-7000-8000-000000000007'::uuid)))
+                                       Heap Blocks: exact=1439
+                                       Buffers: shared hit=1526
+                                       ->  BitmapOr  (cost=1825.49..1825.49 rows=51432 width=0) (actual time=1.234..1.235 rows=0 loops=1)
+                                             Buffers: shared hit=86
+                                             ->  Bitmap Index Scan on edge_source  (cost=0.00..1795.33 rows=51432 width=0) (actual time=1.229..1.229 rows=100008 loops=1)
+                                                   Index Cond: ((navigation_id = 1) AND (source_type = 2) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid))
+                                                   Buffers: shared hit=83
+                                             ->  Bitmap Index Scan on edge_target  (cost=0.00..4.44 rows=1 width=0) (actual time=0.005..0.005 rows=0 loops=1)
+                                                   Index Cond: ((navigation_id = 1) AND (target_type = 2) AND (target_id = '01900000-0000-7000-8000-000000000007'::uuid))
+                                                   Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=124 read=6 dirtied=1
+ Planning Time: 4.660 ms
+ JIT:
+   Functions: 29
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 0.555 ms, Inlining 0.000 ms, Optimization 0.425 ms, Emission 8.516 ms, Total 9.496 ms
+ Execution Time: 2618.060 ms
+(57 rows)

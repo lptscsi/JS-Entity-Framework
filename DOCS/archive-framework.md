@@ -35,3 +35,29 @@ ServiceFailure exposes code and details including fieldPath, set and rowKey when
 Register IPageProvider by service type and query name as in [Startup](../Application/Startup.cs). Supply a trusted PageMapping and parameter values. The [adapter](../RIAPP.DataService.PostgreSQL/) handles ordering, seek, filtering, cancellation and optional totals. Keep authorization, signing, generation and transaction scope in the service. Bind the registered input via request.Bind<T>() and reject mixed legacy and typed inputs.
 
 Deploy the server first. Rebuild jriapp-lib before ClientApp. The archive checks queryPage in metadata. Older servers receive the legacy scope parameter and return extraInfo. Older clients can continue sending it to the new API. For rollback redeploy the previous UI and reload the workspace. Keep the additive API and worker running. No database changes, data restore or job reset are required.
+
+## Collection upgrade
+
+Fresh installations include the collection tables. For a database that already contains the original archive schema, take a backup, schedule a maintenance window for index creation and run only the upgrade suffix once. The following PowerShell command uses the selected PostgreSQL environment. Verify PGDATABASE before running.
+
+```powershell
+$scriptText = Get-Content -Raw DOCS/postgresql/create-archive.sql
+$start = $scriptText.IndexOf('-- Archive collections upgrade v1')
+if ($start -lt 0 -or !$env:PGDATABASE) { throw 'Select the existing archive database first' }
+$scriptText.Substring($start) | psql -d $env:PGDATABASE -v ON_ERROR_STOP=1
+if ($LASTEXITCODE) { throw 'Check the last committed migration before retrying' }
+```
+
+The counter and endpoint upgrades commit separately. If only counters committed, resume at the endpoint events marker. Start the compatible API and worker. The existing worker polls every 15 seconds and also wakes on messages. Monitor both checkpoints before enabling the new UI.
+
+```sql
+SELECT * FROM "entity-data".collection_state;
+SELECT * FROM "entity-data".endpoint_progress;
+SELECT "entity-data".reconcile_counts();
+```
+
+Both ready flags must be true. Counters cover visible records in the demo's shared access scope. Never share them across different record permissions. One definition belongs to one navigation. The worker scans 5,000 edge IDs per count batch under the archive mutation lock. Changes behind the checkpoint update counts immediately. Unscanned IDs are counted when reached. An epoch reset hides partial totals. Visibility or generation changes can temporarily hide all counts. A daily reconciliation invalidates a drifting epoch. To request a rebuild run `SELECT "entity-data".reset_counts()`. The endpoint event index scans 10,000 edge IDs per batch and deduplicates replayed changes. To replay missing events set checkpoint to zero and ready to false in endpoint_progress. For extra or corrupt events clear only the derived endpoint_event table under an exclusive maintenance lock in the same transaction. Preserve store-version and edge-version.
+
+The collections capability enables typed counts, last, anchor and indexed filter options. A database-wide branch revision conservatively expires cursors after writes. Retry from the beginning on expiry. Filter totals cover the unfiltered branch. The current two-page window supports sequential scrolling, direct end seeks and exact lookup. Random row numbers are unsupported. Group pages show up to 20 definitions at a time. History uses a descending change ID boundary and retrieves historical links on disclosure.
+
+Use `?groups=off` to disable aggregation, `?history=legacy` for eager history, `?collections=off` for the previous relationship workspace or `?relationships=off` for the table. Roll back the client first. If reverting to writers that bypass triggers, disable collection reads, invalidate both projections before writing, and reconcile after rebuilding. See the [verification report](archive-large-collections-verification/README.md) for reproduction and rollout limits.

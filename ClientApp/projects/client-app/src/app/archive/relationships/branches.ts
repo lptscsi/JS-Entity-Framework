@@ -22,7 +22,7 @@ export class Branches implements OnDestroy {
   acquire(level:Level,parent?:Row,filter:Record<string,string>={}):Lease {
     const key=JSON.stringify([this.store.workspaceKey,level.section.set,level.parent,level.key,
       level.search,level.field,level.sort,level.descending,level.size,level.info?.generation,
-      level.cursor,level.back,level.offset,filter]);
+      level.cursor,level.back,level.offset,level.last,level.match,level.through,level.info?.revision,level.anchor,filter]);
     let entry=this.cache.get(key);
     if(!entry){
       if(this.size>=20){

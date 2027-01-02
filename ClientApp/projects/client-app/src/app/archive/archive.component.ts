@@ -564,8 +564,10 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     if (!append) { this.events=[]; this.other=undefined; this.focus=undefined; }
     return this.present('History', async () => {
       this.versions = await this.store.versions(this.entityId);
+      const cursor=this.events.at(-1)?.entry.change;
+      const query=this.store.optimizedHistory?'?lazy=true'+(cursor?'&before='+cursor:''):'?offset='+this.events.length;
       const page = await this.store.get<{page: EventRow[],more:boolean}>(
-        this.store.url + '/history/' + this.entityId + '/' + id + '?offset=' + this.events.length);
+        this.store.url + '/history/' + this.entityId + '/' + id + query);
       this.events.push(...page.page);
       this.more = page.more;
       if (page.page.length) await this.viewOriginal(page.page[0]);
@@ -585,11 +587,12 @@ export class ArchiveComponent implements OnInit, OnDestroy {
   /** Pages a single change's relationships independently of the timeline. */
   async edgePage(event: EventRow,step:number) {
     const starts=event.edgeStarts??[0];
-    const next=step>0?[...starts,event.edges.at(-1)!.edge]:starts.slice(0,-1);
+    const next=step===0?[0]:step>0?[...starts,event.edges.at(-1)!.edge]:starts.slice(0,-1);
     this.busy=true;
     try {
       event.edges=await this.store.get<EventRow['edges']>(this.store.url+'/edges/'+this.entityId+'/'+this.historyId+'/'+event.entry.change+'?after='+next.at(-1));
       event.edgeStarts=next;
+      event.deferred=false;
     } catch(e) {this.panelError=this.message(e);}
     finally {this.busy=false;}
   }

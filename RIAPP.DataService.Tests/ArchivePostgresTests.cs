@@ -14,6 +14,31 @@ public class ArchivePostgresTests
 {
     private const string Variable = "JRIAPP_TEST_ARCHIVE";
 
+    [DatabaseFact]
+    public async Task CompetingUnlinksRollbackAndLeaveCountersConsistent()
+    {
+        var config = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(Variable));
+        if (config.Host is not ("localhost" or "127.0.0.1") || !config.Database.StartsWith("jriapp_archive_"))
+            throw new InvalidOperationException("Use an isolated local archive database.");
+        await using var db = NpgsqlDataSource.Create(config.ConnectionString);
+        async Task Attempt()
+        {
+            await using var conn = await db.OpenConnectionAsync();
+            await using var tx = await conn.BeginTransactionAsync();
+            var session = new ArchiveSession(conn,CancellationToken.None);
+            await session.Execute("SELECT pg_advisory_xact_lock(20270101)");
+            await session.Execute("""
+                UPDATE "entity-data"."record-link" SET deleted=true,revision=revision+1
+                WHERE id=(SELECT min(id) FROM "entity-data"."record-link" WHERE NOT deleted)
+                """);
+            Assert.Equal(1,await session.Number("""SELECT "entity-data".reconcile_counts()::int"""));
+            await tx.RollbackAsync();
+        }
+        await Task.WhenAll(Attempt(),Attempt());
+        await using var verify = db.CreateCommand("""SELECT "entity-data".reconcile_counts()""");
+        Assert.True((bool)(await verify.ExecuteScalarAsync())!);
+    }
+
     private sealed class Signal : IArchiveNotifier
     {
         public int Count { get; private set; }
@@ -136,6 +161,50 @@ public class ArchivePostgresTests
         await Assert.ThrowsAsync<ArgumentException>(()=>Read());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>Read(cancel:new CancellationToken(true)));
     }
+
+    [DatabaseFact]
+    public Task EndAndIdSeekRespectMembership() => Run(async s =>
+    {
+        await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable(Variable));
+        using var service = new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(),db);
+        await service.Initialize(1);
+        var parent=(await s.Records(2)).OrderBy(x=>x.Id).First().Id;
+        var expected=await s.Query("""
+            SELECT target_id FROM "entity-data"."record-link" WHERE link_id=2 AND source_id=$1 AND NOT deleted ORDER BY target_id
+            """,r=>r.GetGuid(0),parent);
+        QueryRequest req = new() {dbSetName="Entity3", pageCount=1, pageSize=2, page=new(),
+            metadataVersion=service.ServiceGetMetadata().metadataVersion, extensions=JsonSerializer.SerializeToElement(new {parent,link=2,last=true})};
+        var end=await service.Page(req,null);
+        Assert.Equal(expected.TakeLast(2),end.getResult().Select(x=>(Guid)x["Id"]));
+        Assert.Null(end.page.next);
+        Assert.NotNull(end.page.previous);
+        req.page=new(end.page.previous,"backward");
+        req.extensions=JsonSerializer.SerializeToElement(new {parent,link=2});
+        var first=await service.Page(req,null);
+        Assert.Equal(expected, first.getResult().Concat(end.getResult()).Select(x=>(Guid)x["Id"]));
+        req.page=new(first.page.next,"forward");
+        Assert.Equal(expected.TakeLast(2),(await service.Page(req,null)).getResult().Select(x=>(Guid)x["Id"]));
+        req.page=new();
+        var reference=end.getResult().Last()["Reference"].ToString();
+        req.extensions=JsonSerializer.SerializeToElement(new {parent,link=2,anchor=expected.Last(),counts=true});
+        var anchored=await service.Page(req,null);
+        Assert.Equal(expected.Last(),Assert.Single(anchored.getResult())["Id"]);
+        Assert.NotNull(anchored.page.previous);
+        req.extensions=JsonSerializer.SerializeToElement(new {parent,link=2,match="equals",field="Reference",search=reference});
+        Assert.Single((await service.Page(req,null)).getResult());
+        req.extensions=JsonSerializer.SerializeToElement(new {parent,link=2,match="prefix",field="Reference",search="%_"});
+        Assert.Empty((await service.Page(req,null)).getResult());
+        req.extensions=JsonSerializer.SerializeToElement(new {parent,link=2,match="range",field="Reference",search="2027-01-02",through="2027-02-02"});
+        await Assert.ThrowsAsync<ArgumentException>(()=>service.Page(req,null));
+        req.extensions=JsonSerializer.SerializeToElement(new {parent,link=2,match="id",search=expected.Last().ToString()});
+        Assert.Single((await service.Page(req,null)).getResult());
+        req.extensions=JsonSerializer.SerializeToElement(new {parent,link=2,match="id",search=parent.ToString()});
+        Assert.Empty((await service.Page(req,null)).getResult());
+        req.page=new(end.page.previous,"backward");
+        await Assert.ThrowsAsync<ArgumentException>(()=>service.Page(req,null));
+        req.extensions=JsonSerializer.SerializeToElement(new {parent=(await s.Records(2)).Last().Id,link=2});
+        await Assert.ThrowsAsync<ArgumentException>(()=>service.Page(req,null));
+    });
 
     [DatabaseFact]
     public Task TypedEnvelopeMatchesLegacyAndRejectsCrossVersionRequests() => Run(async s =>
@@ -457,6 +526,10 @@ public class ArchivePostgresTests
         Assert.True(first["more"].GetValue<bool>());
         Assert.Equal(20, first["page"].AsArray().Count);
         var last = JsonSerializer.SerializeToNode(await s.History(1, 2, record.Id, 20));
+        var before=first["page"].AsArray().Last()["entry"]["change"].GetValue<long>();
+        var seek=JsonSerializer.SerializeToNode(await s.History(1,2,record.Id,0,before,true));
+        Assert.True(JsonNode.DeepEquals(last["page"][0]["entry"],seek["page"][0]["entry"]));
+        Assert.Empty(seek["page"][0]["edges"].AsArray());
         Assert.False(last["more"].GetValue<bool>());
         Assert.Equal(record.Revision, Assert.Single(last["page"].AsArray())["entry"]["revision"].GetValue<int>());
     });
@@ -472,6 +545,12 @@ public class ArchivePostgresTests
         Guid nextParent = (await s.Records(2)).Last().Id;
         await s.Edge(1, edge.Link, edge.Id, edge.Revision, nextParent, edge.Child, false);
         var page = JsonSerializer.SerializeToNode(await s.History(1, 2, edge.Parent, 0))["page"].AsArray();
+        foreach(var parent in new[]{edge.Parent,nextParent}){
+            var lazy=JsonSerializer.SerializeToNode(await s.History(1,2,parent,0,null,true))["page"].AsArray();
+            var old=JsonSerializer.SerializeToNode(await s.History(1,2,parent,0))["page"].AsArray();
+            Assert.Equal(old.Select(x=>x["entry"].ToString()),lazy.Select(x=>x["entry"].ToString()));
+            Assert.All(lazy,x=>Assert.Empty(x["edges"].AsArray()));
+        }
         bool IncludesChild(JsonNode row) => row["edges"].AsArray().Any(e =>
             e["relation"].ToString() == "contains" && e["id"].GetValue<Guid>() == edge.Child);
         Assert.Equal("Relationships", page.First()["entry"]["operation"].ToString());
