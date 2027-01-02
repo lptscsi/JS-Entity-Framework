@@ -18,7 +18,7 @@
   <button (click)="browser=undefined;reload(active.set)">Return to table</button>
   <ng-container *ngComponentOutlet="browser"/>
 } @else if (designer) {
-  <button (click)="designer=undefined;reload(active.set)">Return to table</button>
+  <button (click)="returnFromDesigner()">Return to table</button>
   <ng-container *ngComponentOutlet="designer"/>
 } @else {
 <div class="workspace">
@@ -264,11 +264,16 @@
         }
       }
     }
+    @if(active.set==='EntityLink' && !deleting && store.supportsInverse){
+      <p>{{store.entity(draft['SourceId'])}} · {{draft['Relation']}} → {{store.entity(draft['TargetId'])}}</p>
+      <p>{{store.entity(draft['TargetId'])}} · {{draft['InverseRelation']?.trim() || 'From'}} · {{store.entity(draft['SourceId'])}}</p>
+      @if(store.inverseError(draft['InverseRelation']);as issue){<p role="alert">{{issue}}</p>}
+    }
     @if (error) { <p role="alert">{{ error }}</p> }
     <footer>
       <button type="button" [disabled]="busy" (click)="editor.close()">Cancel</button>
       @if (conflict) { <button type="button" (click)="compareLatest()">Reload and compare</button> }
-      <button type="submit" [class]="deleting ? 'danger' : 'primary'" [disabled]="busy || conflict">{{ deleting ? 'Delete' : active.set==='Entity' ? 'Save draft' : comparison ? 'Reapply' : 'Save' }}</button>
+      <button type="submit" [class]="deleting ? 'danger' : 'primary'" [disabled]="busy || conflict || (!deleting && active.set==='EntityLink' && !!store.inverseError(draft['InverseRelation']))">{{ deleting ? 'Delete' : active.set==='Entity' ? 'Save draft' : comparison ? 'Reapply' : linkSaveLabel }}</button>
     </footer>
   </form>
 </dialog>

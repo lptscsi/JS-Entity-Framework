@@ -93,7 +93,12 @@
             <button class="line" (click)="selectGraph(pair[0])">{{pair[1].owner?.label}} · {{pair[1].level.label}}</button>
           }
           @for(e of graph.arrows;track e.id){
-            <button class="line" (click)="selectGraph(e.id);canvas.highlight(e.id)">{{vertices.get(e.source)?.label}} · {{e.label}} → {{vertices.get(e.target)?.label}}</button>
+            <button class="line" (click)="selectGraph(e.id);canvas.highlight(e.id)">
+              {{vertices.get(e.source)?.label}} · {{e.label}} → {{vertices.get(e.target)?.label}}
+              @if(edges.get(e.id)?.branch?.level;as level){
+                @if(level.key?.endsWith('/true')){<small> · Incoming · {{level.label}}</small>}
+              }
+            </button>
           }
         </details>
         }

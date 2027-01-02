@@ -21,7 +21,9 @@ export class DesignerComponent {
   error='';
   busy=false;
   staged=new Set<number>();
-  draft?: {SourceId:number;TargetId:number;Relation:string;NavigationId:number};
+  draft?: {SourceId:number;TargetId:number;Relation:string;NavigationId:number;InverseRelation?:string|null};
+  comparing=false;
+  stale=false;
   editing?: LinkRow;
   remove=false;
   constructor(){this.rebuild();}
@@ -59,15 +61,36 @@ export class DesignerComponent {
     this.error='';
     this.editing=link;
     this.remove=remove;
-    this.draft={SourceId:source,TargetId:target,Relation:link?.Relation||'',NavigationId:this.store.navigationId!};
+    this.stale=this.comparing=false;
+    this.draft={SourceId:source,TargetId:target,Relation:link?.Relation||'',NavigationId:this.store.navigationId!,
+      InverseRelation:link?.InverseRelation??null};
+  }
+  get sameDefinition(){
+    const d=this.draft,l=this.editing;
+    return !!d && !!l && d.SourceId===l.SourceId && d.TargetId===l.TargetId && d.Relation.trim()===l.Relation;
+  }
+  async compare(){
+    const id=this.editing?.Id;
+    this.busy=true;
+    try{
+      await this.store.reload();
+      this.rebuild();
+      const current=this.store.links.find(s=>s.link?.Id===id)?.link;
+      if(!current){this.error='This relationship was retired. Cancel to review the current definitions.';return;}
+      this.editing=current;
+      this.comparing=true;
+      this.stale=false;
+      this.error='';
+    }catch{this.error='Unable to refresh this relationship.';}
+    finally{this.busy=false;}
   }
   get duplicate(){
     const d=this.draft;
-    return !!d && this.store.links.some(({link:l})=>l?.SourceId===d.SourceId && l.TargetId===d.TargetId && l.Relation===d.Relation.trim());
+    return !!d && this.store.links.some(({link:l})=>l?.SourceId===d.SourceId && l.Id!==this.editing?.Id && l.TargetId===d.TargetId && l.Relation===d.Relation.trim());
   }
   async submit(){
     const d=this.draft;
-    if(!d || this.busy || (!this.remove && (!d.Relation.trim() || this.duplicate))) return;
+    if(!d || this.busy || this.stale || (!this.remove && (!d.Relation.trim() || this.duplicate || this.store.inverseError(d.InverseRelation)))) return;
     this.busy=true;
     try {
       d.Relation=d.Relation.trim();
@@ -78,7 +101,10 @@ export class DesignerComponent {
       this.staged.clear();
       this.rebuild();
       this.selected=this.store.links.find(({link:l})=>l?.SourceId===d.SourceId && l.TargetId===d.TargetId && l.Relation===d.Relation)?.set ?? this.selected;
-    } catch(e){this.error=e instanceof Error?e.message:'Refresh the catalog to check this relationship.';}
+    } catch(e){
+      this.error=e instanceof Error?e.message:'Refresh the catalog to check this relationship.';
+      this.stale=!!this.editing && !this.remove && this.error.includes('SchemaConflict');
+    }
     finally {this.busy=false;}
   }
 }

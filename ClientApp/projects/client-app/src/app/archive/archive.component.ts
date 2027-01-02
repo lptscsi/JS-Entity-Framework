@@ -29,8 +29,37 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     this.open(row);
   }
   async design() {
+    if(this.level && !this.designer){
+      this.level.scroll=this.grid?.nativeElement.scrollTop??0;
+      this.level.selected=[...this.selected];
+      this.level.search=this.search;
+    }
     try { this.designer=(await import('./relationships/designer.component')).DesignerComponent; }
     catch { this.error='Unable to load the diagram. The table is still available.'; }
+  }
+  async returnFromDesigner(){
+    this.designer=undefined;
+    if(!this.level || !this.active.typeId)return this.reload(this.active.set);
+    // Saving a definition replaces the live metadata context. Rebind the path by stable IDs.
+    for(const level of this.trail){
+      const section=this.records.find(s=>s.set===level.section.set);
+      const edge=level.key && this.links.find(s=>s.set===level.key!.split('/')[0]);
+      if(!section || (level.key && !edge))return this.reload(this.active.set);
+      if(edge && level.parentLabel){
+        const inverse=level.key!.endsWith('/true') && edge.link?.InverseRelation;
+        level.label=level.parentLabel+' / '+(inverse?inverse+' · ':'')+section.label;
+      }
+      level.section=section;
+    }
+    this.busy=true;
+    try {
+      for(const parent of this.trail.slice(0,-1)){
+        if(!await this.store.page(parent))return;
+      }
+    } catch {
+      return this.reload(this.active.set);
+    } finally { this.busy=false; }
+    await this.fetchPage();
   }
   @ViewChild('editor') editor!: ElementRef<HTMLDialogElement>;
   @ViewChild('panel') panel!: ElementRef<HTMLDialogElement>;
@@ -163,7 +192,8 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     current.scroll=this.grid?.nativeElement.scrollTop ?? 0;
     current.selected=[...this.selected];
     const name=this.store.label(this.active.set,row);
-    this.trail.push({ section:group.section,label:name+' / '+group.section.label,key:group.key,parent:row['Id'],search:'' });
+    const inverse=group.key?.endsWith('/true') && this.store.links.find(l=>l.set===group.key!.split('/')[0])?.link?.InverseRelation;
+    this.trail.push({ section:group.section,parentLabel:name,label:name+' / '+(inverse?group.label:group.section.label),key:group.key,parent:row['Id'],search:'' });
     return this.fetchPage();
   }
 
@@ -265,7 +295,13 @@ export class ArchiveComponent implements OnInit, OnDestroy {
 
   /** Provides a readable catalog caption without changing the submitted field name. */
   fieldLabel(key: string) {
+    if(this.active.set==='EntityLink' && key==='InverseRelation')return 'Inverse name (optional)';
     return this.active.set === 'Entity' && key === 'EntityTypeId' ? 'Entity type' : key;
+  }
+  get linkSaveLabel(){
+    if(this.active.set!=='EntityLink' || !this.editing || !this.store.supportsInverse)return 'Save';
+    return ['SourceId','TargetId','NavigationId','Relation'].every(key=>this.draft[key]===this.editing![key])
+      ? 'Save label':'Replace relationship';
   }
 
   /** Searches static rows locally and uses server-filtered pages directly for dynamic lists. */

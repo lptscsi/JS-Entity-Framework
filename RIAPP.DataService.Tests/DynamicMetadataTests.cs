@@ -149,7 +149,7 @@ public class DynamicMetadataTests
         Assert.Equal(["Id", "Name"], sets["EntityType"].fieldInfos.Select(f => f.fieldName));
         Assert.Equal(["Id", "Name", "EntityTypeId", "Fields", "SchemaRevision"], sets["Entity"].fieldInfos.Select(f => f.fieldName));
         Assert.Equal(["Id", "Name", "RootId", "Revision"], sets["Navigation"].fieldInfos.Select(f => f.fieldName));
-        Assert.Equal(["Id", "NavigationId", "SourceId", "Relation", "TargetId", "Revision"],
+        Assert.Equal(["Id", "NavigationId", "SourceId", "Relation", "TargetId", "Revision", "InverseRelation"],
             sets["EntityLink"].fieldInfos.Select(f => f.fieldName));
     }
 

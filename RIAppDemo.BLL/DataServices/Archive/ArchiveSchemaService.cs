@@ -6,6 +6,7 @@ using RIAPP.DataService.Core.Types;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -43,7 +44,9 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
             Required("EntityTypeId"), Required("Fields", DataType.String), TokenField("SchemaRevision")]);
         AddSet<ArchiveSchemaService>(model, "Navigation", [Key(), Required("Name", DataType.String), Required("RootId"), TokenField("Revision")]);
         AddSet<ArchiveSchemaService>(model, "EntityLink", [Key(), Required("NavigationId"), Required("SourceId"),
-            Required("Relation", DataType.String), Required("TargetId"), TokenField("Revision")]);
+            Required("Relation", DataType.String), Required("TargetId"), TokenField("Revision"),
+            new Field { fieldName="InverseRelation", dataType=DataType.String, isNullable=true }]);
+        model.DbSets.Last().SetHandlerType(typeof(EntityLinkManager));
         return model;
     }
 
@@ -61,11 +64,23 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
         "Navigation" => session.Query("""SELECT id,name,root_id,revision FROM "entity-schema".navigation WHERE NOT retired ORDER BY id""",
             r => new Expando { ["Id"] = r.GetInt32(0), ["Name"] = r.GetString(1), ["RootId"] = r.GetInt32(2), ["Revision"] = r.GetInt32(3) }),
         "EntityLink" => session.Query("""
-            SELECT id,navigation_id,source_id,relation,target_id,revision FROM "entity-schema"."entity-link" WHERE NOT retired ORDER BY id
+            SELECT id,navigation_id,source_id,relation,target_id,revision,inverse_relation FROM "entity-schema"."entity-link" WHERE NOT retired ORDER BY id
             """, r => new Expando { ["Id"] = r.GetInt32(0), ["NavigationId"] = r.GetInt32(1),
-                ["SourceId"] = r.GetInt32(2), ["Relation"] = r.GetString(3), ["TargetId"] = r.GetInt32(4), ["Revision"] = r.GetInt32(5) }),
+                ["SourceId"] = r.GetInt32(2), ["Relation"] = r.GetString(3), ["TargetId"] = r.GetInt32(4), ["Revision"] = r.GetInt32(5),
+                ["InverseRelation"] = r.IsDBNull(6) ? null : r.GetString(6) }),
         _ => throw new ArgumentException("Unknown schema set.")
     });
+
+    internal static string NormalizeInverse(string value)
+    {
+        if (value == null) return null;
+        if (value.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
+            throw new ArchiveValidationException("InverseRelation","Use a single line without control characters.");
+        var name = value.Trim();
+        if (name.EnumerateRunes().Count() > 128)
+            throw new ArchiveValidationException("InverseRelation","Use at most 128 characters.");
+        return name.Length == 0 ? null : name;
+    }
 
     /// <summary>Validates the generated key, reserved names, supported scalar types and constraint syntax.</summary>
     internal static FieldsList ParseFields(string json)
@@ -138,6 +153,30 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
         }
         else if (change.Set == "EntityLink")
         {
+            string inverse = change.Changed("InverseRelation")
+                ? NormalizeInverse(row.GetValueOrDefault("InverseRelation") as string) : null;
+            if (!insert && !remove)
+            {
+                var existing = (await session.Query("""
+                    SELECT navigation_id,source_id,relation,target_id,inverse_relation
+                    FROM "entity-schema"."entity-link" WHERE id=$1 AND revision=$2 AND NOT retired FOR UPDATE
+                    """, r => new { Navigation=r.GetInt32(0), Source=r.GetInt32(1), Relation=r.GetString(2),
+                        Target=r.GetInt32(3), Inverse=r.IsDBNull(4)?null:r.GetString(4) },id,expected)).SingleOrDefault()
+                    ?? throw new InvalidOperationException("SchemaConflict: refresh the relationship and compare your draft.");
+                if (!change.Changed("InverseRelation")) inverse = existing.Inverse;
+                if (existing.Navigation==KeyOf("NavigationId") && existing.Source==KeyOf("SourceId") &&
+                    existing.Target==KeyOf("TargetId") && existing.Relation==Text("Relation"))
+                {
+                    if (existing.Inverse!=inverse)
+                        expected=await session.Number("""
+                            UPDATE "entity-schema"."entity-link" SET inverse_relation=$2,revision=revision+1
+                            WHERE id=$1 RETURNING revision
+                            """,id,inverse);
+                    row["InverseRelation"]=inverse;
+                    row["Revision"]=expected;
+                    return;
+                }
+            }
             if (!insert)
             {
                 id = await session.Number("""
@@ -150,11 +189,12 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
             if (!remove)
             {
                 id = await session.Number("""
-                    INSERT INTO "entity-schema"."entity-link"(navigation_id,source_id,relation,target_id)
-                    SELECT n.id,s.id,$3,t.id FROM "entity-schema".navigation n,"entity-schema".entity s,"entity-schema".entity t
+                    INSERT INTO "entity-schema"."entity-link"(navigation_id,source_id,relation,target_id,inverse_relation)
+                    SELECT n.id,s.id,$3,t.id,$5 FROM "entity-schema".navigation n,"entity-schema".entity s,"entity-schema".entity t
                     WHERE n.id=$1 AND s.id=$2 AND t.id=$4 AND NOT (n.retired OR s.retired OR t.retired)
                       AND s.published_revision IS NOT NULL AND t.published_revision IS NOT NULL RETURNING id
-                    """,KeyOf("NavigationId"),KeyOf("SourceId"),Text("Relation"),KeyOf("TargetId"));
+                    """,KeyOf("NavigationId"),KeyOf("SourceId"),Text("Relation"),KeyOf("TargetId"),inverse);
+                row["InverseRelation"]=inverse;
                 expected = 0;
             }
         }
@@ -162,6 +202,23 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
         if (id==0) throw new InvalidOperationException("SchemaConflict: refresh the catalog and check dependencies.");
         row["Id"] = id;
         row["Revision"] = expected+1;
+    }
+}
+
+public sealed class EntityLinkManager : ArchiveManager<ArchiveSchemaService>
+{
+    // The metadata scanner registers methods declared directly on the handler.
+    [Query]
+    public new Task<QueryResult<Expando>> ReadRows(string scope=null) => base.ReadRows(scope);
+    public new void Insert(Expando row) => base.Insert(row);
+    public new void Update(Expando row) => base.Update(row);
+    public new void Delete(Expando row) => base.Delete(row);
+
+    [Refresh]
+    public async Task<Expando> RefreshLink(RefreshRequest request)
+    {
+        var id = Convert.ToInt32(request.rowInfo.GetPKValues(ServiceContainer.DataHelper).Single());
+        return (await DataService.Read("EntityLink")).SingleOrDefault(row => (int)row["Id"] == id);
     }
 }
 

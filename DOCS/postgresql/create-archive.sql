@@ -31,6 +31,11 @@ CREATE TABLE "entity-schema"."entity-link" (
     navigation_id integer NOT NULL REFERENCES "entity-schema".navigation,
     source_id integer NOT NULL REFERENCES "entity-schema".entity,
     relation text NOT NULL CHECK (btrim(relation) <> ''),
+    inverse_relation text CONSTRAINT valid_inverse_relation CHECK (
+        char_length(inverse_relation) BETWEEN 1 AND 128
+        AND inverse_relation = btrim(inverse_relation)
+        AND inverse_relation !~ '[[:cntrl:]]'
+        AND strpos(inverse_relation,chr(8232))=0 AND strpos(inverse_relation,chr(8233))=0),
     target_id integer NOT NULL REFERENCES "entity-schema".entity,
     retired boolean NOT NULL DEFAULT false,
     revision integer NOT NULL DEFAULT 1,

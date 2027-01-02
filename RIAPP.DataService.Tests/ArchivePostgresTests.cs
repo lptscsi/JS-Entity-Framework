@@ -15,6 +15,72 @@ public class ArchivePostgresTests
     private const string Variable = "JRIAPP_TEST_ARCHIVE";
 
     [DatabaseFact]
+    public Task InverseEditsPreserveActiveLinksAndGuardStructuralChanges() => Run(async s =>
+    {
+        await using var db=NpgsqlDataSource.Create(Environment.GetEnvironmentVariable(Variable));
+        using var catalog=new ArchiveSchemaService(DynamicMetadataTests.CreateContainer<ArchiveSchemaService>(),db);
+        async Task<Expando> Save(int id,int revision,string label,string relation="contains",bool omitted=false)
+        {
+            Expando row=new(){["Id"]=id,["NavigationId"]=1,["SourceId"]=2,["TargetId"]=3,
+                ["Relation"]=relation,["InverseRelation"]=label};
+            ValuesList values=[new(){fieldName="Revision",orig=revision.ToString()}];
+            if(!omitted)values.Add(new(){fieldName="InverseRelation",flags=(int)ValueFlags.Changed,val=label});
+            await catalog.Write(s,new("EntityLink",row,id==0?ArchiveDomain.Change.Insert:ArchiveDomain.Change.Update,values));
+            return row;
+        }
+        const string snapshot="""
+            SELECT (SELECT md5(string_agg(l::text,',' ORDER BY id)) FROM "entity-data"."record-link" l),
+                   (SELECT md5(string_agg(e::text,',' ORDER BY edge_id,revision)) FROM "entity-data"."edge-version" e),
+                   (SELECT sum(total)::bigint FROM "entity-data".branch_count),(SELECT count(*) FROM "entity-data".jobs)
+            """;
+        Task<List<string>> State()=>s.Query(snapshot,r=>$"{r[0]} {r[1]} {r[2]} {r[3]}");
+        var before=await State();
+        await s.Execute("SAVEPOINT batch");
+        var saved=await Save(2,1,"  Example  ");
+        Assert.Equal(2,saved["Id"]);
+        Assert.Equal(2,saved["Revision"]);
+        Assert.Equal("Example",saved["InverseRelation"]);
+        Assert.Equal(2,(await Save(2,2,"Example"))["Revision"]);
+        Assert.Equal("Example",(await Save(2,2,null,omitted:true))["InverseRelation"]);
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Save(2,1,"stale"));
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Save(2,2,"mixed","changed"));
+        Assert.Equal(3,(await Save(2,2,"Renamed"))["Revision"]);
+        Assert.Null((await Save(2,3," "))["InverseRelation"]);
+        Assert.Equal(before,await State());
+        var added=await Save(0,0,"Referenced by","References");
+        var replacement=await Save((int)added["Id"],1,null,"Supersedes",true);
+        Assert.NotEqual(added["Id"],replacement["Id"]);
+        Assert.Equal("Referenced by",replacement["InverseRelation"]);
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Save((int)added["Id"],2,"retired","References"));
+        await Assert.ThrowsAsync<PostgresException>(()=>Save(0,0,"duplicate"));
+        await s.Execute("ROLLBACK TO batch");
+        Assert.Equal(1,await s.Number("""SELECT revision FROM "entity-schema"."entity-link" WHERE id=2"""));
+    });
+
+    [Fact]
+    public void InverseNamesUseUnicodeCodePointsAndRejectControls()
+    {
+        Assert.Null(ArchiveSchemaService.NormalizeInverse(null));
+        Assert.Null(ArchiveSchemaService.NormalizeInverse("   "));
+        Assert.Equal("<links>",ArchiveSchemaService.NormalizeInverse("  <links>  "));
+        var name=string.Concat(Enumerable.Repeat("\U0001F517",128));
+        Assert.Equal(name,ArchiveSchemaService.NormalizeInverse(name));
+        foreach(var value in new[]{name+"x","a\nb","a\tb","\u2028"})
+            Assert.Equal("InverseRelation",Assert.Throws<ArchiveValidationException>(
+                ()=>ArchiveSchemaService.NormalizeInverse(value)).Field);
+    }
+
+    [DatabaseFact]
+    public Task CatalogPublishesOptionalInverseNames() => Run(async s =>
+    {
+        await using var db=NpgsqlDataSource.Create(Environment.GetEnvironmentVariable(Variable));
+        using var catalog=new ArchiveSchemaService(DynamicMetadataTests.CreateContainer<ArchiveSchemaService>(),db);
+        var fields=catalog.GetMetadata().DbSets["EntityLink"].fieldInfos;
+        Assert.True(fields.Single(x=>x.fieldName=="InverseRelation").isNullable);
+        Assert.All(await catalog.Read("EntityLink"),row=>Assert.True(row.ContainsKey("InverseRelation")));
+    });
+
+    [DatabaseFact]
     public async Task CompetingUnlinksRollbackAndLeaveCountersConsistent()
     {
         var config = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(Variable));

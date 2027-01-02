@@ -1,5 +1,6 @@
 import { Injectable, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { relationshipLabel, inverseError } from './relationships/names';
 import { DbContext, DbSet, QueryResult, IEntityItem, DataQuery, ServiceFailure } from 'jriapp-lib';
 import { DynamicRecord, getEditableFields, parseDynamicInput } from '../../services/dynamic.service';
 
@@ -46,6 +47,7 @@ export interface Related {
  * the same set.
  */
 export interface Level {
+  parentLabel?:string;
   anchor?:string;
   last?: boolean; match?: string; through?: string;
   section: Section;
@@ -96,7 +98,7 @@ export interface FieldDefinition {
 
 
 /** Describes a relationship between entity definitions, shared by many individual record links. */
-export type LinkRow = Row & { Id: number, NavigationId: number, SourceId: number, TargetId: number, Relation: string };
+export type LinkRow = Row & { Id: number, NavigationId: number, SourceId: number, TargetId: number, Relation: string, InverseRelation?:string|null };
 /** Represents a published catalog row with its ordered fields encoded as JSON. */
 export type DefinitionRow = Row & { Id: number, Name: string, Fields: string, EntityTypeId: number, SchemaRevision: number };
 /** Preserves field names and order as they appeared at publication. */
@@ -164,6 +166,10 @@ export class ArchiveService implements OnDestroy {
   readonly sets = new Map<string, DbSet>();
   records: Section[] = [];
   links: Section[] = [];
+  get supportsInverse(){
+    return !!this.sets.get('EntityLink')?.getFieldInfos().some(f=>f.fieldName==='InverseRelation');
+  }
+  inverseError=inverseError;
   navigationId?: number;
   drafts: Draft[] = [];
   /** Tracks compatible upgrade candidates on the last loaded page of each entity. */
@@ -452,8 +458,7 @@ export class ArchiveService implements OnDestroy {
       let group = groups.find(g=>g.key===relationKey);
       if (!group) {
         const creator = link.Relation==='created-by';
-        const label = creator ? (edge.incoming?'Created '+section.label:'Created by')
-          : edge.incoming ? section.label+' ('+link.Relation+')' : link.Relation+' '+section.label;
+        const label=relationshipLabel(link,edge.incoming,section.label,this.links,true);
         group = {section,label,ids:new Set(),key:relationKey,creator:creator && !edge.incoming,total:edge.total};
         groups.push(group);
         this.relations.set(key,groups);
@@ -472,6 +477,12 @@ export class ArchiveService implements OnDestroy {
    * component retains the form draft.
    */
   async save(section: Section, row: Row | undefined, deleting: boolean, draft: Record<string, unknown>, owner?:ArchivePage) {
+    if(section.set==='EntityLink' && !deleting && this.supportsInverse){
+      const value=draft['InverseRelation'] as string|null;
+      const error=inverseError(value);
+      if(error)throw new Error(error);
+      draft={...draft,InverseRelation:value?.trim()||null};
+    }
     const ctx = owner ?? (this.schema.includes(section) ? undefined : this.pages.get(this.current!)!);
     const set = ctx?.set ?? this.sets.get(section.set)!;
     let saved=row;

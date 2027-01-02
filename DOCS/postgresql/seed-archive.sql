@@ -83,6 +83,9 @@ BEGIN
         ELSE
             INSERT INTO "entity-schema"."entity-link"(navigation_id,source_id,relation,target_id)
             VALUES (nav,previous_entity,'contains',current_entity) RETURNING id INTO edge;
+            IF item.pos=2 THEN
+                UPDATE "entity-schema"."entity-link" SET inverse_relation='Contained in' WHERE id=edge;
+            END IF;
         END IF;
 
         INSERT INTO "entity-schema"."entity-link"(navigation_id,source_id,relation,target_id)

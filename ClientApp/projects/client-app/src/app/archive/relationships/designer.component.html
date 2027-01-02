@@ -20,6 +20,10 @@
     @if(link;as l){
       <small>RELATIONSHIP · #{{l.Id}}</small><h2>{{l.Relation}}</h2>
       <p>{{store.entity(l.SourceId)}} → {{store.entity(l.TargetId)}}</p>
+      @if(store.supportsInverse){
+        <p>Inverse · {{l.InverseRelation || 'Use default'}}</p>
+        <button (click)="start(l.SourceId,l.TargetId,l)">Edit inverse name</button>
+      }
       <button (click)="start(l.SourceId,l.TargetId,l)">Replace</button>
       <button (click)="start(l.SourceId,l.TargetId,l,true)">Retire</button>
     }
@@ -35,7 +39,7 @@
 @if(draft;as d){
   <dialog #dialog (cancel)="$event.preventDefault(); !busy && (draft=undefined)">
     <form (ngSubmit)="submit()">
-      <h2>{{remove?'Retire':editing?'Replace':'New'}} relationship</h2>
+      <h2>{{remove?'Retire':editing?'Edit':'New'}} relationship</h2>
       @if(editing){<p>Active record links prevent retirement or replacement. Replacement creates a new definition.</p>}
       <label>From<select name="source" [disabled]="remove" [(ngModel)]="d.SourceId">
         @for(e of entities;track e.Id){<option [ngValue]="e.Id">{{e.Name}}</option>}
@@ -44,11 +48,20 @@
       <label>To<select name="target" [disabled]="remove" [(ngModel)]="d.TargetId">
         @for(e of entities;track e.Id){<option [ngValue]="e.Id">{{e.Name}}</option>}
       </select></label>
+      @if(store.supportsInverse && !remove){
+        <label>Inverse name (optional)<input name="inverse" [(ngModel)]="d.InverseRelation"></label>
+        @if(store.inverseError(d.InverseRelation);as issue){<p role="alert">{{issue}}</p>}
+        @if(comparing){<p>Latest inverse name · {{editing?.InverseRelation || 'Use default'}}</p>}
+      }
       <p>{{store.entity(d.SourceId)}} · {{d.Relation}} → {{store.entity(d.TargetId)}}</p>
+      @if(store.supportsInverse && !remove){
+        <p>{{store.entity(d.TargetId)}} · {{d.InverseRelation?.trim() || 'From'}} · {{store.entity(d.SourceId)}}</p>
+      }
       @if(!remove && duplicate){<p role="alert">This relationship already exists.</p>}
       @if(error){<p role="alert">{{error}}</p>}
       <button type="button" [disabled]="busy" (click)="draft=undefined;error=''">Cancel</button>
-      <button class="primary" [disabled]="busy || (!remove && (duplicate || !d.Relation.trim()))">{{remove?'Confirm retirement':'Save relationship'}}</button>
+      @if(stale){<button type="button" [disabled]="busy" (click)="compare()">Reload and compare</button>}
+      <button class="primary" [disabled]="busy || stale || (!remove && (duplicate || !d.Relation.trim() || !!store.inverseError(d.InverseRelation)))">{{remove?'Confirm retirement':sameDefinition?'Save label':editing?'Replace relationship':'Save relationship'}}</button>
     </form>
   </dialog>
 }

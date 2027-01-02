@@ -5,6 +5,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { TreeModule } from 'primeng/tree';
 import { TreeNode } from 'primeng/api';
 import { Graph } from './diagram';
+import { relationshipLabel } from './names';
 import { CanvasComponent } from './canvas.component';
 import { ConnectionComponent, Intent } from './connection.component';
 import { ArchiveComponent } from '../archive.component';
@@ -219,7 +220,7 @@ export class BrowserComponent implements OnInit,OnDestroy {
           const count=total===undefined?(matches.length>50?'50+':matches.length):total??'…';
           const section=this.store.records.find(s=>s.typeId===(incoming?link.SourceId:link.TargetId))!;
           const key='Link'+link.Id+'/'+incoming;
-          const text=(incoming?'From ':'To ')+section.label+' · '+link.Relation+' ('+count+')';
+          const text=relationshipLabel(link,incoming,section.label,this.store.links)+' ('+count+')';
           const group:Branch={total,owner:item,rows:[],level:{key,section,label:text,parent:row['Id'],search:''},
             node:{key:node.key+'/'+key,label:text,leaf:false,children:[]}};
           group.node!.data={group};

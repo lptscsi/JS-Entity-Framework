@@ -177,9 +177,9 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
             """, r => new { id=r.GetInt32(0), revision=r.GetInt32(1), name=r.GetString(2), fields=r.GetString(3) },navigation,entity,schema);
         if (results.Count == 0) throw new ArgumentException("Unknown archive context or schema.");
         var edges = await session.Query("""
-            SELECT id,source_id,target_id,relation FROM "entity-schema"."entity-link"
+            SELECT id,source_id,target_id,relation,revision FROM "entity-schema"."entity-link"
             WHERE navigation_id=$1 AND NOT retired AND $2=0 ORDER BY id
-            """,r => new { link = new Link(r.GetInt32(0),r.GetInt32(1),r.GetInt32(2)), relation=r.GetString(3) },navigation,entity);
+            """,r => new { link = new Link(r.GetInt32(0),r.GetInt32(1),r.GetInt32(2)), relation=r.GetString(3),revision=r.GetInt32(4) },navigation,entity);
         if (initialize)
         {
             foreach (var row in results)

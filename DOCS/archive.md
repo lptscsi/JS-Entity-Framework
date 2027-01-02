@@ -16,13 +16,17 @@ Choose **Договор**, then set **Rows** to 10. **Next** shows the last four
 
 ## Manage relationships
 
+Each definition has one forward name and an optional inverse name. A case **contains** a contract and the contract is **Contained in** that case. In **Relationship designer**, select the connection, choose **Edit inverse name**, review both phrases and choose **Save label**. The **Entity links** form offers the same field. Use one line of up to 128 Unicode characters. Clear the name to restore the previous incoming wording. With a stale edit choose **Reload and compare** before saving again.
+
+An inverse-only edit works even with active links. Changing the forward name or either endpoint replaces the definition and requires removing active links first. Graph arrows, confirmation previews and historical links always retain the original forward direction. If the editor is missing, check the [upgrade instructions](archive-framework.md#inverse-relationship-names).
+
 Choose **Record tree**, select a case and open its **contains** relationship. Above 100 records or while the count is unknown the collection opens automatically. Choose **Open collection** for smaller groups. Scroll in either direction or use **Previous** and **Next**. With focus in the list, Home and End jump to the first and last windows. The scrollbar covers the loaded rows. Search for a reference or record ID to jump to a specific record. Indexed text fields support prefixes and date fields support ranges. The total always covers the entire visible branch. **Clear** removes the filter.
 
 In **Graph**, select a group to view a bounded member page. The group label includes the full branch count. Use **Open collection** to browse the rest. Selecting an individual member enables the usual edit and relationship actions.
 
 Select **Schema** and **Relationship designer** to inspect the types in the current context. On a phone the designer is available in the header. Drag a connection between ports or use **New relationship**. Review From, Relation and To before saving. An added card joins the navigation when its link is saved. Moving a card changes only the local layout. Replace retires the old definition and creates a new one. Active links prevent retirement and replacement.
 
-From a record table, open **Record tree**. Select the first case, expand its contains group and select the second contract. Choose **Graph**, then expand **From Дело** to see its two parents. **Find in diagram** searches loaded records. Use the tree's branch search for server results. **Jump to ancestor** handles cycles. **Refocus** starts again with one record. When a branch reaches its page limit, collapse another branch to release space.
+From a record table, open **Record tree**. Select the first case, expand its contains group and select the second contract. Choose **Graph**, then expand **Contained in · Дело** (or **From Дело** on older data) to see its two parents. **Find in diagram** searches loaded records. Use the tree's branch search for server results. **Jump to ancestor** handles cycles. **Refocus** starts again with one record. When a branch reaches its page limit, collapse another branch to release space.
 
 Choose **Link** to associate an existing record. **Create record first** saves a record, then asks you to confirm a second save for the link. Cancelling leaves the new record available. If a link fails, use **Review membership** before deciding whether to retry. **Move** changes one relationship to another endpoint of the same type. **Unlink** removes the selected connection and preserves the records. Check **History** to verify the result.
 

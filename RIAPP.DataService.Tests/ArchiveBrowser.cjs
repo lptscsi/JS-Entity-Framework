@@ -131,7 +131,7 @@ async function session(i) {
     }
     await page.locator('.branch .line[id*="/Link2/"]').filter({hasText:'№2'}).first().click();
     await click('Graph');
-    await page.locator('#branch-details .line').filter({hasText:'From'}).first().click();
+    await page.locator('#branch-details .line').filter({hasText:/From Дело|Contained in · Дело/}).first().click();
     await page.locator('archive-card').nth(2).waitFor();
     await page.waitForTimeout(350);
     await drag();

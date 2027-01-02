@@ -1,5 +1,6 @@
 import { Component, ElementRef, EventEmitter, Input, Output, ViewChild, inject, OnDestroy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { relationshipLabel } from './names';
 import { ArchiveService, Row, Section } from '../archive.service';
 import { ArchiveComponent } from '../archive.component';
 import { Branches, BranchPage } from './branches';
@@ -89,7 +90,7 @@ export class ConnectionComponent implements OnDestroy {
         if((relation && relation!==key) || (incoming?link.TargetId:link.SourceId)!==anchor.section.typeId)continue;
         const other=this.store.records.find(s=>s.typeId===(incoming?link.SourceId:link.TargetId))!;
         if(proposed && proposed.section.set!==other.set)continue;
-        this.rules.push({section,key,incoming,other,label:(incoming?'From ':'To ')+other.label+' · '+link.Relation});
+        this.rules.push({section,key,incoming,other,label:relationshipLabel(link,incoming,other.label,this.store.links)});
       }
     }
     this.rule=this.rules[0];
