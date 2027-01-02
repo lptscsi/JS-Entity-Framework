@@ -13,7 +13,8 @@ using System.Text.RegularExpressions;
 namespace RIAppDemo.BLL.DataServices.Archive;
 
 /// <summary>Manages the static catalog and draft lifecycle independently of any dynamic navigation.</summary>
-public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource database) : ArchiveDomain(container, database)
+public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource database, IArchiveNotifier notifier = null)
+    : ArchiveDomain(container, database, notifier)
 {
     /// <summary>Reads worker status without taking the archive write lock and serializes job control commands.</summary>
     public Task<object> Job(int entity,string action,Guid expected) => action=="status" ?

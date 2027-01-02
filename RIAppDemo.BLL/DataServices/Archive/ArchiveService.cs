@@ -12,7 +12,8 @@ using System.Threading.Tasks;
 namespace RIAppDemo.BLL.DataServices.Archive;
 
 /// <summary>Builds the dynamic record and relationship sets visible to one navigation request.</summary>
-public partial class ArchiveService(IServiceContainer container, NpgsqlDataSource database) : ArchiveDomain(container, database)
+public partial class ArchiveService(IServiceContainer container, NpgsqlDataSource database, IArchiveNotifier notifier = null)
+    : ArchiveDomain(container, database, notifier)
 {
     /// <summary>Selects the navigation whose root and active relationships define the visible entities.</summary>
     public int NavigationId { get; set; }

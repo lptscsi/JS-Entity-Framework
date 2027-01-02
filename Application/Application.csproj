@@ -6,6 +6,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="RIAPP.DataService.Tests" />
+    <ProjectReference Include="../RIAPP.Messaging/RIAPP.Messaging.csproj" />
     <ProjectReference Include="..\Extensions.Logging.RollingFile\Extensions.Logging.RollingFile.csproj" />
     <ProjectReference Include="..\RIAppDemo.BLL\RIAppDemo.BLL.csproj" />
     <ProjectReference Include="..\RIAppDemo.DAL\RIAppDemo.DAL.csproj" />

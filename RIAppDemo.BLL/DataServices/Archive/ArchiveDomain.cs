@@ -12,7 +12,7 @@ using System.Linq;
 namespace RIAppDemo.BLL.DataServices.Archive;
 
 /// <summary>Coordinates request-scoped reads and atomic JRIAPP change sets for the catalog and dynamic records.</summary>
-public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSource database) : BaseDomainService(container)
+public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSource database, IArchiveNotifier notifier) : BaseDomainService(container)
 {
     /// <summary>Supplies pooled connections shared by archive requests and the projection worker.</summary>
     protected NpgsqlDataSource Database => database;
@@ -61,8 +61,12 @@ public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSourc
     }
 
     /// <summary>Runs a serialized archive transaction attributed to the demo principal.</summary>
-    protected Task<T> Commit<T>(Func<ArchiveSession, Task<T>> write) =>
-        ArchiveSession.Transaction(Database, "Demo: " + (User.Identity?.Name ?? "anonymous"), Cancellation, write);
+    protected async Task<T> Commit<T>(Func<ArchiveSession, Task<T>> write)
+    {
+        var result = await ArchiveSession.Transaction(Database, "Demo: " + (User.Identity?.Name ?? "anonymous"), Cancellation, write);
+        if (notifier != null) await notifier.NotifyAsync();
+        return result;
+    }
 
     /// <summary>Commits staged operations together and translates common database constraints into editing errors.</summary>
     protected override async Task ExecuteChangeSet()

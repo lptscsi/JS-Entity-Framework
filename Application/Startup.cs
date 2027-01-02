@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using RIAPP.DataService.Core.CodeGen;
+using RIAPP.Messaging;
 using RIAPP.DataService.Utils;
 using RIAppDemo.BLL.DataServices.Config;
 using RIAppDemo.BLL.DataServices.Archive;
@@ -106,6 +107,8 @@ namespace AngularTest
 
             services.AddSingleton(_ => Npgsql.NpgsqlDataSource.Create(
                 Configuration.GetConnectionString("DBConnectionStringADW")));
+            services.AddSingleton<IMessageBus, MessageBus>();
+            services.AddSingleton<IArchiveNotifier, ArchiveNotifier>();
             services.AddHostedService<ArchiveWorker>();
             services.AddDomainService<ArchiveSchemaService>(options => options.UserFactory = getCurrentUser);
             services.AddDomainService<ArchiveService>(options => options.UserFactory = getCurrentUser);

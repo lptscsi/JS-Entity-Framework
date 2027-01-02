@@ -15,6 +15,12 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RIAPP.DataService", "RIAPP.
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RIAPP.DataService.EFCore", "RIAPP.DataService.EFCore\RIAPP.DataService.EFCore.csproj", "{D00D1492-CC4A-4399-889D-620AF29A9C0C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RIAPP.Messaging.Contracts", "RIAPP.Messaging.Contracts\RIAPP.Messaging.Contracts.csproj", "{DBA29818-95F5-41DE-9E34-8493C85492B3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RIAPP.Messaging", "RIAPP.Messaging\RIAPP.Messaging.csproj", "{294F8E5D-F200-43A0-A1FD-2739B5A1BE21}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RIAPP.Messaging.Tests", "RIAPP.Messaging.Tests\RIAPP.Messaging.Tests.csproj", "{1ECE5D2F-B0B8-443B-9495-70FB6AD72CA4}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -45,6 +51,18 @@ Global
 		{D00D1492-CC4A-4399-889D-620AF29A9C0C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D00D1492-CC4A-4399-889D-620AF29A9C0C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{D00D1492-CC4A-4399-889D-620AF29A9C0C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DBA29818-95F5-41DE-9E34-8493C85492B3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DBA29818-95F5-41DE-9E34-8493C85492B3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DBA29818-95F5-41DE-9E34-8493C85492B3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DBA29818-95F5-41DE-9E34-8493C85492B3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{294F8E5D-F200-43A0-A1FD-2739B5A1BE21}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{294F8E5D-F200-43A0-A1FD-2739B5A1BE21}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{294F8E5D-F200-43A0-A1FD-2739B5A1BE21}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{294F8E5D-F200-43A0-A1FD-2739B5A1BE21}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1ECE5D2F-B0B8-443B-9495-70FB6AD72CA4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1ECE5D2F-B0B8-443B-9495-70FB6AD72CA4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1ECE5D2F-B0B8-443B-9495-70FB6AD72CA4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1ECE5D2F-B0B8-443B-9495-70FB6AD72CA4}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

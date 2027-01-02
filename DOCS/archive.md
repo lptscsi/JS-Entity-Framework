@@ -72,4 +72,8 @@ The catalog uses `/api/archive-schema`. Each navigation uses `/api/archive/{navi
 
 The optional substring index needs the PostgreSQL `pg_trgm` extension. Full text uses the `simple` configuration. The hosted worker processes 500 records per batch. For an administrative rebuild with no draft, POST to `/api/archive-schema/jobs/{entityId}/repair` and poll the corresponding `status` action. A finished repair returns to Idle. The previous projection remains active until the replacement passes verification.
 
+The worker subscribes to `ArchiveWorkAvailable` before draining existing work at startup. Each successful archive transaction sends one local notification after commit. A capacity-one mailbox combines bursts, so one wake-up checks all outstanding jobs. Delivery failure leaves the committed response intact. Reads and rolled-back changes send no signal.
+
+PostgreSQL owns the jobs, checkpoints, pending edits and obsolete generations. A session advisory lock permits one worker at a time. When idle, the worker waits for a signal or a 15-second recovery poll that catches missed signals and writes from other processes. Infrastructure failures trigger a 30-second backoff. Shutdown cancels active work and releases the subscription.
+
 For the opt-in scale fixture, create an empty local database named `jriapp_archive_scale_123` in the Docker container `postgres`. Run `./RIAPP.DataService.Tests/ArchiveScale.ps1 -Database jriapp_archive_scale_123` from the repository root. Allow space for several GB of data, indexes, write logs and a second projection. For a different container, append `-Container` and its name. The generator runs the same two setup files. Keep this workload separate from the live database.
