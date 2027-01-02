@@ -18,7 +18,7 @@ Choose **Договор**, then set **Rows** to 10. **Next** shows the last four
 
 Each definition has one forward name and an optional inverse name. A case **contains** a contract and the contract is **Contained in** that case. In **Relationship designer**, select the connection, choose **Edit inverse name**, review both phrases and choose **Save label**. The **Entity links** form offers the same field. Use one line of up to 128 Unicode characters. Clear the name to restore the previous incoming wording. With a stale edit choose **Reload and compare** before saving again.
 
-An inverse-only edit works even with active links. Changing the forward name or either endpoint replaces the definition and requires removing active links first. Graph arrows, confirmation previews and historical links always retain the original forward direction. If the editor is missing, check the [upgrade instructions](archive-framework.md#inverse-relationship-names).
+An inverse-only edit works even with active links. Changing the forward name or either endpoint replaces the definition and requires removing active links first. Graph arrows, confirmation previews and historical links always retain the original forward direction. For details, see [inverse relationship names](archive-framework.md#inverse-relationship-names).
 
 Choose **Record tree**, select a case and open its **contains** relationship. Above 100 records or while the count is unknown the collection opens automatically. Choose **Open collection** for smaller groups. Scroll in either direction or use **Previous** and **Next**. With focus in the list, Home and End jump to the first and last windows. The scrollbar covers the loaded rows. Search for a reference or record ID to jump to a specific record. Indexed text fields support prefixes and date fields support ranges. The total always covers the entire visible branch. **Clear** removes the filter.
 
@@ -90,7 +90,7 @@ The second script is optional and requires an empty archive. It creates 6 employ
 
 The archive and sales demo share `jriapp-demo-db` and the backend's `ConnectionStrings:DBConnectionStringADW` setting. Follow the [startup instructions](../README.md#getting-started) and open `/archive`.
 
-For an existing archive follow the [collection upgrade and rollback instructions](archive-framework.md#collection-upgrade). Avoid rerunning the clean installation. The [large collection report](archive-large-collections-verification/README.md) includes the measured latency and limits.
+See [collection maintenance](archive-framework.md#collection-maintenance) to check counts and endpoint history. The [large collection report](archive-large-collections-verification/README.md) includes the measured latency and limits.
 
 The catalog uses `/api/archive-schema`. Each navigation uses `/api/archive/{navigationId}`. The server assigns record IDs.
 

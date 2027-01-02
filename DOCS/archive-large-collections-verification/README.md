@@ -65,7 +65,7 @@ The graph test counts the first 50 members. The 100k fixture has fewer than 21 e
 
 ## Rollout decision
 
-The demo passes the measured budgets. Use the upgrade procedure in [the framework guide](../archive-framework.md#collection-upgrade) before enabling the new UI on an existing archive. The user's running database was left untouched. Production rollout still needs a permission-scoped count strategy if identities differ, capacity testing under sustained mutations and monitoring of long rebuilds. The benchmark predates the final group pagination controls and daily drift scheduler. Those changes were verified separately.
+The demo passes the measured budgets. See [collection maintenance](../archive-framework.md#collection-maintenance) for current setup and recovery. The user's running database was left untouched. Production rollout still needs a permission-scoped count strategy if identities differ, capacity testing under sustained mutations and monitoring of long rebuilds. The benchmark predates the final group pagination controls and daily drift scheduler. Those changes were verified separately.
 
 The daily schedule was forced due after modifying 187 derived rows on an isolated fresh installation. The worker function marked totals unavailable, rebuilt and reconciled. The worker integration test rejected a branch cursor after a committed edit and after projection repair. Metadata mismatch, publication and explicit reapply passed in the review harness. The timeline test checked the old and new creator names and deleted membership. DevTools observed zero automatic historical edge calls and one request for a selected change. The indexed feed uses one event query per page after readiness and navigation checks, with no per-event edge queries.
 

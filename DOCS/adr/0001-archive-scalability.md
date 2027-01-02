@@ -63,7 +63,7 @@ In the PostgreSQL 16.16 fixture, a comparable contract index grew from 30 MB to 
 
 ## Related specifications
 
-Large branches use a sliding window of up to two 50-row pages. Forward and reverse traversal start with the membership index. Filtered seeks retain the published typed indexes. A database checkpoint protects exact visible counts during recovery. The history feed merges indexed record revisions with endpoint changes and resolves links on demand. See the [decision and limits](../archive-framework.md#collection-upgrade) and [production measurements](../archive-large-collections-verification/README.md).
+Large branches use a sliding window of up to two 50-row pages. Forward and reverse traversal start with the membership index. Filtered seeks retain the published typed indexes. A database checkpoint protects exact visible counts during recovery. The history feed merges indexed record revisions with endpoint changes and resolves links on demand. See the [decision and limits](../archive-framework.md#collection-maintenance) and [production measurements](../archive-large-collections-verification/README.md).
 
 - [Scalability and database-side paging](../specs/2027-01-01%20archive%20scalability%20and%20database-side%20paging.md)
 - [Archive versioning and code quality](../specs/2027-01-01%20archive%20versioning%20and%20code%20quality.md)

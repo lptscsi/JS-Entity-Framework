@@ -36,19 +36,9 @@ Register IPageProvider by service type and query name as in [Startup](../Applica
 
 Deploy the server first. Rebuild jriapp-lib before ClientApp. The archive checks queryPage in metadata. Older servers receive the legacy scope parameter and return extraInfo. Older clients can continue sending it to the new API. For rollback redeploy the previous UI and reload the workspace. Keep the additive API and worker running. No database changes, data restore or job reset are required.
 
-## Collection upgrade
+## Collection maintenance
 
-Fresh installations include the collection tables. For a database that already contains the original archive schema, take a backup, schedule a maintenance window for index creation and run only the upgrade suffix once. The following PowerShell command uses the selected PostgreSQL environment. Verify PGDATABASE before running.
-
-```powershell
-$scriptText = Get-Content -Raw DOCS/postgresql/create-archive.sql
-$start = $scriptText.IndexOf('-- Archive collections upgrade v1')
-if ($start -lt 0 -or !$env:PGDATABASE) { throw 'Select the existing archive database first' }
-$scriptText.Substring($start) | psql -d $env:PGDATABASE -v ON_ERROR_STOP=1
-if ($LASTEXITCODE) { throw 'Check the last committed migration before retrying' }
-```
-
-The counter and endpoint upgrades commit separately. If only counters committed, resume at the endpoint events marker. Start the compatible API and worker. The existing worker polls every 15 seconds and also wakes on messages. Monitor both checkpoints before enabling the new UI.
+Follow the [installation instructions](archive.md#installation-for-developers) for a fresh database. The schema initializes both projections and the seed populates them through triggers. Check their status after installation or recovery.
 
 ```sql
 SELECT * FROM "entity-data".collection_state;
@@ -64,6 +54,6 @@ Use `?groups=off` to disable aggregation, `?history=legacy` for eager history, `
 
 ## Inverse relationship names
 
-For an existing archive without the column, select the target database and apply [upgrade-archive-inverse.sql](postgresql/upgrade-archive-inverse.sql) once with psql and ON_ERROR_STOP. Then deploy the API, restart the host and deploy the frontend. The optional column starts null. Do not reseed existing databases. New installations include the column automatically. Verify EntityLink metadata exposes InverseRelation and try the [shared contract example](archive.md#manage-relationships).
+The schema includes the optional inverse name. Verify EntityLink metadata exposes InverseRelation and try the [shared contract example](archive.md#manage-relationships).
 
 Inverse-only saves check the original definition revision under the archive write lock. Omitting the field preserves it. A changed blank value clears it. The live descriptor includes the link revision so other clients must refresh stale metadata. No recount, snapshot migration or duplicate junction is needed. Roll back the UI first. If reverting the API, suspend definition edits until the upgraded API is restored. Keep the column and reload the workspace after redeployment. See [verification](archive-inverse-names-verification/README.md).

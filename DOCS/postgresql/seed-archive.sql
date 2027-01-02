@@ -27,6 +27,14 @@ BEGIN
     SELECT kind,result,1,1,jsonb_object_agg(f->>'fieldId',data->(f->>'fieldName')),gen_random_uuid(),'Create'
     FROM "entity-schema"."entity-version", LATERAL jsonb_array_elements(fields) AS f
     WHERE entity_id=kind AND revision=1 AND f ? 'fieldId';
+    -- Publish each endpoint before creating links so the count trigger sees it.
+    INSERT INTO "entity-data"."store-current"
+        (entity_id,generation,record_id,revision,schema_revision,published,attributes,document_id,deleted,label,searchable)
+    SELECT entity_id,1,record_id,revision,schema_revision,1,attributes,document_id,false,
+        attributes->(fields->1->>'fieldId')#>>'{}',
+        lower((SELECT string_agg(value,' ' ORDER BY key) FROM jsonb_each_text(attributes)))
+    FROM (SELECT v.*,d.fields FROM "entity-data"."store-version" v JOIN "entity-schema"."entity-version" d
+        ON d.entity_id=v.entity_id AND d.revision=v.schema_revision WHERE v.entity_id=kind AND v.record_id=result) seed;
     RETURN result;
 END;
 $$;
@@ -120,13 +128,6 @@ BEGIN
     END LOOP;
 END;
 $$;
-INSERT INTO "entity-data"."store-current"
-    (entity_id,generation,record_id,revision,schema_revision,published,attributes,document_id,deleted,label,searchable)
-SELECT entity_id,1,record_id,revision,schema_revision,1,attributes,document_id,false,
-    attributes->(fields->1->>'fieldId')#>>'{}',
-    lower((SELECT string_agg(value,' ' ORDER BY key) FROM jsonb_each_text(attributes)))
-FROM (SELECT v.*,d.fields FROM "entity-data"."store-version" v JOIN "entity-schema"."entity-version" d
-    ON d.entity_id=v.entity_id AND d.revision=v.schema_revision) seed;
 -- Give the sample fields the same sortable indexes as a published B-tree policy.
 DO $$
 DECLARE col record;

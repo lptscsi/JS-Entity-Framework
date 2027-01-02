@@ -6,16 +6,16 @@ if ($Database -cnotmatch '^jriapp_archive_scale_[0-9]+$') { throw 'Expected a di
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 foreach ($file in 'create-archive.sql','seed-archive.sql') {
     $scriptText = Get-Content -Encoding UTF8 -Raw "DOCS/postgresql/$file"
-    if ($file -eq 'create-archive.sql') {
-        $marker = $scriptText.IndexOf('-- Archive collections upgrade')
-        $upgrade = $scriptText.Substring($marker)
-        $scriptText = $scriptText.Substring(0,$marker)
-    }
     $scriptText | docker exec -i $Container psql -q -U nsm -v ON_ERROR_STOP=1 -d $Database
     if ($LASTEXITCODE) {throw 'Use an empty database'}
 }
 $sql = @'
 SELECT set_config('archive.fixture_size', :'records', false);
+-- Build derived data in batches on this disposable fixture. Keep snapshot triggers active.
+SELECT "entity-data".reset_counts();
+UPDATE "entity-data".endpoint_progress SET ready=false, checkpoint=0;
+ALTER TABLE "entity-data"."record-link" DISABLE TRIGGER update_counts;
+ALTER TABLE "entity-data"."edge-version" DISABLE TRIGGER log_endpoint;
 CREATE FUNCTION pg_temp.fixture(i integer) RETURNS uuid LANGUAGE sql IMMUTABLE STRICT AS $$
     SELECT ('01900000-0000-7000-8000-' || lpad(i::text,12,'0'))::uuid
 $$;
@@ -78,16 +78,21 @@ BEGIN
         RAISE EXCEPTION 'Unexpected record count, link count or missing endpoints';
     END IF;
 END $$;
+ALTER TABLE "entity-data"."record-link" ENABLE TRIGGER update_counts;
+ALTER TABLE "entity-data"."edge-version" ENABLE TRIGGER log_endpoint;
 ANALYZE "entity-data".store;
 ANALYZE "entity-data"."store-version";
 ANALYZE "entity-data"."store-current";
 ANALYZE "entity-data"."record-link";
 ANALYZE "entity-data"."edge-version";
+DO $$
+BEGIN
+    WHILE "entity-data".count_batch() LOOP COMMIT; END LOOP;
+    WHILE "entity-data".event_batch() LOOP COMMIT; END LOOP;
+END $$;
 SELECT count(*) FROM "entity-data".store;
 SELECT count(*) FROM "entity-data"."record-link";
 '@
 $sql = "SET archive.collections = '$($Collections.IsPresent)';" + $sql
 $sql | docker exec -i $Container psql -q -U nsm -v ON_ERROR_STOP=1 -v records=$records -d $Database
 if ($LASTEXITCODE) {throw 'Fixture failed'}
-$upgrade | docker exec -i $Container psql -q -U nsm -v ON_ERROR_STOP=1 -d $Database
-if ($LASTEXITCODE) {throw 'Collection upgrade failed'}

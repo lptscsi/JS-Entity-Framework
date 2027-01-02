@@ -269,11 +269,7 @@ CREATE TRIGGER immutable BEFORE UPDATE OR DELETE ON "entity-schema"."entity-vers
 CREATE TRIGGER immutable BEFORE UPDATE OR DELETE ON "entity-data"."store-version" FOR EACH ROW EXECUTE FUNCTION "entity-data".immutable();
 CREATE TRIGGER immutable BEFORE UPDATE OR DELETE ON "entity-data"."edge-version" FOR EACH ROW EXECUTE FUNCTION "entity-data".immutable();
 
-COMMIT;
-
--- Archive collections upgrade v1. Also safe to run on an existing archive.
-BEGIN;
-SELECT pg_advisory_xact_lock(20270101);
+-- Visible relationship counts and recovery.
 SET LOCAL search_path = "entity-data", "entity-schema", public;
 
 CREATE TABLE collection_state (
@@ -283,7 +279,7 @@ CREATE TABLE collection_state (
     ready boolean NOT NULL,
     revision bigint NOT NULL DEFAULT 1
 );
-INSERT INTO collection_state(ready) SELECT NOT EXISTS (SELECT FROM "record-link");
+INSERT INTO collection_state(ready) VALUES (true);
 
 CREATE TABLE branch_count (
     epoch bigint NOT NULL, link_id integer NOT NULL, incoming boolean NOT NULL,
@@ -402,12 +398,8 @@ BEGIN
  END IF;
  RETURN true;
 END $$;
-COMMIT;
 
--- Endpoint events upgrade v1
-BEGIN;
-SELECT pg_advisory_xact_lock(20270101);
-SET LOCAL search_path="entity-data","entity-schema",public;
+-- Endpoint history and recovery.
 CREATE TABLE endpoint_event (
     navigation_id integer NOT NULL,kind integer NOT NULL,record_id uuid NOT NULL,change_id bigint NOT NULL,
     PRIMARY KEY(navigation_id,kind,record_id,change_id)
@@ -415,7 +407,7 @@ CREATE TABLE endpoint_event (
 CREATE INDEX edge_source_page ON "edge-version"(navigation_id,source_type,source_id,edge_id,change_id);
 CREATE INDEX edge_target_page ON "edge-version"(navigation_id,target_type,target_id,edge_id,change_id);
 CREATE TABLE endpoint_progress(singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),checkpoint integer DEFAULT 0,ready boolean);
-INSERT INTO endpoint_progress(ready) SELECT NOT EXISTS(SELECT FROM "edge-version");
+INSERT INTO endpoint_progress(ready) VALUES (true);
 
 CREATE VIEW endpoint_source AS
  SELECT v.edge_id,v.revision,v.navigation_id,x.kind,x.record_id,v.change_id
