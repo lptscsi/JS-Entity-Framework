@@ -12,6 +12,10 @@ import { ProductEditorDialogComponent } from './db-sample/products/product-edito
 import { CustomersComponent } from './db-sample/customers/customers.component';
 import { CustomerEditorDialogComponent } from './db-sample/customers/customer-editor-dialog/customer-editor-dialog.component';
 import { ArchiveComponent } from './archive/archive.component';
+import { AttachmentComponent } from './archive/attachment.component';
+import { WorkerComponent } from './archive/worker.component';
+import { BatchComponent } from './archive/batch.component';
+import { ArchiveSearchComponent } from './archive/archive-search.component';
 import { DynamicComponent } from './db-sample/dynamic/dynamic.component';
 import { DynamicRecordDialogComponent } from './db-sample/dynamic/dynamic-record-dialog/dynamic-record-dialog.component';
 import { DynamicSchemaDialogComponent } from './db-sample/dynamic/dynamic-schema-dialog/dynamic-schema-dialog.component';
@@ -74,6 +78,10 @@ const AppThemePreset = {
 @NgModule({
   declarations: [
     ArchiveComponent,
+    AttachmentComponent,
+    WorkerComponent,
+    BatchComponent,
+    ArchiveSearchComponent,
     AppComponent,
     TableJriapDirective,
     PageNotFoundComponent,

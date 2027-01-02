@@ -1,0 +1,3 @@
+# 01-foundation phase 4
+
+Chrome MCP on 4301. From fresh load use Tab six times then Enter on Follow a shared contract, Enter on contains, Enter on Edit. End, append demo, Tab three times, Enter. Verified revision 2 and edited title via A-01 and A-2027-002 and independently in store-version. First attempt lost focus, so the guide now focuses the next action. After Business reset stale tab requested reload. Fresh visit had empty progress. Invoice review showed 050 v2, switching back showed A-01. Temporarily renamed the fixture marker on the isolated DB and refreshed. Standard table worked with no guide. Restored marker. Added stale run regression for gate.

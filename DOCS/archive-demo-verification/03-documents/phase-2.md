@@ -1,0 +1,3 @@
+# 03-documents phase 2
+
+Release ReplacementFailuresNeverPublishBrokenRevisions on new jriapp_archive_worker_270105 tested disk failure, invalid hash rollback after move, two simultaneous replacements and stale retry. One winner. A throwing post-commit notifier simulated a lost reply. The new revision remained readable. Orphans dry run on fresh Business returned none. Chrome MCP read the 602-byte PDF for revision 1 with private no-store and nosniff. Intentionally wrong revision returned 404 and the expected console entry. The old random download is removed. Upload streams to staging before validation (format checks and hash read up to 10 MiB into memory).

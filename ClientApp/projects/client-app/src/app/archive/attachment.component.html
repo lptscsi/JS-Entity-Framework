@@ -1,0 +1,29 @@
+<div class="attachment" (dragover)="$event.preventDefault()" (drop)="$event.preventDefault();schema && choose($event.dataTransfer?.files?.[0])">
+  @if(file){
+    <strong>{{file.name}}</strong>
+    <small>{{file.type}} &middot; {{file.size}} bytes</small>
+    <details><summary>SHA-256</summary><code>{{file.sha256}}</code></details>
+    <div>
+      <a [href]="download" download>Download</a>
+      @if (preview || text) { <button (click)="release()">Close preview</button> }
+      @else { <button [disabled]="busy" (click)="show()">Preview</button> }
+    </div>
+    @if (text) { <pre>{{text}}</pre> }
+    @if (pdf) {
+      <iframe [src]="pdf" title="PDF preview" sandbox=""></iframe>
+      <small>If your browser blocks embedded PDFs, use Download.</small>
+    } @else if(preview){ <img [src]="preview" [alt]="file.name"> }
+  }
+  @if(schema){
+    <label>Choose or drop a document
+      <input #picker type="file" accept=".txt,.pdf,.jpeg,.jpg,.png" [disabled]="busy"
+        (change)="choose(picker.files?.[0]);picker.value=''">
+    </label>
+    @if(pending){
+      <strong>{{pending.name}}</strong>
+      <button (click)="upload()" [disabled]="busy">{{file?'Replace file':'Attach file'}}</button>
+    }
+  }
+  @if(pending || busy){<button (click)="cancel()">Cancel</button>}
+  <span role="status">{{message}}</span>
+</div>

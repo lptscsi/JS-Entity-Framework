@@ -1,10 +1,25 @@
 <header>
   <h1>Document archive</h1>
+  @if(store.features.diagnostics && store.canDesign){
+    <button [attr.aria-expanded]="dashboard" (click)="dashboard=!dashboard">Worker dashboard</button>
+  }
+  @if(store.features.inspector) {
+    <button [attr.aria-expanded]="inspector.active" (click)="inspector.active=!inspector.active">
+      <i class="pi pi-code"></i>JRIAPP inspector
+    </button>
+  }
+  @if(store.features.personas) {
+    <label>Simulated role
+      <select #rolePicker [value]="store.persona" [disabled]="busy" (change)="switchPersona(rolePicker)">
+        @for(role of store.roles;track role){<option [value]="role">{{role}}</option>}
+      </select>
+    </label>
+  }
   @if (!designer && !browser && !tableOnly) {
     <button class="mobile-designer" (click)="design()" [disabled]="busy">Relationship designer</button>
   }
   <label>Context
-    <select [disabled]="busy || !navigationId" [(ngModel)]="navigationId" (ngModelChange)="reload()">
+    <select [disabled]="busy || !navigationId" [ngModel]="navigationId" (ngModelChange)="changeContext($event)">
       @for (nav of items('Navigation'); track nav['Id']) {
         <option [ngValue]="nav['Id']">{{ nav['Name'] }}</option>
       }
@@ -12,16 +27,68 @@
   </label>
   <button (click)="reload(active.set)" [disabled]="busy" aria-label="Refresh archive"><i class="pi pi-refresh" [class.pi-spin]="busy"></i></button>
 </header>
+@if(dashboard && store.canDesign){<archive-worker (closed)="dashboard=false"/>}
+@if(store.features.inspector && inspector.active){
+  <section class="inspector" aria-label="JRIAPP inspector">
+    <header>
+      @for(tab of inspector.tabs;track tab){
+        <button [class.current]="inspector.tab===tab" (click)="inspector.tab=tab">{{tab}}</button>
+      }
+      <button (click)="inspector.clear()">Clear events</button>
+    </header>
+    @switch(inspector.tab){
+      @case('Metadata'){
+        <strong>{{active.set}}</strong>
+        @for(field of fields;track field.fieldName){<span>{{field.fieldName}} ({{field.dataType}})</span>}
+      }
+      @case('DbSets'){
+        @for(pair of sets;track pair[0]){<span>{{pair[0]}} &middot; {{pair[1].items.length}} loaded</span>}
+      }
+      @case('Associations'){
+        @for(link of links;track link.set){<span>{{link.set}} &middot; {{link.label}} / {{link.link?.InverseRelation}}</span>}
+      }
+      @default{
+        @for(event of traceRows;track event){
+          <div>{{event.kind}} {{event.set}} {{event.status}} @if(event.ms!==undefined){ {{event.ms}} ms }
+            @if(event.size){ &middot; Page size {{event.size}} }
+            @if(event.rows){ &middot; {{event.rows}} submitted }
+            {{event.fields?.join(', ')}}
+            @if(event.values){ <pre>Original / current {{event.values | json}}</pre> }
+          </div>
+        } @empty { Run a query or edit a row to inspect activity. }
+      }
+    }
+  </section>
+}
+@if (fixture && !browser && !designer) {
+  <section class="scenarios" aria-label="Guided exercises">
+    <button (click)="guideOpen = !guideOpen" [attr.aria-expanded]="guideOpen">
+      <i class="pi pi-compass"></i>Try a scenario · {{fixture.profile}}
+      <i [class]="guideOpen ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"></i>
+    </button>
+    @if (guideOpen) {
+      <div>
+        @for (scenario of scenarios; track scenario.title) {
+          <article>
+            <button [disabled]="busy || (scenario.business && !fixture.business)" (click)="launch(scenario)">{{scenario.title}}</button>
+            <p>{{scenario.steps}} {{scenario.repeat}}</p>
+          </article>
+        }
+      </div>
+      <span role="status">{{guideMessage}}</span>
+    }
+  </section>
+}
 @if (error && !editor.open) { <p role="alert">{{ error }}</p> }
 @if (expired) { <button (click)="movePage(0)">Restart from the first page</button> }
 @if (browser) {
-  <button (click)="browser=undefined;reload(active.set)">Return to table</button>
+  <button (click)="backToTable()">Return to table</button>
   <ng-container *ngComponentOutlet="browser"/>
 } @else if (designer) {
   <button (click)="returnFromDesigner()">Return to table</button>
   <ng-container *ngComponentOutlet="designer"/>
 } @else {
-<div class="workspace">
+<div class="workspace" [style.--nav-width]="workspace.width+'px'">
   <select class="mobile-section" aria-label="Archive section" [ngModel]="active" (ngModelChange)="select($event)" [disabled]="busy">
     @for (group of [records, links, schema]; track $index) {
       <optgroup [label]="['Records', 'Relationships', 'Schema'][$index]">
@@ -31,7 +98,13 @@
       </optgroup>
     }
   </select>
-  <aside>
+  <button class="drawer-toggle" (click)="navigationOpen=!navigationOpen" [attr.aria-expanded]="navigationOpen">Browse archive</button>
+  <aside [class.drawer-open]="navigationOpen">
+    @if (navigationOpen) { <button (click)="navigationOpen=false">Close navigation</button> }
+    <div class="resize" tabindex="0" role="separator" aria-label="Navigation width" aria-orientation="vertical"
+      [attr.aria-valuenow]="workspace.width" aria-valuemin="180" aria-valuemax="430"
+      (pointerdown)="resizeNavigation($event)" (keydown.arrowleft)="workspace.resize(workspace.width-10)"
+      (keydown.arrowright)="workspace.resize(workspace.width+10)"></div>
     @for (group of [records, links, schema]; track $index) {
       <h3>{{ ['Records', 'Relationships', 'Schema'][$index] }}</h3>
       @if ($index===2 && !tableOnly) { <button (click)="design()" [disabled]="busy">Relationship designer</button> }
@@ -47,7 +120,9 @@
   </aside>
   <section>
     @if (active.typeId && !tableOnly) {
-      <div class="view-actions"><button class="current">Table</button><button (click)="browse()" [disabled]="busy">Record tree</button></div>
+      <div class="view-actions"><button class="current">Table</button><button (click)="browse()" [disabled]="busy">Record tree</button>
+        <button (click)="browse('graph')" [disabled]="busy || !detailRow">Record graph</button>
+      </div>
     }
     @if (active.typeId && trail.length) {
       <nav aria-label="Store breadcrumbs">
@@ -66,7 +141,7 @@
       <h2>{{ active.label }}</h2>
       <input type="search" aria-label="Search rows" placeholder="Search rows" (keydown.enter)="paged && movePage(0)" [(ngModel)]="search" (ngModelChange)="searchChanged()">
       @if (trail.length === 1 && active.set !== 'EntityType') {
-        <button class="primary" [disabled]="busy || !fields.length" (click)="open()"><i class="pi pi-plus"></i> Add</button>
+        <button class="primary" [disabled]="busy || !fields.length || (active.typeId || active.link ? !store.canEdit : !store.canDesign)" (click)="open()"><i class="pi pi-plus"></i> Add</button>
       }
     </header>
     @if (active.set==='Entity') {
@@ -83,13 +158,24 @@
         <strong>Schema v{{currentDefinition?.SchemaRevision}}</strong>
         <button (click)="list(false)">Needs upgrade {{level?.info?.unresolved ? '•' : ''}}</button>
         <button (click)="list(true)">Deleted records</button>
-        @if (available.length) {
+        @if (available.length && store.canRestore) {
           <button (click)="selectAvailable()">Select eligible on page ({{available.length}})</button>
-          <button class="primary" [disabled]="!selected.size" (click)="plan()">Upgrade selected ({{selected.size}})</button>
+          <button class="primary" [disabled]="!eligible.length" (click)="plan()">Upgrade selected ({{eligible.length}})</button>
+        }
+        <button (click)="batchRows=rows.slice()">Batch &amp; export ({{selected.size}})</button>
+        @if(batchRows){
+          <archive-batch [section]="active" [rows]="batchRows" [selected]="selected" [fields]="fields"
+            (closed)="finishBatch($event)"/>
         }
       </div>
     }
     @if (paged && level; as l) {
+      @if (active.typeId) {
+        <archive-search [level]="l" [runId]="fixture?.runId" (applyQuery)="applyAdvanced($event)" (found)="openFound($event)"/>
+      }
+      @if (l.focusId) {
+        <button (click)="l.focusId=undefined;movePage(0)">Show all records</button>
+      }
       <div class="line pager">
         <label>Rows <select [ngModel]="l.size ?? 50" [disabled]="busy" (ngModelChange)="l.size=$event; movePage(0)">
           @for (n of [10,25,50,100]; track n) { <option [ngValue]="n">{{n}}</option> }
@@ -102,13 +188,13 @@
             }
           </select></label>
         }
-        <label>Sort <select [ngModel]="l.sort || 'Id'" (ngModelChange)="l.sort=$event; movePage(0)">
+        <label>Sort <select [disabled]="!!l.advanced?.order?.length" [ngModel]="l.sort || 'Id'" (ngModelChange)="l.sort=$event; movePage(0)">
           <option>Id</option>
           @for (f of definitionsForType; track f.fieldName) {
             @if (f.index==='btree') { <option>{{f.fieldName}}</option> }
           }
         </select></label>
-        <button [disabled]="busy" (click)="l.descending=!l.descending; movePage(0)">{{l.descending?'Descending':'Ascending'}}</button>
+        <button [disabled]="busy || !!l.advanced?.order?.length" (click)="l.descending=!l.descending; movePage(0)">{{l.descending?'Descending':'Ascending'}}</button>
         <button [disabled]="busy || !l.info?.previous" (click)="movePage(-1)">Previous</button>
         <label>Page <input type="number" min="1" #jump [value]="l.page ?? 1" (keydown.enter)="movePage(0,+jump.value)"></label>
         <button [disabled]="busy || !l.info?.next" (click)="movePage(1)">Next</button>
@@ -125,10 +211,13 @@
         <tbody>
           @for (row of rows; track row['Id']) {
             <tr>
-              <td><span [class.record-id]="active.typeId">{{ row['Id'] }}</span>
+              <td>
+                @if (active.typeId && !tableOnly) {
+                  <button #origin class="record-id" (click)="inspect(row,origin)" [attr.aria-pressed]="row===detailRow">{{row['Id']}}</button>
+                } @else { <span [class.record-id]="active.typeId">{{ row['Id'] }}</span> }
                 @if (active.typeId) {
                   <small>r{{row['Revision']}} · v{{row['StoredSchema']}}</small>
-                  @if (row['UpgradeStatus']==='Available') {
+                  @if (active.typeId) {
                     <input type="checkbox" [attr.aria-label]="'Select record '+row['Id']" [checked]="selected.has(row['Id'])"
                       (change)="selected.has(row['Id']) ? selected.delete(row['Id']) : selected.add(row['Id'])">
                   }
@@ -137,12 +226,13 @@
               @for (f of fields; track f.fieldName) { <td>{{ display(row, f) }}</td> }
               @if (active.typeId) {
                 <td>
-                  <a download [href]="'/api/archive/' + navigationId + '/documents/' + active.typeId + '/' + row['Id'] + '/' + row['DocumentId']"
-                     title="Download simulated document"><i class="pi pi-download"></i> Download</a>
+                  @if (isDocument && !tableOnly) {
+                    <button #fileBtn (click)="inspect(row,fileBtn)"><i class="pi pi-paperclip"></i>File</button>
+                  } @else { &mdash; }
                 </td>
                 <td class="related">
                   @for (group of related(row); track group) {
-                    <button (click)="drill(row, group)">{{ group.label }} ({{ group.total ?? (group.ids.size && group.total === undefined ? (group.ids.size>50?'50+':group.ids.size) : '…') }})</button>
+                    <button [attr.data-link]="group.key" (click)="drill(row, group)">{{ group.label }} ({{ group.total ?? (group.ids.size && group.total === undefined ? (group.ids.size>50?'50+':group.ids.size) : '…') }})</button>
                   } @empty { &mdash; }
                 </td>
               }
@@ -150,15 +240,15 @@
               <td class="actions">
                 @if (active.typeId) {
                   <button (click)="history(row['Id'],row['Revision'])">History</button>
-                  @if (row['UpgradeStatus']==='Available') { <button (click)="single(row)">Upgrade</button> }
+                  @if (row['UpgradeStatus']==='Available' && store.canRestore) { <button (click)="single(row)">Upgrade</button> }
                 }
                 @if (active.set==='Entity') {
-                  <button (click)="open(row)" [disabled]="!!existingDraft(row)">Draft</button>
+                  <button (click)="open(row)" [disabled]="!store.canDesign || !!existingDraft(row)">Draft</button>
                   <button (click)="showVersions(row)">Versions</button>
                 } @else {
-                <button aria-label="Edit" title="Edit" (click)="open(row)" [disabled]="busy"><i class="pi pi-pencil"></i></button>
+                <button aria-label="Edit" title="Edit" (click)="open(row)" [disabled]="busy || (active.typeId || active.link ? !store.canEdit : !store.canDesign)"><i class="pi pi-pencil"></i></button>
                 }
-                <button aria-label="Delete" title="Delete" (click)="open(row, true)" [disabled]="busy"><i class="pi pi-trash"></i></button>
+                <button aria-label="Delete" title="Delete" (click)="open(row, true)" [disabled]="busy || (active.typeId ? !store.canRestore : active.link ? !store.canEdit : !store.canDesign)"><i class="pi pi-trash"></i></button>
               </td>
               }
             </tr>
@@ -169,10 +259,39 @@
       </table>
     </div>
   </section>
+  @if (workspace.details && detailRow; as row) {
+    <aside id="record-details" tabindex="-1">
+      <header><h2>Record details</h2><button aria-label="Close details" (click)="closeDetails()">×</button></header>
+      <strong>{{store.label(active.set,row)}}</strong>
+      <dl>
+        @for (f of fields; track f.fieldName) {
+          <dt>{{f.fieldName}}</dt><dd>{{display(row,f)}}</dd>
+        }
+      </dl>
+      <button (click)="history(row['Id'],row['Revision'])">History</button>
+      @if (isDocument) {
+        <archive-attachment [url]="documentUrl(row['Id'])" [revision]="row['Revision']"
+          [schema]="store.canEdit ? row['SchemaRevision'] : undefined" [persona]="store.features.personas ? store.persona : undefined" (changed)="refresh()"/>
+      }
+      <h3>Relationships</h3>
+      @for (group of related(row); track group) {
+        <button (click)="drill(row,group)">{{group.label}} ({{group.total ?? '…'}})</button>
+      }
+    </aside>
+  }
 </div>
 }
 
-<dialog #editor (cancel)="busy && $event.preventDefault()" (close)="error = '';branchEdit=undefined" aria-labelledby="editorTitle">
+<dialog #guard aria-labelledby="guardTitle" (cancel)="$event.preventDefault(); resolveEdit('stay')">
+  <h2 id="guardTitle">Save your changes?</h2>
+  <p>Discarding will remove the changes you made in this editor.</p>
+  <footer>
+    <button autofocus (click)="resolveEdit('stay')">Stay</button>
+    <button (click)="resolveEdit('discard')">Discard</button>
+    <button class="primary" [disabled]="conflict" (click)="resolveEdit('save')">Save</button>
+  </footer>
+</dialog>
+<dialog #editor (cancel)="$event.preventDefault();cancelEdit()" (close)="error = '';branchEdit=undefined" aria-labelledby="editorTitle">
   <form ngNativeValidate (ngSubmit)="save()">
     <h2 id="editorTitle">{{ deleting ? 'Delete' : editing ? 'Edit' : 'Add' }} &middot; {{ active.label }}</h2>
     @if (recovery) {
@@ -253,10 +372,10 @@
                 <option [ngValue]="true">Yes</option><option [ngValue]="false">No</option>
               </select>
             } @else if (f.dataType === 'String' && f.maxLength > 500) {
-              <textarea rows="7" [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" [required]="!f.isNullable"></textarea>
+              <textarea rows="7" (invalid)="invalidField($event)" [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" [required]="!f.isNullable"></textarea>
             } @else {
               <input [type]="inputTypes[f.dataType] || 'text'" [step]="f.dataType === 'Integer' ? '1' : 'any'"
-                [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" [required]="!f.isNullable">
+                (invalid)="invalidField($event)" [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" [required]="!f.isNullable">
             }
             @if (comparison) { <small>Latest value · {{comparison[f.fieldName] ?? 'null'}}</small> }
             @if (fieldError===f.fieldName) { <small role="alert">{{error}}</small> }
@@ -271,7 +390,7 @@
     }
     @if (error) { <p role="alert">{{ error }}</p> }
     <footer>
-      <button type="button" [disabled]="busy" (click)="editor.close()">Cancel</button>
+      <button type="button" [disabled]="busy" (click)="cancelEdit()">Cancel</button>
       @if (conflict) { <button type="button" (click)="compareLatest()">Reload and compare</button> }
       <button type="submit" [class]="deleting ? 'danger' : 'primary'" [disabled]="busy || conflict || (!deleting && active.set==='EntityLink' && !!store.inverseError(draft['InverseRelation']))">{{ deleting ? 'Delete' : active.set==='Entity' ? 'Save draft' : comparison ? 'Reapply' : linkSaveLabel }}</button>
     </footer>
@@ -280,7 +399,7 @@
 
 <dialog #panel (close)="stopPolling()" class="panel" (cancel)="busy && $event.preventDefault()" aria-labelledby="panelTitle">
   <header>
-    <h2 id="panelTitle">{{ mode }} &middot; {{ active.label }}</h2>
+    <h2 id="panelTitle">{{ mode }} &middot; {{ mode==='Preview' ? schemaDraft?.name : active.label }}</h2>
     <button [disabled]="busy" (click)="panel.close()">Close</button>
   </header>
   @if (busy) { <p role="status">Working...</p> }
@@ -290,21 +409,23 @@
       @if (schemaDraft; as d) {
         <h3>{{ d.name }} &middot; Draft v{{ d.baseRevision+1 }}</h3>
         <button (click)="editDraft(d)" [disabled]="busy">Edit draft</button>
+        <ng-container *ngTemplateOutlet="timeline"/>
         <h3>Compare fields</h3>
         <table>
-          <tr><th>Published</th><th>Draft</th></tr>
+          <tr><th>Change</th><th>Published</th><th>Draft</th></tr>
           @for (c of changes(versions.at(-1)?.fields ?? [], d.fields); track c.id) {
-            <tr><td>{{ c.before }}</td><td>{{ c.after }}</td></tr>
-          } @empty { <tr><td colspan="2">No field changes</td></tr> }
+            <tr><th scope="row">{{c.kind}}</th><td>{{ c.before }}</td><td>{{ c.after }}</td></tr>
+          } @empty { <tr><td colspan="3">No field changes</td></tr> }
         </table>
       }
       @if (job; as j) {
-        <p role="status">{{j.stage}} · {{j.processed}} of {{j.total}} records · started {{j.started | date:'mediumTime'}}</p>
+        <p role="status">{{j.stage}} · {{j.processed}} of {{j.total || 'unknown'}} records · started {{j.started | date:'mediumTime'}}</p>
+        @if(!preview){<p>Correction count pending review.</p>}
         @if (j.stage==='Scanning' || j.stage==='Indexing') {
-          <progress [value]="j.processed" [max]="j.total || 1"></progress>
-          <button (click)="checkJob('cancel')">Pause</button>
+          <progress [attr.value]="j.total?j.processed:null" [max]="j.total || 1"></progress>
+          <button [disabled]="checkingJob" (click)="checkJob('cancel')">Pause</button>
         } @else if (j.stage==='Failed' || j.stage==='Paused') {
-          <button (click)="checkJob('resume')">Resume</button>
+          <button [disabled]="checkingJob" (click)="checkJob('resume')">Resume</button>
         }
       }
       @if (preview; as p) {
@@ -312,7 +433,7 @@
         @for (g of p.groups; track g.reason) {
           <strong>{{ g.reason }} ({{ g.count }})</strong>
           @for (s of g.samples; track $index) {
-            <p>#{{ s.record }} &middot; {{ s.issue.name }} &middot; {{ s.issue.original | json }}</p>
+            <p>#{{ s.record }} &middot; {{ s.issue.Name }} &middot; {{ s.issue.Original | json }}</p>
           }
         }
         @if (p.affected) {
@@ -322,6 +443,7 @@
       }
     }
     @case ('Versions') {
+      <ng-container *ngTemplateOutlet="timeline"/>
       @for (v of versions; track v.revision) {
         <h3>v{{ v.revision }} &middot; {{ v.name }} &middot; {{ $last ? 'Published' : 'Retired' }}</h3>
         @for (field of v.fields; track field.fieldName) {
@@ -346,17 +468,26 @@
         <table>
           <tr><th>Revision {{event.entry.revision}}</th>@if(other){<th>Revision {{other.entry.revision}}</th>}</tr>
           @for (c of compareValues(); track c.id) {
-            <tr><td>{{c.left}}</td>@if(other){<td>{{c.right}}</td>}</tr>
+            <tr [class.chosen]="other && c.left!==c.right"><td>{{c.left}}</td>@if(other){<td>{{c.right}}</td>}</tr>
           }
         </table>
-        <h3>Relationships at this change</h3>
-        @if(event.deferred){<button [disabled]="busy" (click)="edgePage(event,0)">Show historical links</button>}
-        @if (event.edgeStarts && event.edgeStarts.length>1) { <button [disabled]="busy" (click)="edgePage(event,-1)">Previous links</button> }
-        @if (event.edges.length===50) { <button [disabled]="busy" (click)="edgePage(event,1)">Next links</button> }
-        @for (edge of event.edges; track $index) {
-          <p>{{edge.outgoing ? 'To' : 'From'}} {{edge.entity}} &middot; {{edge.label || '#'+edge.id}} ({{edge.relation}})</p>
-        } @empty { @if(!event.deferred){<p>No relationships</p>} }
-        @if (event.entry.operation !== 'Delete') {
+        <div class="history-pair">
+          @for (side of (other && other!==event ? [event,other] : [event]); track side.entry.change) {
+            <section>
+              <h3>Revision {{side.entry.revision}} &middot; change {{side.entry.change}}</h3>
+              @if (isDocument && panel.open) {
+                <archive-attachment [url]="documentUrl(historyId)" [revision]="side.entry.revision"/>
+              }
+              @if(side.deferred){<button [disabled]="busy" (click)="edgePage(side,0)">Show historical links</button>}
+              @if (side.edgeStarts && side.edgeStarts.length>1) { <button [disabled]="busy" (click)="edgePage(side,-1)">Previous links</button> }
+              @if (side.edges.length===50) { <button [disabled]="busy" (click)="edgePage(side,1)">Next links</button> }
+              @for (edge of side.edges; track $index) {
+                <p>{{edge.outgoing ? 'To' : 'From'}} {{edge.entity}} &middot; {{edge.label || '#'+edge.id}} ({{edge.relation}})</p>
+              } @empty { @if(!side.deferred){<p>No relationships</p>} }
+            </section>
+          }
+        </div>
+        @if (event.entry.operation !== 'Delete' && store.canRestore) {
           <footer><button (click)="restore()">Restore revision {{event.entry.revision}}</button></footer>
         }
       }
@@ -365,7 +496,10 @@
     @case ('Needs upgrade') { <ng-container *ngTemplateOutlet="queueView"></ng-container> }
     @case ('Upgrade selected') {
       <p>Upgrade {{pending.length}} records to schema v{{pending.at(0)?.schema}}. Each batch of up to 20 saves together.</p>
-      @for (item of pending; track item.id) { <p>#{{item.id}} &middot; r{{item.revision}} &rarr; v{{item.schema}}</p> }
+      @for (item of pending; track item.id) {
+        @if($index%20===0){<strong>Batch {{$index/20+1}}</strong>}
+        <p>#{{item.id}} &middot; r{{item.revision}} &rarr; v{{item.schema}}</p>
+      }
       <footer>
         @if (panelError) { <button [disabled]="busy || !pending.length" (click)="retry()">Refresh outstanding records</button> }
         @else { <button class="primary" [disabled]="busy || !pending.length" (click)="apply()">Confirm upgrade</button> }
@@ -377,6 +511,23 @@
   @if (mode==='Results' || mode==='Upgrade selected') {
     @for (line of report; track $index) { <p>{{line}}</p> }
   }
+  <ng-template #timeline>
+    <h3>Schema timeline</h3>
+    <ol>
+      @for(v of versions;track v.revision){
+        <li><details>
+          <summary>v{{v.revision}} · {{v.name}} · {{$last?'Published':'Retired'}}</summary>
+          <table>
+            <tr><th>Change</th><th>Previous</th><th>v{{v.revision}}</th></tr>
+            @for(c of changes($index?versions[$index-1].fields:[],v.fields);track c.id){
+              <tr><th scope="row">{{c.kind}}</th><td>{{c.before}}</td><td>{{c.after}}</td></tr>
+            }
+          </table>
+        </details></li>
+      }
+      @if(mode==='Preview' && schemaDraft){<li>Draft v{{schemaDraft.baseRevision+1}} · {{schemaDraft.name}}</li>}
+    </ol>
+  </ng-template>
   <ng-template #queueView>
     <input type="search" aria-label="Search by name or ID" placeholder="Search by name or ID" [(ngModel)]="panelSearch" (keydown.enter)="queuePage()">
     <button (click)="queuePage()">Find</button>
@@ -404,7 +555,14 @@
           }
         </label>
       }
-      @if (restoreFrom) { <p>This creates a new revision. Relationships stay as they are.</p> }
+      @if (restoreFrom) {
+        <p>{{t.issues.length}} corrections required. This creates a new revision. Relationships stay as they are.</p>
+        @if (isDocument) {
+          <h3>Document from revision {{restoreFrom}}</h3>
+          <archive-attachment [url]="documentUrl(t.id)" [revision]="restoreFrom"/>
+          <p>Restore uses this revision's attachment, including an empty reference. Later files remain in History.</p>
+        }
+      }
       <footer><button class="primary" [disabled]="busy" (click)="apply()">Confirm {{mode}}</button></footer>
     }
   </ng-template>

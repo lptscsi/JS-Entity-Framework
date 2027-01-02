@@ -1,0 +1,45 @@
+<header>
+  <h2>Projection worker</h2>
+  <button [disabled]="busy" (click)="load()">Refresh status</button>
+  <button (click)="closed.emit()">Close dashboard</button>
+</header>
+@if(error){<p role="alert">{{error}}</p>}
+@if(info;as snapshot){
+  <p>Process-local · Last poll {{snapshot.local.last|date:'mediumTime'}} · {{snapshot.local.source}} · Recent activity clears on restart</p>
+  @for(event of snapshot.local.recent;track $index){<p>{{event}}</p>}
+  <section aria-label="Relationship maintenance">
+    @for(card of snapshot.data.maintenance;track card.name){
+      <article><strong>{{card.name}}</strong>{{card.ready?'Ready':'Rebuilding'}} · Checkpoint {{card.checkpoint}}</article>
+    }
+  </section>
+  <section aria-label="Projection jobs">
+    @for(j of snapshot.data.jobs;track j.entity){
+      <article>
+        <strong>{{j.name}} · {{j.stage}}</strong>
+        <p>Active generation {{j.active}} @if(j.draft){ · Draft saved }</p>
+        @if(j.generation){
+          <p>{{j.repair?'Repair':'Draft'}} generation {{j.generation}} · {{j.processed}} of {{j.total||'unknown'}} · Pending {{j.pending}}</p>
+          <p>Checkpoint {{j.checkpoint||'Not started'}}</p>
+          <p>Heartbeat {{j.heartbeat|date:'mediumTime'}} · {{elapsed(j.started)}} s elapsed</p>
+          @if(stale(j)){<p role="alert">No heartbeat for over a minute</p>}
+          @if(j.error){<p role="alert">{{j.error}}</p>}
+          @if(j.stage==='Scanning'||j.stage==='Indexing'){
+            <button [disabled]="busy" (click)="command(j,'cancel')">Pause</button>
+          }@else if(j.stage==='Paused'||j.stage==='Failed'){
+            <p>Resume scans from the checkpoint and repeats indexing.</p>
+            <button [disabled]="busy" (click)="command(j,'resume')">Resume</button>
+          }@else if(j.stage==='Ready'){<p>Open the draft to review and publish.</p>}
+        }@else{
+          <p>Waiting for work</p>
+          @if(!j.draft){
+            <button [disabled]="busy" (click)="command(j,'repair')">Repair projection</button>
+          }
+        }
+      </article>
+    }
+  </section>
+  <footer>
+    <button [disabled]="busy||pages.length===1" (click)="load(-1)">Previous</button>
+    <button [disabled]="busy||!snapshot.data.more" (click)="load(1)">Next</button>
+  </footer>
+}

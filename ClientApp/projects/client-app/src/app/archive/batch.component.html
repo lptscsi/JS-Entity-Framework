@@ -1,0 +1,62 @@
+<dialog #modal (cancel)="$event.preventDefault(); !busy && closed.emit(attempted)">
+  <header><h2>{{section.label}} · {{chosen.length}} selected</h2>
+    <button [disabled]="busy" (click)="closed.emit(attempted)">{{attempted?'Close and refresh':'Cancel'}}</button>
+  </header>
+  @if(!attempted){
+    <section>
+      <button [disabled]="busy||!chosen.length" (click)="exportRows()">Export CSV</button>
+      @if(definition.EntityTypeId===3){
+        <button [disabled]="busy||!chosen.length||chosen.length>50" (click)="bundle()">ZIP · 50 files / 25 MiB</button>
+      }
+    </section>
+    @if(store.canEdit){
+      <details>
+        <summary>Import CSV · create only · up to 500 rows</summary>
+        <p>Use field names or stable IDs. Review the preview before creating new records.</p>
+        @for(f of mapping;track f.fieldId){<p>{{f.fieldName}} · {{f.fieldId}}</p>}
+        <input type="file" accept=".csv" #file [disabled]="busy" (change)="importFile(file.files?.[0]); file.value=''">
+      </details>
+      @if(action==='Create'){<button [disabled]="busy" (click)="action='Edit';reset()">Discard import</button>}
+    }
+  }
+  @if(store.canEdit && !attempted && action!=='Create'){
+    <fieldset [disabled]="busy">
+      <legend>Changes to selected records on this page</legend>
+      <section>
+        <select aria-label="Operation" [(ngModel)]="action" (change)="edge=undefined;raw='';reset()">
+          <option>Edit</option><option>Link</option><option>Unlink</option>
+        </select>
+        @if(action==='Edit'){
+          <select aria-label="Field" [(ngModel)]="field" (change)="reset()">
+            @for(f of fields;track f.fieldName){<option [ngValue]="f">{{f.fieldName}} · {{f.dataType}}</option>}
+          </select>
+          <input aria-label="New value" placeholder="New value" [(ngModel)]="raw" (input)="reset()">
+        }@else{
+          <select aria-label="Relationship" [(ngModel)]="edge" (change)="pick()">
+            <option [ngValue]="undefined">Choose relationship</option>
+            @for(s of edges;track s.set){<option [ngValue]="s">{{s.label}}</option>}
+          </select>
+          <input aria-label="Find endpoint" [(ngModel)]="raw">
+          <button (click)="pick()">Find</button>
+          <select aria-label="Endpoint" [(ngModel)]="target" (change)="reset()">
+            <option value="">Choose endpoint</option>
+            @for(c of choices;track c.id){<option [value]="c.id">{{c.label}}</option>}
+          </select>
+        }
+        <button [disabled]="!chosen.length" (click)="preview()">Preview</button>
+      </section>
+    </fieldset>
+  }
+  @if(error){<p role="alert">{{error}}</p>}
+  @if(lines.length){
+    <p>{{action}} · Up to {{size}} per transaction. A failure stops subsequent batches.</p>
+    <article aria-live="polite">
+      @for(line of lines;track line.id){
+        @if($index%size===0){<strong>Batch {{$index/size+1}}</strong>}
+        <p>{{line.id}} @if(line.revision){ · r{{line.revision}} }
+          <code>{{line.values|json}}</code> · {{line.error||line.state||(attempted?'Remaining':'Ready')}}</p>
+      }
+    </article>
+    @if(!attempted){<button [disabled]="busy||!valid" (click)="confirm()">Confirm {{action}}</button>}
+  }
+</dialog>

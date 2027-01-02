@@ -1,0 +1,3 @@
+# 02-workspace phase 2
+
+On isolated Small, Chrome MCP tabs 2 and 3 opened 016. Stay retained the draft. Tab 3 saved Parallel edit. Tab 2 got RecordConflict, Reload and compare displayed Parallel edit and Reapply saved the retained draft. PostgreSQL confirmed r1 through r3, retained value only at r3. A-01 exact Reference survived drill and breadcrumb return at initial scroll 0. Existing delayed disposal and path tests plus new Stay, failed save, discard, unload and denied storage tests passed in ClientApp (131). Schema refresh reconstructs the path on new metadata and invalidates prior query fields. Only versioned nav width stored.

@@ -171,6 +171,34 @@ public class ArchivePostgresTests
     }
 
     [DatabaseFact]
+    public Task DocumentReferencesBelongToRecordRevisions() => Run(async s =>
+    {
+        var id = Guid.Parse("01900000-0000-7000-8000-000000000016");
+        var shared = (await s.Records(3,id)).Single();
+        var parents = await s.Query("""
+            SELECT l.source_id,v.document_id FROM "entity-data"."record-link" l
+            JOIN "entity-data"."store-version" v ON v.record_id=l.target_id AND v.entity_id=l.target_type
+            WHERE l.target_id=$1 AND l.link_id=2 AND NOT l.deleted
+            """, r=>(Parent:r.GetGuid(0),Document:r.GetGuid(1)), id);
+        Assert.Equal(2,parents.Select(p=>p.Parent).Distinct().Count());
+        Assert.All(parents,p=>Assert.Equal(shared.Document,p.Document));
+        var folder = (await s.Records(2,parents[0].Parent)).Single();
+        Assert.NotEqual(Guid.Empty,folder.Document);
+        Assert.Empty(await s.Records(3,id,99));
+        var title = (await s.Definitions(3)).Single().Display.Id;
+        var created = await s.Save(1,3,new(null,0,1,new(){[title]="No bytes"},"Create"));
+        Assert.NotEqual(Guid.Empty,created.Document);
+        Assert.Equal(created.Document,(await s.Records(3,created.Id)).Single().Document);
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>s.Save(1,3,
+            new(created.Id,2,1,new(){[title]="Stale"},"Edit")));
+        await using var db=NpgsqlDataSource.Create(Environment.GetEnvironmentVariable(Variable));
+        using var service=new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(),db);
+        await service.Initialize(1);
+        Assert.False(await service.HasDocument(3,id,Guid.NewGuid()));
+        Assert.False(await service.HasDocument(2,folder.Id,shared.Document));
+    });
+
+    [DatabaseFact]
     public Task RecordIdentitySurvivesEditsAndRestoration() => Run(async s =>
     {
         var title = (await s.Definitions(3)).Single().Display.Id;
@@ -226,6 +254,30 @@ public class ArchivePostgresTests
         request.filterInfo.FilterItems[0].fieldName = "unknown";
         await Assert.ThrowsAsync<ArgumentException>(()=>Read());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>Read(cancel:new CancellationToken(true)));
+        request.filterInfo.FilterItems.Clear();
+        request.sortInfo.SortItems.Clear();
+        map = map with {
+            Source = "(VALUES (1,'a',1),(2,'a',1),(3,NULL,2),(4,NULL,NULL),(5,'b',2),(6,'a',NULL)) AS v(id,label,n)",
+            Field = (name,_)=>name=="Label"?("v.label","text"):("v.n","integer"),
+            Order = [("Label",false),("N",true)]
+        };
+        var sorted = new List<int>();
+        await using(var check=new NpgsqlCommand($"SELECT id FROM {map.Source} ORDER BY v.label ASC, v.n DESC, v.id ASC",connection))
+        await using(var reader=await check.ExecuteReaderAsync())
+            while(await reader.ReadAsync())sorted.Add(reader.GetInt32(0));
+        Task<RowPage<(int Id,string Value)>> Window(SeekPoint boundary=null,bool back=false) =>
+            provider.Read(connection,request,map,[],boundary,back,0,r=>(r.GetInt32(0),r.GetString(2)),default);
+        var window=await Window();
+        for(int start=0; start<sorted.Count; start+=2)
+        {
+            Assert.Equal(sorted.Skip(start).Take(2),window.Rows.Select(x=>x.Id));
+            if(start>0)
+            {
+                var previous=await Window(new(window.Rows[0].Id.ToString(),window.Rows[0].Value),true);
+                Assert.Equal(sorted.Skip(start-2).Take(2),previous.Rows.Select(x=>x.Id));
+            }
+            if(window.More)window=await Window(new(window.Rows[^1].Id.ToString(),window.Rows[^1].Value));
+        }
     }
 
     [DatabaseFact]
@@ -270,6 +322,89 @@ public class ArchivePostgresTests
         await Assert.ThrowsAsync<ArgumentException>(()=>service.Page(req,null));
         req.extensions=JsonSerializer.SerializeToElement(new {parent=(await s.Records(2)).Last().Id,link=2});
         await Assert.ThrowsAsync<ArgumentException>(()=>service.Page(req,null));
+    });
+
+    [DatabaseFact]
+    public Task CalendarRangesAndLiteralTextUsePublishedTypes() => Run(async s =>
+    {
+        var metadata = (await s.Definitions(3)).Single().Metadata.DeepClone().AsArray();
+        metadata[2]["dataType"]="DateTime";
+        metadata[2].AsObject().Remove("maxLength");
+        var definition = new ArchiveDefinition(1,"Probe",metadata.ToJsonString());
+        var text=definition.Columns[0].Id;
+        var date=definition.Columns[1].Id;
+        var source = $"""
+            (SELECT id,jsonb_build_object('{text}',title,'{date}',day) attributes FROM
+            (VALUES (1,'100%_','2027-01-02T23:59:59'),(2,'100x','2027-01-02T00:00:00'),
+            (3,'','2027-01-01T00:00:00'),(4,NULL,'2027-01-03T00:00:00')) v(id,title,day)) p
+            """;
+        async Task<List<int>> Read(ArchiveCondition filter)
+        {
+            List<object> args=[];
+            var compiled=new ArchiveQuery(1,filter).Compile(definition,value=>{args.Add(value);return "$"+args.Count;});
+            return await s.Query($"SELECT id FROM {source} WHERE {compiled.Predicate} ORDER BY id",r=>r.GetInt32(0),args.ToArray());
+        }
+        Assert.Equal(new[]{1},await Read(new(FieldId:text,Op:"contains",Value:"%_")));
+        Assert.Equal(new[]{3},await Read(new(FieldId:text,Op:"eq",Value:"")));
+        Assert.Equal(new[]{4},await Read(new(FieldId:text,Op:"null")));
+        Assert.Equal(new[]{1,2,3},await Read(new(FieldId:date,Op:"between",Value:"2027-01-01",Through:"2027-01-02")));
+        await Assert.ThrowsAsync<ArgumentException>(()=>Read(new(FieldId:date,Op:"eq",Value:"2027-02-29")));
+    });
+
+    [DatabaseFact]
+    public Task NestedSearchAndCompositeSortRoundTrip() => Run(async s =>
+    {
+        await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable(Variable));
+        using var service = new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(), db);
+        await service.Initialize(1);
+        var columns = (await s.Definitions(3)).Single().Columns;
+        var title = columns[0].Id;
+        var reference = columns[1].Id;
+        var term = new ArchiveCondition(FieldId:title,Op:"contains",Value:"ДОГОВОР");
+        var root = new ArchiveCondition("all",[term,new("any",[
+            new(FieldId:reference,Op:"prefix",Value:"d-2027"),
+            new(FieldId:reference,Op:"eq",Value:"D-17")])]);
+        var advanced = new ArchiveQuery(1,root,[new(reference,true),new(title)]);
+        QueryRequest request = new() {dbSetName="Entity3", pageCount=1, pageSize=3, page=new(),
+            metadataVersion=service.ServiceGetMetadata().metadataVersion};
+        void Set(ArchiveQuery query) => request.extensions=JsonSerializer.SerializeToElement(new {advanced=query},JsonSerializerOptions.Web);
+        Set(advanced);
+        var expected = await s.Query("""
+            SELECT record_id FROM "entity-data"."store-current" WHERE entity_id=3 AND NOT deleted
+            AND lower(attributes->>$1) LIKE '%договор%' AND (lower(attributes->>$2) LIKE 'd-2027%' OR attributes->>$2='D-17')
+            ORDER BY lower(attributes->>$2) DESC, lower(attributes->>$1), record_id
+            """, r=>r.GetGuid(0), title,reference);
+        Assert.Equal(14,expected.Count);
+        List<Guid> actual=[];
+        var page=await service.Page(request,null);
+        while(true)
+        {
+            actual.AddRange(page.getResult().Select(r=>(Guid)r["Id"]));
+            if(page.page.next == null)break;
+            Assert.True(actual.Count < 20);
+            request.page=new(page.page.next,"forward");
+            page=await service.Page(request,null);
+        }
+        Assert.Equal(expected,actual);
+        while(page.page.previous != null)
+        {
+            request.page=new(page.page.previous,"backward");
+            page=await service.Page(request,null);
+            int lastPageSize=(actual.Count-1)%3+1;
+            actual.RemoveRange(actual.Count-lastPageSize,lastPageSize);
+            Assert.Equal(actual.TakeLast(3),page.getResult().Select(r=>(Guid)r["Id"]));
+        }
+        request.page=new(page.page.next,"forward");
+        Set(advanced with { Root=term });
+        await Assert.ThrowsAsync<ArgumentException>(()=>service.Page(request,null));
+        request.page=new();
+        foreach(var invalid in new ArchiveCondition[] {
+            term with { FieldId=Guid.NewGuid().ToString() },term with {Op="unknown"},term with {Value=new string('x',513)},
+            new("all",[new("all",[root])]),new("all",Enumerable.Repeat(term,21).ToArray()) })
+        {
+            Set(advanced with { Root=invalid });
+            await Assert.ThrowsAsync<ArgumentException>(()=>service.Page(request,null));
+        }
     });
 
     [DatabaseFact]
@@ -379,9 +514,12 @@ public class ArchivePostgresTests
         await s.Scan(2, generation, null, false, draft.Token);
         var boundary = await Position();
         await s.Job(2, "cancel", draft.Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>s.Job(2,"cancel",draft.Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>s.Job(2,"resume",Guid.NewGuid()));
         await Copy(1, "01800000-0000-7000-8000-");
         await s.Save(1, 2, new(original.Id, 1, 1, new() { [schema.Display.Id] = "Replay" }, "Edit"));
         await s.Job(2, "resume", draft.Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>s.Job(2,"resume",draft.Token));
         await s.Scan(2, generation, await Position(), false, draft.Token);
         Assert.Equal(boundary, await Position());
         await s.Scan(2, generation, boundary, false, draft.Token);

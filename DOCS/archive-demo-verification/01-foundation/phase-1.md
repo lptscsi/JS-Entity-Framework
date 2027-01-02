@@ -1,0 +1,3 @@
+# 01-foundation phase 1
+
+Run RIAPP.DataService.Tests/ArchiveDemo.Tests.ps1 jriapp_archive_demo_270102. Six invalid inputs rejected. Plan, Initialize, Verify and Reset exercised with the fixture host stopped. A public view referencing store blocked reset and still returned 72 rows. First guard also blocked internal triggers, fixed by checking address_names and repeated both paths. Unrelated public sentinel remained 471. Injecting a CREATE SCHEMA event trigger exception left ready false. Removing the fault and repeating Reset rebuilt Small. Requires the local Docker nsm administrator. Stop the host including its worker before writes. The script refuses other sessions.

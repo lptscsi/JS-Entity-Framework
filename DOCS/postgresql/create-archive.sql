@@ -136,6 +136,14 @@ CREATE TABLE "entity-schema".draft (
     FOREIGN KEY (entity_id,base_revision) REFERENCES "entity-schema"."entity-version"
 );
 
+CREATE TABLE "entity-data".document_file (
+    document_id uuid PRIMARY KEY,
+    display_name text NOT NULL CHECK (length(display_name) BETWEEN 1 AND 180),
+    byte_count integer NOT NULL CHECK (byte_count BETWEEN 1 AND 10485760),
+    content_type text NOT NULL CHECK (content_type IN ('text/plain','application/pdf','image/png','image/jpeg')),
+    sha256 text NOT NULL CHECK (sha256 ~ '^[0-9A-F]{64}$')
+);
+
 CREATE TABLE "entity-data"."store-version" (
     entity_id integer NOT NULL,
     record_id uuid NOT NULL,

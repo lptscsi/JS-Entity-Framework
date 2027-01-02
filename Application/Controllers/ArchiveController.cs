@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.DependencyInjection;
 using RIAPP.DataService.Core.Types;
 using RIAppDemo.BLL.DataServices.Archive;
 using RIAppDemo.Utils;
 using System;
-using System.Security.Cryptography;
+using System.IO;
+using RIAppDemo.Services;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,6 +22,15 @@ public abstract class ArchiveEndpoint<T>(T service) : DataServiceController<T>(s
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         DomainService.Cancellation = context.HttpContext.RequestAborted;
+        var persona = context.HttpContext.RequestServices.GetRequiredService<ArchivePersona>();
+        var action = context.ActionDescriptor.RouteValues["action"];
+        var changes = context.ActionArguments.Values.OfType<ChangeSetRequest>().FirstOrDefault();
+        if (persona.Invalid || persona.Role < ArchivePersona.Required(action,DomainService is ArchiveSchemaService,changes))
+        {
+            context.Result = new ObjectResult(new {message="This simulated role cannot perform the requested archive action."})
+                { StatusCode=403 };
+            return;
+        }
         try
         {
             if (DomainService is ArchiveService archive)
@@ -50,6 +61,20 @@ public abstract class ArchiveEndpoint<T>(T service) : DataServiceController<T>(s
                     return;
                 }
             }
+            if (persona.Enabled && action=="GetPermissions")
+            {
+                var permissions=await DomainService.ServiceGetPermissions();
+                foreach(var item in permissions.items)
+                {
+                    var catalog=DomainService is ArchiveSchemaService;
+                    var link=item.dbSetName.StartsWith("Link",StringComparison.Ordinal);
+                    item.canAddRow &= persona.Role >= (catalog?ArchiveRole.Administrator:ArchiveRole.Editor);
+                    item.canEditRow &= persona.Role >= (catalog?ArchiveRole.Administrator:ArchiveRole.Editor);
+                    item.canDeleteRow &= persona.Role >= (catalog?ArchiveRole.Administrator:link?ArchiveRole.Editor:ArchiveRole.Archivist);
+                }
+                context.Result=new ChunkedResult<Permissions>(permissions,DomainService.Serializer);
+                return;
+            }
             var result = await next();
             if (result.Exception != null && !result.ExceptionHandled && Friendly(result.Exception) is IActionResult error)
             {
@@ -76,6 +101,16 @@ public abstract class ArchiveEndpoint<T>(T service) : DataServiceController<T>(s
 public class ArchiveSchemaController(ArchiveSchemaService service) : ArchiveEndpoint<ArchiveSchemaService>(service)
 {
     /// <summary>Reports whether this database supports substring indexes.</summary>
+    [HttpGet("diagnostics")]
+    [ResponseCache(NoStore=true)]
+    public async Task<IActionResult> Diagnostics(int after=0)
+    {
+        var services=HttpContext.RequestServices;
+        if(!services.GetRequiredService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>().EnvironmentName.Equals("Development",StringComparison.OrdinalIgnoreCase))
+            return NotFound();
+        return Ok(new {data=await DomainService.Diagnostics(after),local=services.GetRequiredService<ArchiveActivity>().Snapshot()});
+    }
+
     [HttpGet("trigram")]
     public Task<bool> Trigram() => DomainService.Trigram();
 
@@ -106,13 +141,18 @@ public class ArchiveSchemaController(ArchiveSchemaService service) : ArchiveEndp
 
     /// <summary>Activates the reviewed form and its projection after verifying the preview and acknowledgement.</summary>
     [HttpPost("publish/{entity:int}")]
-    public Task<object> Publish(int entity, [FromBody] ArchiveSession.Confirm confirm) => DomainService.Preview(entity, confirm);
+    public async Task<object> Publish(int entity, [FromBody] ArchiveSession.Confirm confirm)
+    {
+        var result=await DomainService.Preview(entity,confirm);
+        HttpContext.RequestServices.GetRequiredService<ArchiveActivity>().Completed(entity,"Publication");
+        return result;
+    }
 }
 
 /// <summary>Serves dynamic records for a navigation context or a read-only historical definition.</summary>
 [Route("api/archive/{navigationId:int}")]
 [Route("api/archive/{navigationId:int}/original/{historyEntity:int}/{historySchema:int}")]
-public class ArchiveController(ArchiveService service) : ArchiveEndpoint<ArchiveService>(service)
+public class ArchiveController(ArchiveService service, ArchiveFileRoots roots) : ArchiveEndpoint<ArchiveService>(service)
 {
     /// <summary>Continues the relationship list at the selected change using the last edge ID.</summary>
     [HttpGet("edges/{entity:int}/{id:guid}/{change:long}")]
@@ -134,13 +174,55 @@ public class ArchiveController(ArchiveService service) : ArchiveEndpoint<Archive
     public Task<List<ArchiveSession.Saved>> Upgrade(int entity, [FromBody] ArchiveSession.Mutation[] batch) =>
         DomainService.Upgrade(entity, batch);
 
-    /// <summary>Returns fresh simulated content only for a visible, current document reference.</summary>
+    [HttpPost("bundle/{entity:int}")]
+    [RequestSizeLimit(4096)]
+    [ResponseCache(NoStore = true)]
+    public async Task<IActionResult> Bundle(int entity,[FromBody] Guid[] ids)
+    {
+        var token=HttpContext.RequestAborted;
+        var stream=await ArchiveBundle.Build(ids,id=>DomainService.Document(entity,id,0),await roots.Resolve(token),token);
+        return File(stream,"application/zip","documents.zip");
+    }
+
+    [HttpGet("documents/{typeId:int}/{id:guid}")]
+    [ResponseCache(NoStore = true)]
+    public async Task<IActionResult> Attachment(int typeId, Guid id, int revision = 0)
+    {
+        var file=await DomainService.Document(typeId,id,revision);
+        return file==null ? NoContent() : Ok(file);
+    }
+
+    [HttpPost("documents/{typeId:int}/{id:guid}")]
+    [RequestSizeLimit(LocalArchiveDocuments.Limit)]
+    public async Task<IActionResult> Upload(int typeId, Guid id, int revision, int schema, string name)
+    {
+        if (Request.ContentType!="application/octet-stream")return StatusCode(415);
+        try
+        {
+            var files=await roots.Resolve(HttpContext.RequestAborted);
+            return Ok(await DomainService.Attach(files,typeId,id,revision,schema,name,Request.Body));
+        }
+        catch(IOException) { return StatusCode(503,"Document storage unavailable."); }
+    }
+
     [HttpGet("documents/{typeId:int}/{id:guid}/{documentId:guid}")]
     [ResponseCache(NoStore = true)]
-    public async Task<IActionResult> Download(int typeId, Guid id, Guid documentId)
+    public async Task<IActionResult> Download(int typeId, Guid id, Guid documentId, int revision=0)
     {
-        if (!await DomainService.HasDocument(typeId, id, documentId)) return NotFound();
-        return File(RandomNumberGenerator.GetBytes(4096), "application/octet-stream", $"document-{id}.bin");
+        var file=await DomainService.Document(typeId,id,revision);
+        if (file?.Id!=documentId)return NotFound();
+        try
+        {
+            var store=await roots.Resolve(HttpContext.RequestAborted);
+            var stream=await store.Open(file,HttpContext.RequestAborted);
+            Response.Headers["X-Content-Type-Options"]="nosniff";
+            Response.Headers.CacheControl="private, no-store";
+            return File(stream,file.Type,file.Name);
+        }
+        catch(FileNotFoundException) { return NotFound("File missing."); }
+        catch(DirectoryNotFoundException) { return NotFound("File root missing."); }
+        catch(InvalidDataException) { return Conflict("Document integrity check failed."); }
+        catch(IOException) { return StatusCode(503,"Document storage unavailable."); }
     }
 
 }

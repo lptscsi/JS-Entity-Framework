@@ -1,0 +1,3 @@
+# 04-showcase phase 1
+
+Development flags on. Chrome MCP Editor saved a dirty draft while switching to Reader. Other tab Archivist saved the next revision. PostgreSQL r5 and r6 actors were Demo: Editor and Demo: Archivist. Direct historical download 200 for all four roles. Unknown header returned 403 across the matrix. Reader and Editor got 403 for upgrade and mixed delete batches. Archivist and Administrator reached request validation. Draft, preview, publish and repair returned 403 below Administrator. Deliberately invalid administrator requests reached validation (400/409). No new snapshots after the denial probes, 5010 versions and edge watermark 6. ArchivePersonaTests Debug 9 passed. The selector simulates roles only.

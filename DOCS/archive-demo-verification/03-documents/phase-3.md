@@ -1,0 +1,3 @@
+# 03-documents phase 3
+
+On Business using a narrow Chrome window (500 CSS px), injected synthetic files through the file input. Rejected path-like name, empty, unsupported and 10485761-byte selections. Tab and Enter confirmed replacement. Database showed PDF r1 and text r2. Text preview rendered 20 characters. 018 displayed No attachment. History had zero /edges requests before disclosure. Comparing changes 1 and 6 for revision 1 then requesting links showed 5 and 7 respectively. Regression tests checked discarded late responses and object URL release, rename and removal. Fixed a broken type import before repeating. File input was exercised via synthetic File objects, not a physical mobile OS chooser.

@@ -1,0 +1,5 @@
+# 05-administration phase 0
+
+Read ArchiveJobs, ArchiveDrafts, ArchiveWorker, ArchiveNotifier and Preview template. Draft start validates edit token and base version. Repair requires published schema and no draft. Status reads only. Current cancel and resume check token but accept too many stages. Worker drains on startup, local messages and 15 second recovery polls. Scans checkpoint every 500 and replay pending rows before indexing. Ready waits for publication and repair activates automatically. Activation deletes job and cascading pending rows. Discard retires the projection.
+
+Chrome Business case repair started generation 3 and SQL showed active 3 at revision 1 with no job. Wrong token pause returned 409. Contract rename draft started scanning generation 4 with total 0 (unknown), then API and SQL Ready 4942/4942, heartbeat 16:03:55.674623 UTC, checkpoint ending 5000 and pending 0. Published revision and generation stayed 1. Initial draft probe missing generated key was rejected and corrected.

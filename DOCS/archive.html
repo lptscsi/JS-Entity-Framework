@@ -131,6 +131,7 @@ footer{padding:28px 0 42px;font-size:15px}
 <article>
 <div class="eyebrow">01 &nbsp; / &nbsp; Navigation</div>
 <h2>Follow a contract</h2>
+<p>On a <a href="archive.md#guided-datasets">guided dataset</a>, open <strong>Try a scenario</strong> and choose <strong>Follow a shared contract</strong>. The guide starts at A-01. Use Contained in to return through the second case.</p>
 <ol>
 <li>Open <b>Archive</b> and choose <b>Дело</b> (cases). Enter <code>A-01</code> in <b>Search rows</b>.</li>
 <li>Choose <b>contains Договор</b>. Find <code>D-2027-002</code> in the three contracts linked to this case.</li>
@@ -163,6 +164,7 @@ footer{padding:28px 0 42px;font-size:15px}
 <article>
 <div class="eyebrow">01A &nbsp; / &nbsp; Record links</div>
 <h2>One contract, two cases</h2>
+<p>Open <strong>Advanced search</strong>, choose <strong>All visible types</strong> and search for D-2027-002 in contracts. Select the ID to see the details drawer. Switch between the table, tree and record graph to inspect the same contract.</p>
 <p>For more than 100 children the tree opens a scrollable collection. Choose <b>Open collection</b> for smaller groups. Use <b>Last</b> to jump straight to the end or filter by an indexed field. The graph shows large relationships as groups.</p>
 <p>Open <b>Record tree</b> from a record table. Select the first case and expand <b>To Договор · contains</b>. Select the second contract, <code>D-2027-002</code>.</p>
 <p>Choose <b>Graph</b>, then <b>Contained in · Дело</b> or <b>From Дело · contains</b> if no inverse name is set. Both arrows point to the same contract. An edit through either case changes the same record.</p>
@@ -199,7 +201,12 @@ footer{padding:28px 0 42px;font-size:15px}
 <p>To bring the earlier title back, select the first revision, choose <b>Restore revision</b>, review the values and choose <b>Confirm Restore</b>. The archive adds a third revision. Both earlier ones remain available.</p>
 <details><summary>What happens to links and files?</summary>
 <p>History shows the links that existed at the selected change. Restoring a record leaves its current links in place. The employee linked as creator can differ from the demo account that saved the change.</p>
-<p>History keeps only a file reference. Each <b>Download</b> generates fresh random bytes. This demo cannot recover an actual uploaded file.</p></details>
+<p>History keeps an immutable reference to a local attachment. Compare two revisions to inspect their file names and SHA-256 values. Restore recovers the earlier attachment without moving relationships.</p></details>
+<details><summary>Inspect a batch</summary>
+<p>Enable the Development inspector, select rows on one page and choose <b>Batch &amp; export</b>. Preview a title, confirm and inspect Changes. Each group of up to 20 records commits independently. Close and check the page before retrying.</p>
+<p>CSV imports only create records. A ZIP of selected documents lists missing files in missing.txt. Simulated roles are local teaching controls.</p></details>
+<details><summary>Review a draft and follow a repair</summary>
+<p>Expand the <a href="archive-demo-verification/05-administration/timeline.jpg">schema timeline</a> to review renames and conversion issues. Publish only after checking the affected count. In Development, open <b>Worker dashboard</b> to see the <a href="archive-demo-verification/05-administration/paused.jpg">checkpoint</a> and resume a paused job. Recent activity clears on API restart.</p></details>
 <details><summary>What if someone saved first?</summary>
 <p>Choose <b>Reload and compare</b>. Check the latest values against your draft. Expand <b>Original draft values</b> to recover your text, then choose <b>Reapply</b> to keep your edits or <b>Cancel</b> to leave the saved version alone.</p></details>
 <details><summary>Can I recover a deleted record?</summary>

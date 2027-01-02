@@ -1,0 +1,3 @@
+# 03-documents phase 1
+
+Both SQL scripts alone on jriapp_archive_270105 yielded 72 snapshots and zero metadata rows. Adopted this as the fresh rollback test database. On Business reset, materialized PDF, text and PNG. Repeat Materialize and Verify in separate processes verified hashes. Snapshot count 5005 and revision sum 5011 unchanged. ArchiveDocumentTests passed restart, duplicate publish, missing/corrupt, traversal and invalid upload cases. A temporary Windows junction at an unused fixture path was rejected before database access and removed. Paths are derived from the exact database and run UUID under gitignored Application/App_Data/Archive. Reset selects a fresh root and retains old directories for separate cleanup. No external reset path accepted.

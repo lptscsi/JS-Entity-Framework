@@ -123,9 +123,9 @@ export class BrowserComponent implements OnInit,OnDestroy {
   }
   selectGraph(id:string){
     const group=this.aggregates.get(id)??this.aggregates.get(id.replace(/^arrow\//,''));
-    if(group){this.selected=group.owner;this.toggle(group);return;}
+    if(group){if(group.owner)this.choose(group.owner);this.toggle(group);return;}
     const item=this.vertices.get(id)??this.edges.get(id);
-    if(item)this.selected=item;
+    if(item)this.choose(item);
   }
   propose(source:string,target:string){
     const a=this.vertices.get(source),b=this.vertices.get(target);
@@ -175,7 +175,10 @@ export class BrowserComponent implements OnInit,OnDestroy {
     if(changed && this.selected)this.invalidate(this.selected);
   }
   lastFocus?: HTMLElement;
-  ngOnInit(){this.reset();}
+  ngOnInit(){
+    const selection = this.host.workspace?.selection;
+    this.reset(this.store.records.find(s => s.typeId === selection?.entity), selection?.id);
+  }
   ngOnDestroy(){this.closeGrid();if(this.root)this.release(this.root);}
   reset(section=this.store.records[0],id?:string){
     this.closeGrid();
@@ -253,7 +256,11 @@ export class BrowserComponent implements OnInit,OnDestroy {
       b.rows=(page.set.items as Row[]).map(row=>this.make(b,row));
       if(b.node)b.node.children=b.rows.map(i=>i.node);
       else this.nodes=b.rows.map(i=>i.node);
-      if(id && b.rows.length)this.selected=b.rows[0];
+      if(id) {
+        this.selected=b.rows.find(item=>item.row['Id']===id);
+        if(!this.selected) b.error='The selected record is no longer available.';
+        else if(this.host.workspace?.view==='graph') this.showGraph(this.selected);
+      }
     }catch(e){
       if(b.lease===lease)b.error=e instanceof Error?e.message:'Unable to load records.';
     }finally{
@@ -280,6 +287,12 @@ export class BrowserComponent implements OnInit,OnDestroy {
   }
   choose(item:Item,button?:HTMLElement){
     this.selected=item.ancestor??item;
+    const {branch,row}=this.selected;
+    if(this.host.workspace && this.host.workspace.selection?.id!==row['Id']){
+      const path = [...this.path(branch),this.selected].map(i=>i.branch.level)
+        .filter(l=>l.key && l.parent).map(l=>({key:l.key!,parent:l.parent!}));
+      this.host.workspace.select(this.store.navigationId!,branch.level.section.typeId!,row['Id'],path);
+    }
     this.lastFocus=button;
     if(item.ancestor)document.getElementById(this.selected.node.key!)?.focus();
     else if(window.innerWidth<=850)requestAnimationFrame(()=>document.getElementById('branch-details')?.focus());

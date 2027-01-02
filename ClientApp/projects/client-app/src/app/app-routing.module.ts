@@ -12,7 +12,8 @@ import { TreeSampleComponent } from './tree-sample/tree-sample.component';
 
 
 const routes: Routes = [
-  { path: 'archive', component: ArchiveComponent, data: { title: '<ORGANIZATION_115>' } },
+  { path: 'archive', component: ArchiveComponent,
+    canDeactivate: [(page: ArchiveComponent) => page.canLeave()], data: { title: '<ORGANIZATION_115>' } },
   {
     path: "",
     redirectTo: "/db",

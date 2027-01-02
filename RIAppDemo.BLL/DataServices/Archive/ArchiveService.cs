@@ -193,13 +193,8 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
         return MetadataHelper.InternDescriptor(GetType(), scope, JsonSerializer.Serialize(new { results, edges })).Version;
     }
 
-    /// <summary>Checks that the supplied UUID still belongs to the current revision of a visible, undeleted record.</summary>
-    public Task<bool> HasDocument(int typeId, Guid id, Guid documentId) => ReadWith(async session =>
-        definitions.ContainsKey(typeId) && await session.Number("""
-            SELECT 1 FROM "entity-data".store s JOIN "entity-data"."store-version" v ON v.record_id=s.id
-            AND v.entity_id=s.entity_id AND v.revision=s.revision
-            WHERE s.entity_id=$1 AND s.id=$2 AND NOT s.deleted AND v.document_id=$3
-            """,typeId,id,documentId)==1);
+    public async Task<bool> HasDocument(int typeId, Guid id, Guid documentId) =>
+        (await Document(typeId,id,0))?.Id == documentId;
 
     /// <summary>Rejects full-set reads so dynamic requests must use the bounded query path.</summary>
     internal override Task<List<Expando>> Read(string set) =>

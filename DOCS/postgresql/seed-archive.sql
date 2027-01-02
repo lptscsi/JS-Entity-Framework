@@ -24,7 +24,8 @@ DECLARE result uuid := ('01900000-0000-7000-8000-' || lpad(nextval('pg_temp.fixt
 BEGIN
     INSERT INTO "entity-data".store(entity_id,id) VALUES (kind,result);
     INSERT INTO "entity-data"."store-version"(entity_id,record_id,revision,schema_revision,attributes,document_id,operation)
-    SELECT kind,result,1,1,jsonb_object_agg(f->>'fieldId',data->(f->>'fieldName')),gen_random_uuid(),'Create'
+    SELECT kind,result,1,1,jsonb_object_agg(f->>'fieldId',data->(f->>'fieldName')),
+        ('02900000-0000-7000-8000-' || right(result::text,12))::uuid,'Create'
     FROM "entity-schema"."entity-version", LATERAL jsonb_array_elements(fields) AS f
     WHERE entity_id=kind AND revision=1 AND f ? 'fieldId';
     -- Publish each endpoint before creating links so the count trigger sees it.

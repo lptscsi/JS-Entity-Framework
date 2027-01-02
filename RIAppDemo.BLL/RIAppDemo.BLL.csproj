@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="RIAPP.DataService.Tests" />
+    <InternalsVisibleTo Include="ArchiveFixture" />
     <None Remove="Metadata\FolderBrowser.xml" />
     <None Remove="Metadata\MainDemo.xml" />
   </ItemGroup>

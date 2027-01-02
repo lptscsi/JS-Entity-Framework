@@ -1,0 +1,3 @@
+# 03-documents phase 0
+
+ArchiveSession.Save assigns a UUID even to metadata-only records. Edits and upgrades copy it and restore reads it from the source snapshot. ArchiveJobs copies it into the active projection. ArchiveHistory resolves the snapshot at each change. The table links to ArchiveController.Download where HasDocument checks current reference and the old implementation generates 4096 random bytes. Plan optional metadata keyed by UUID, separate from the record key. Each upload must assign a new immutable UUID to a new Edit revision. Unattached older UUIDs remain unattached. Release rollback test covered new metadata-only contract, mismatched UUID, folder, stale revision, and two parents pointing to 016.

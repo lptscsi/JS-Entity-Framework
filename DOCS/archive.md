@@ -14,6 +14,32 @@ Choose **Договор**, then set **Rows** to 10. **Next** shows the last four
 
 **Search rows** covers all records in the current branch. Choose **Reference · exact** under **Search in** and enter `D-2027-002` for a fast lookup. **All fields** searches text across the branch and can take longer. Use the breadcrumb to return to a cached parent page. A number beside a relationship counts visible records. An ellipsis means the count is being rebuilt. Older servers show **50+** for longer lists.
 
+## Search and inspect records
+
+Select the ID to open details. Choose **Record tree** or **Record graph** to follow relationships from that record. Return to the table to inspect the selection. Drag the navigation divider or focus it and use the arrow keys to resize. Narrow screens use **Browse archive** and a details drawer.
+
+Open **Advanced search**. Choose **Current list** or enter a relationship to narrow that branch. Combine up to 20 conditions across three levels of **Match all** and **Match any**. Null means missing and differs from empty text. Dates include both boundary days. Add up to three indexed sort keys. **Apply** replaces simple search. **Save search** keeps the named criteria on this device. Choose its name and apply to rerun. A changed field type requires a new search.
+
+For **All visible types**, enter text or a complete record ID, then choose a type. Each request loads at most ten matches. Open a match and use **Show all records** to return to its list. Closing a changed editor offers Save, Discard and Stay. A conflicting save requires review before Reapply.
+
+## Inspect and change several records
+
+Start the Development host with `Archive__SimulateRoles=true` and `Archive__Inspector=true` for the optional exercises. Both default off. Role simulation is a teaching aid. Anyone can choose a persona in their tab. All roles see the same records. Reader downloads and browses. Editor also edits, imports, attaches and links. Archivist can delete, restore and upgrade. Administrator controls schema and worker actions. Switching roles clears the inspector and recreates the workspace.
+
+Enable the inspector before a query or edit. Inspect Changes for original values and submitted flags, then Events and Timing for the response. Only the latest 100 events stay in memory.
+
+Select checkboxes on one page, open **Batch & export**, and preview a common field or membership change. Review each ID and revision. Confirmation saves up to 20 records per transaction or one membership at a time. On failure close to reload, verify uncertain changes and select only outstanding records. Earlier commits remain.
+
+CSV export uses UTF-8, stable field IDs and a protective apostrophe on spreadsheet expressions. Import accepts the displayed field names or IDs, ISO dates, decimal points and true/false. Use up to 500 new rows in 2 MiB. Check the source lines before confirming. Reimporting creates new records. ZIP accepts up to 50 current documents totaling 25 MiB. Each filename starts with the record ID. Check missing.txt for unavailable files.
+
+## Review a schema and follow the worker
+
+As Administrator, edit an entity definition and save a draft. Expand a version in the schema timeline to see changes by stable field ID. Renaming a field preserves its identity. A required field without a default can send existing records to **Needs upgrade**. Wait for Ready, review the affected total and examples, then accept the count and publish. Publication opens the correction queue when the current navigation exposes that type. Correct a record and use History to compare its original form.
+
+Open **Worker dashboard** in Development. Compare active and pending generations. The current projection stays readable until activation. Progress totals can be unknown. Collection counts and endpoint history rebuild separately. A finished projection can disappear before maintenance reaches Ready. Recent completions and the wake source belong to this API process and clear on restart.
+
+For the recovery exercise set `Archive__BatchDelayMs=1200` on the isolated Development API. It defaults to zero and is capped at 5000. Choose **Repair projection** on a published type without a draft. Pause after a checkpoint, restart the API on the same database, reopen the dashboard and resume. Resume retains the checkpoint and repeats indexing. Repair starts a fresh generation. The hosted worker checks for missed notifications every 15 seconds. Remove the delay after the exercise.
+
 ## Manage relationships
 
 Each definition has one forward name and an optional inverse name. A case **contains** a contract and the contract is **Contained in** that case. In **Relationship designer**, select the connection, choose **Edit inverse name**, review both phrases and choose **Save label**. The **Entity links** form offers the same field. Use one line of up to 128 Unicode characters. Clear the name to restore the previous incoming wording. With a stale edit choose **Reload and compare** before saving again.
@@ -40,7 +66,9 @@ To disable the new views open `/archive?relationships=off`. See the [verificatio
 4. Choose **Created by** to see the employee who created it. Use the breadcrumb above the list to return to the contracts, then **Дело** to return to the filtered cases.
 5. Follow **contains Акт** from a contract and **contains Счет** from an act to reach its invoices. A missing link can mean the record has no children.
 
-**Download** generates random sample bytes on every click. History keeps the file reference only. The file reference is a separate UUID from the record ID. The employee link is separate from the demo account shown in history. This demo has no real sign-in or permanent file storage.
+Choose **File** to attach a nonempty PDF, PNG, JPEG or UTF-8 text file up to 10 MiB. Confirm the replacement to create a new revision. History shows the original file for each revision and lets you compare two snapshots. Restore copies the selected attachment and field values into a new revision, leaving relationships unchanged. The employee link is separate from the demo account shown in history.
+
+The two installation scripts work without files. A document UUID without file metadata means no attachment. Guided datasets materialize PDF, PNG and text samples under the fixture's database and run UUID in Application/App_Data/Archive. Use the same profile with **Materialize** and the exact database confirmation to repeat sample setup, **Verify** on fresh data and **Orphans** for a read-only check. Reset selects a new folder and leaves previous run folders untouched. For ordinary databases the default parent is Application/App_Data/Archive. Set Archive__FileRoot to an absolute directory outside the web root to change it. Keep the database and files together.
 
 ## Add a contract to a case
 
@@ -76,6 +104,28 @@ For a group of compatible records, tick individual rows or choose **Select eligi
 Choose **Index** for each field in a draft. **B-tree** supports sorting and exact matches. **Substring** accepts three or more characters. **Full text** searches words. Leave **None** for fields you rarely search.
 
 **Save draft** starts a background preview. You can close the dialog and reopen **Preview** later. **Pause** preserves completed batches and **Resume** continues them. During indexing, a running database command can finish before the pause takes effect. The published form stays live. If records change while you review the result, reopen Preview and check the new counts before publishing. **Discard** abandons the draft.
+
+## Guided datasets
+
+The local presenter can opt into simulated roles and diagnostics with the Development settings `Archive__SimulateRoles=true` and `Archive__Inspector=true`. Both default to off. This is a local simulation with shared record visibility. It does not authenticate anyone.
+
+For a repeatable demonstration use a dedicated local Docker database. From the repository root in PowerShell 7 with the local postgres container and nsm administrator run
+
+```powershell
+$db = 'jriapp_archive_demo_270102'
+docker exec postgres createdb -U nsm $db
+$tool = './RIAPP.DataService.Tests/ArchiveDemo.ps1'
+& $tool -Database $db -Profile Business
+& $tool -Database $db -Profile Business -Action Initialize -ConfirmDatabase $db
+& $tool -Database $db -Profile Business -Action Verify
+$cs = (Get-Content -Raw Application/appsettings.json | ConvertFrom-Json).ConnectionStrings.DBConnectionStringADW
+$env:ConnectionStrings__DBConnectionStringADW = $cs.Replace('jriapp-demo-db',$db)
+dotnet run --project Application
+```
+
+Start the client in another shell as usual. On /archive open **Try a scenario** and choose **Follow a shared contract**. The first relationship opens the exact shared record. Use **Contained in** to check both parents. Business also includes an invoice review context with one correction, a restored contract and a cycle. The guide is available only in Development on prepared fixtures. Opening it makes no changes.
+
+Stop the host and its worker before maintenance. Use Reset instead of Initialize to replace the two archive schemas on the marked fixture. This removes your archive edits. Reload open tabs afterwards. Verify checks a freshly prepared profile. Small is the default with 72 records. Business has 5,000, Large has 100,000 and Stress has a million. Allow roughly 1 GB for Large and 10 GB for Stress plus temporary and WAL space. To interrupt use Ctrl+C, wait for the Docker session to exit and run Reset. Remove the connection override from the shell when returning to the sales demo.
 
 ## Installation for developers
 

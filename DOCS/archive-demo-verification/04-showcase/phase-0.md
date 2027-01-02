@@ -1,0 +1,3 @@
+# 04-showcase phase 0
+
+Startup uses getCurrentUser for each service. ArchiveEndpoint initializes route metadata before generic query/save/permissions and specialized actions. ArchiveService.save validates a tracked row and submits through scoped JRIAPP. ArchiveDomain.Commit records User.Identity.Name. Flags Archive:SimulateRoles and Archive:Inspector require Development and default off. Chrome MCP showed both false and no selector. Invalid persona header had identical 200 permissions responses on archive, sales (Products and Customers) and Dynamic. Required blank title blocked save. Corrected title query and save 200, PostgreSQL r4 actor Demo: DUMMY_USER. Documented simulation in archive.md.

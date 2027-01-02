@@ -59,6 +59,8 @@ public sealed partial class ArchiveSession
             if(repair)
             {
                 if(draft!=null || versions.Count==0) throw DraftConflict();
+                if(await Number("""SELECT 1 FROM "entity-data".jobs WHERE entity_id=$1""",entity)!=0)
+                    throw DraftConflict();
             }
             else
             {
@@ -78,14 +80,16 @@ public sealed partial class ArchiveSession
         {
             if(await Number("""
                 UPDATE "entity-data".jobs SET stage=$3,error=null,heartbeat=now()
-                WHERE entity_id=$1 AND token=$2 AND stage<>'Ready' RETURNING entity_id
+                WHERE entity_id=$1 AND token=$2 AND
+                    (($3='Paused' AND stage IN ('Scanning','Indexing')) OR
+                     ($3='Scanning' AND stage IN ('Paused','Failed'))) RETURNING entity_id
                 """,entity,expected,action=="cancel"?"Paused":"Scanning")==0) throw DraftConflict();
         }
         else if(action!="status")throw new ArgumentException("Unknown job action.");
         return (await Query("""
             SELECT generation,stage,processed,total,error,started,heartbeat,token,repair FROM "entity-data".jobs WHERE entity_id=$1
             """,r=>(object)new {generation=r.GetInt32(0),stage=r.GetString(1),processed=r.GetInt32(2),total=r.GetInt32(3),
-                error=r.IsDBNull(4)?null:r.GetString(4),started=r.GetDateTime(5),heartbeat=r.GetDateTime(6),
+                error=r.IsDBNull(4)?null:"Projection failed. Review the draft and database configuration.",started=r.GetDateTime(5),heartbeat=r.GetDateTime(6),
                 token=r.GetGuid(7),repair=r.GetBoolean(8)},entity)).SingleOrDefault()??new {stage="Idle"};
     }
 
@@ -249,7 +253,7 @@ public sealed partial class ArchiveSession
     /// Claims one unit of projection or cleanup work using a session lock. Returns false when idle or
     /// another worker owns the lock.
     /// </summary>
-    public static async Task<bool> Work(NpgsqlDataSource database,CancellationToken cancellation)
+    public static async Task<bool> Work(NpgsqlDataSource database,CancellationToken cancellation,Action<int> repaired=null)
     {
         await using var conn=await database.OpenConnectionAsync(cancellation);
         var s=new ArchiveSession(conn,cancellation);
@@ -286,7 +290,13 @@ public sealed partial class ArchiveSession
             }
             try
             {
-                if(job.stage=="Indexing")await s.Finish(job.entity,job.gen,job.repair,job.key);
+                if(job.stage=="Indexing")
+                {
+                    await s.Finish(job.entity,job.gen,job.repair,job.key);
+                    if(job.repair && repaired!=null && await s.Number("""
+                        SELECT 1 FROM "entity-schema".entity WHERE id=$1 AND generation=$2
+                        """,job.entity,job.gen)==1)repaired(job.entity);
+                }
                 else
                 {
                     await using var tx=await conn.BeginTransactionAsync(cancellation);

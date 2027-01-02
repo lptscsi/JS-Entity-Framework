@@ -1,0 +1,103 @@
+<details>
+  <summary>Advanced search {{level.advanced ? '(applied)' : ''}}</summary>
+  <label>Scope
+    <select [(ngModel)]="scope" (ngModelChange)="cancel()">
+      <option value="local">{{level.parent ? 'Current relationship' : 'Current list'}}</option>
+      <option value="global">All visible types</option>
+    </select>
+  </label>
+  @if (scope==='global') {
+    <input aria-label="Text or record ID" placeholder="Text or record ID" maxlength="200" [(ngModel)]="term" (ngModelChange)="cancel()">
+    <p>Choose a type to load up to ten matches.</p>
+    @for (section of store.records; track section.set) {
+      @let page = hits.get(section.typeId!);
+      <div class="type">
+        <button [disabled]="!term.trim() || page?.busy || (page && !page.next)" (click)="find(section)">
+          {{section.label}} {{page?.busy ? 'Searching...' : page?.next ? 'Next' : ''}}
+        </button>
+        @if (page && !page.busy) {
+          @for (row of page.rows; track row.id) {
+            <button (click)="found.emit({section,id:row.id})">{{row.label}} <small>{{row.id}}</small></button>
+          } @empty { No matches }
+        }
+      </div>
+    }
+  } @else {
+    @if (large) { <p>Large relationship. Use indexed fields and exact or prefix matches.</p> }
+    <ng-container *ngTemplateOutlet="group; context: {$implicit:root,depth:1}"/>
+    @for (sort of order; track sort) {
+      <div class="line">
+        <select aria-label="Sort field" [(ngModel)]="sort.fieldId">
+          @for (f of fields; track f.fieldId) {
+            @if (f.index==='btree') { <option [value]="f.fieldId">{{f.fieldName}}</option> }
+          }
+        </select>
+        <label><input type="checkbox" [(ngModel)]="sort.descending">Descending</label>
+        <button (click)="order.splice($index,1)">Remove sort</button>
+      </div>
+    }
+    <div class="line">
+      <button (click)="addOrder()" [disabled]="order.length>=3">Add sort</button>
+      <button class="primary" (click)="apply()">Apply</button>
+      <button (click)="clear()">Clear</button>
+    </div>
+    <div class="line">
+      <input placeholder="Search name" aria-label="Search name" maxlength="60" [(ngModel)]="name">
+      <button (click)="save()">Save search</button>
+      @for (item of saved; track item.name) { <button (click)="restore(item)">{{item.name}}</button> }
+    </div>
+  }
+  <span role="status">{{message}}</span>
+</details>
+@if (level.advanced || level.info?.visibleTotal!=null) {
+  <small>
+    @if (level.advanced) { Filtered page }
+    @if (level.info?.visibleTotal!=null) { Relationship total before filters {{level.info?.visibleTotal}} }
+  </small>
+}
+<ng-template #group let-node let-depth="depth">
+  <fieldset>
+    <legend>
+      <select aria-label="Match conditions" [(ngModel)]="node.mode">
+        <option value="all">Match all</option><option value="any">Match any</option>
+      </select>
+    </legend>
+    @for (child of node.children; track child) {
+      <div class="line">
+        @if (child.children) {
+          <ng-container *ngTemplateOutlet="group;context:{$implicit:child,depth:depth+1}"/>
+        } @else {
+          <select aria-label="Condition field" [(ngModel)]="child.fieldId" (ngModelChange)="operator(child,'eq');child.value=''">
+            @for (f of fields; track f.fieldId) {
+              <option [value]="f.fieldId" [disabled]="!allowed(f)">{{f.fieldName}}</option>
+            }
+          </select>
+          @let kind = field(child.fieldId)?.dataType;
+          <select aria-label="Operator" [ngModel]="child.op" (ngModelChange)="operator(child,$event)">
+            <option value="eq">Equals</option><option value="ne">Does not equal</option>
+            @if (kind==='String') {
+              <option value="contains" [disabled]="large">Contains</option><option value="prefix">Starts with</option>
+            }
+            @if (kind!=='Bool') {
+              <option value="between">Between inclusive</option><option value="gte">At least</option><option value="lte">At most</option>
+            }
+            <option value="null">Is null</option><option value="notNull">Is not null</option>
+          </select>
+          @if (child.op!=='null' && child.op!=='notNull') {
+            @if (kind==='Bool') {
+              <select aria-label="Value" [(ngModel)]="child.value"><option>true</option><option>false</option></select>
+            } @else {
+              <input aria-label="Value" [type]="type(child.fieldId)" [(ngModel)]="child.value" maxlength="512">
+              @if (child.op==='between') { <input aria-label="Through" [type]="type(child.fieldId)" [(ngModel)]="child.through"> }
+            }
+          }
+        }
+        <button (click)="node.children.splice($index,1)">Remove</button>
+      </div>
+    }
+    <div class="line">
+      <button (click)="add(node)">Add condition</button>
+      @if (depth<3) { <button (click)="addGroup(node)">Add group</button> }
+    </div>
+  </fieldset>
+</ng-template>

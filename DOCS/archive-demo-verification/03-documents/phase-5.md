@@ -1,0 +1,3 @@
+# 03-documents phase 5
+
+All seven master commands ran with current SQL rollback and worker fixtures ending 270105. Production initial bundle 2.29 MB (293.31 kB over warning threshold). Clean Release build, git diff --check only line ending notices. Updated README, AGENTS, archive.md and archive.html. Repeated on fresh Business, Chrome narrow replacement and restore PDF r1 over r2. r3 hash matched r1 in PostgreSQL. Desktop inverse returned both parents, history and designer worked, no failed requests or console errors. Table-only returned eight cases. Format checks are structural and PDF viewer support is browser-dependent. Test file roots are isolated from the default demo.

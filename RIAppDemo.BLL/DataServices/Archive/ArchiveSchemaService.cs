@@ -20,6 +20,33 @@ public class ArchiveSchemaService(IServiceContainer container, NpgsqlDataSource 
     /// <summary>Reads worker status without taking the archive write lock and serializes job control commands.</summary>
     public Task<object> Job(int entity,string action,Guid expected) => action=="status" ?
         ReadWith(s=>s.Job(entity,action,expected)):Commit(s=>s.Job(entity,action,expected));
+    public Task<object> Diagnostics(int after) => ReadWith<object>(async s=>
+    {
+        var jobs=await s.Query("""
+            SELECT e.id,e.name,e.generation,j.generation,j.stage,j.processed,j.total,j.checkpoint,j.heartbeat,
+                j.started,j.token,j.repair,j.error IS NOT NULL,d.entity_id IS NOT NULL,
+                (SELECT count(*) FROM "entity-data".pending p WHERE p.generation=j.generation)
+            FROM "entity-schema".entity e LEFT JOIN "entity-data".jobs j ON e.id=j.entity_id
+            LEFT JOIN "entity-schema".draft d ON d.entity_id=e.id
+            WHERE e.id>$1 AND NOT e.retired ORDER BY e.id LIMIT 11
+            """,r=>new {
+                entity=r.GetInt32(0),name=r.GetString(1),active=r.GetInt32(2),
+                generation=r.IsDBNull(3)?(int?)null:r.GetInt32(3),stage=r.IsDBNull(4)?"Idle":r.GetString(4),
+                processed=r.IsDBNull(5)?0:r.GetInt32(5),total=r.IsDBNull(6)?0:r.GetInt32(6),
+                checkpoint=r.IsDBNull(7)?(Guid?)null:r.GetGuid(7),
+                heartbeat=r.IsDBNull(8)?(DateTime?)null:r.GetDateTime(8),
+                started=r.IsDBNull(9)?(DateTime?)null:r.GetDateTime(9),
+                token=r.IsDBNull(10)?(Guid?)null:r.GetGuid(10),repair=!r.IsDBNull(11)&&r.GetBoolean(11),
+                error=r.GetBoolean(12)?"Projection failed. Review the draft and database configuration.":null,
+                draft=r.GetBoolean(13),pending=r.GetInt64(14)
+            },after);
+        var maintenance=await s.Query("""
+            SELECT 'Collection counts',checkpoint,ready FROM "entity-data".collection_state
+            UNION ALL SELECT 'Endpoint history',checkpoint,ready FROM "entity-data".endpoint_progress
+            """,r=>new {name=r.GetString(0),checkpoint=r.GetInt32(1),ready=r.GetBoolean(2)});
+        return new {jobs=jobs.Take(10),more=jobs.Count>10,maintenance};
+    });
+
     /// <summary>Checks whether the schema designer can offer substring indexes.</summary>
     public Task<bool> Trigram()=>ReadWith(s=>s.Trigram());
     /// <summary>Lists the unpublished forms available to the schema designer.</summary>

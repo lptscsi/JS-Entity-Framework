@@ -1,0 +1,5 @@
+# 02-workspace phase 0
+
+Chrome DevTools MCP against Business and fresh Small jriapp_archive_demo_270103 on port 5051 via 4301. Selected the case list, cleared resource timings, awaited drill for Link2/false and counted API entries. Both cases resolved contract suffix 016 in one request each. Small retained 8 parent rows and 3 or 2 child rows. Business retained 8 and 50 for either case despite 4930 and 4929 children.
+
+ArchiveComponent retains breadcrumb levels with search, scroll and selection, capped at 20. ArchiveService owns active result contexts and five recent pages. Returning disposes deeper levels. BrowserComponent owns separate branch leases, two 50-row windows, 100 graph cards and 200 arrows. Inverse names follow the definition and direction. Designer is lazy, return rebinds by ID. relationships=off omits both lazy views. Browser currently resets to the first entity on entry. New workspace.spec.ts failed twice on missing selection owner as expected before implementation. Other 127 specs passed.

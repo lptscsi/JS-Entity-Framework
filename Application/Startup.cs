@@ -48,6 +48,7 @@ namespace AngularTest
             });
 
             services.AddHttpContextAccessor();
+            services.AddScoped<ArchivePersona>();
 
             services.AddScoped<IHostAddrService, HostAddrService>();
 
@@ -63,6 +64,9 @@ namespace AngularTest
             #region Local Functions
             ClaimsPrincipal getCurrentUser(IServiceProvider sp)
             {
+                if (sp.GetService<Microsoft.AspNetCore.Http.IHttpContextAccessor>()?.HttpContext != null &&
+                    sp.GetRequiredService<ArchivePersona>() is { Enabled:true } persona)
+                    return persona.Principal();
                 ClaimsPrincipal basicPrincipal = new ClaimsPrincipal(
                  new ClaimsIdentity(
                      new Claim[] {
@@ -109,8 +113,10 @@ namespace AngularTest
                 Configuration.GetConnectionString("DBConnectionStringADW")));
             services.AddSingleton<IMessageBus, MessageBus>();
             services.AddSingleton<IArchiveNotifier, ArchiveNotifier>();
+            services.AddScoped<ArchiveFileRoots>();
             services.AddKeyedSingleton<RIAPP.DataService.Core.Types.IPageProvider, RIAPP.DataService.PostgreSQL.PostgresPageProvider>(
                 (typeof(ArchiveService), "ReadRows"));
+            services.AddSingleton<ArchiveActivity>();
             services.AddHostedService<ArchiveWorker>();
             services.AddDomainService<ArchiveSchemaService>(options => options.UserFactory = getCurrentUser);
             services.AddDomainService<ArchiveService>(options => options.UserFactory = getCurrentUser);

@@ -1,8 +1,23 @@
 import { Injectable, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { ArchiveInspector } from './archive-inspector';
 import { relationshipLabel, inverseError } from './relationships/names';
 import { DbContext, DbSet, QueryResult, IEntityItem, DataQuery, ServiceFailure } from 'jriapp-lib';
 import { DynamicRecord, getEditableFields, parseDynamicInput } from '../../services/dynamic.service';
+
+export interface Condition {
+  mode?: 'all'|'any';
+  children?: Condition[];
+  fieldId?: string;
+  op?: string;
+  value?: string;
+  through?: string;
+}
+export interface Advanced {
+  version: 1;
+  root?: Condition;
+  order?: {fieldId:string;descending:boolean}[];
+}
 
 class ArchiveContext extends DbContext {
   constructor() {
@@ -12,6 +27,7 @@ class ArchiveContext extends DbContext {
 }
 
 interface ArchiveInput {
+  advanced?: Advanced;
   counts?:boolean; anchor?:string;
   last?: boolean; match?: string; through?: string;
   link?: number; parent?: string; incoming?: boolean; search: string;
@@ -49,6 +65,8 @@ export interface Related {
 export interface Level {
   parentLabel?:string;
   anchor?:string;
+  focusId?: string;
+  advanced?: Advanced;
   last?: boolean; match?: string; through?: string;
   section: Section;
   label: string;
@@ -110,7 +128,7 @@ export interface Issue { fieldId: string; name: string; original: unknown; reaso
 /** Binds sampled conversion failures and affected record counts to the publication watermark. */
 export interface Preview {
   draft: Draft; preview: number; affected: number; total: number;
-  groups: { reason: string; count: number; samples: { record: string; issue: Issue }[] }[];
+  groups: { reason: string; count: number; samples: { record: string; issue: { Name:string; Original:unknown } }[] }[];
 }
 /** Pairs a stored revision with its projected values and any corrections required before writing it. */
 export interface Inspection {
@@ -177,7 +195,35 @@ export class ArchiveService implements OnDestroy {
   private readonly relations = new Map<string, Related[]>();
   /** Invalidates unfinished metadata and catalog loads when the workspace changes. */
   private epoch = 0;
-  constructor(private http: HttpClient) {}
+  readonly roles = ['Reader','Editor','Archivist','Administrator'];
+  persona = 'Administrator';
+  features = {personas:false,inspector:false,diagnostics:false};
+  readonly inspector = new ArchiveInspector();
+  private http: HttpClient;
+  constructor(private transport: HttpClient) { this.http = transport; }
+
+  async configure() {
+    try {
+      const flags = await this.transport.get<typeof this.features>('/api/archive-scenarios/features').toPromise();
+      if (flags) this.features = flags;
+    } catch { return; }
+    if(this.features.inspector)this.http=this.inspector.wrap(this.transport);
+    if (this.features.personas) {
+      let role = 'Reader';
+      try { role = sessionStorage.getItem('archive.persona') || role; } catch { /* Tab storage disabled. */ }
+      this.usePersona(this.roles.includes(role) ? role : 'Reader');
+    }
+  }
+  usePersona(role:string) {
+    if(!this.features.personas || !this.roles.includes(role))return;
+    this.persona=role;
+    try {sessionStorage.setItem('archive.persona',role);} catch { /* In-memory only. */ }
+    this.inspector.clear();
+    this.http=this.inspector.wrap(this.transport,role);
+  }
+  get canEdit(){return this.persona!=='Reader';}
+  get canRestore(){return this.persona==='Administrator'||this.persona==='Archivist';}
+  get canDesign(){return this.persona==='Administrator';}
 
   /** Resolves dynamic requests against the selected navigation. */
   get url() { return '/api/archive/' + this.navigationId; }
@@ -215,6 +261,8 @@ export class ArchiveService implements OnDestroy {
 
   /** Invalidates outstanding work and releases live, cached and historical contexts. */
   ngOnDestroy() {
+    this.inspector.active=false;
+    this.inspector.clear();
     this.epoch++;
     this.catalog.dispose();
     this.release([]);
@@ -320,7 +368,7 @@ export class ArchiveService implements OnDestroy {
       equal: Record<string,string> = {}) {
     const meta = this.live.metadata!;
     const input: ArchiveInput = {...this.scope(level),search:level.search.trim(),
-      counts:this.collections?true:undefined,anchor:level.anchor,
+      counts:this.collections?true:undefined,anchor:level.anchor,advanced:level.advanced,
       last:level.last,match:level.match,through:level.through,
       schema:this.definitions.find(d=>d.Id===level.section.typeId)?.SchemaRevision,
       generation:level.info?.generation,field:level.field};
@@ -384,13 +432,13 @@ export class ArchiveService implements OnDestroy {
     let ctx = this.pages.get(level);
     if (!ctx || force) {
       const cacheKey = (generation?: number) => JSON.stringify([this.url,this.live.metadata?.metadataVersion,
-        generation,level.section.set,level.parent,level.key,level.search,level.field,level.sort,level.descending,level.size,level.page??1]);
+        generation,level.section.set,level.parent,level.key,level.search,level.field,level.sort,level.descending,level.size,level.page??1,level.focusId,level.advanced]);
       const key = cacheKey(level.info?.generation);
       const prev=this.pageKeys.get(level);
       const cached=this.recent.get(key);
       this.recent.delete(key);
       this.loading?.dispose();
-      const loaded = cached ?? await this.request(level,true);
+      const loaded = cached ?? await this.request(level,true,undefined,undefined,level.focusId ? {Id:level.focusId} : {});
       if (seq!==this.sequence) { loaded.ctx.dispose(); return false; }
       if (ctx && level.info && prev && prev!==key) {
         this.recent.get(prev)?.ctx.dispose();
@@ -476,7 +524,28 @@ export class ArchiveService implements OnDestroy {
    * Submits the editor values through the owning context. On failure it rejects tracked changes while the
    * component retains the form draft.
    */
+  async submitRows(section:Section, entries:{row?:Row,values:Record<string,unknown>}[]) {
+    const ctx=this.pages.get(this.current!)!;
+    if(!entries.length || entries.length>20 || this.current?.section.set!==section.set)
+      throw Error('Review the current page and select up to 20 changes.');
+    const set=ctx.set;
+    try {
+      for(const {row,values} of entries){
+        this.inspector.capture(section.set,row??{},values);
+        const item=row??set.createWithDefaults({
+          SchemaRevision:this.definitions.find(d=>d.Id===section.typeId)!.SchemaRevision
+        }) as Row;
+        if(row)set.beginRow(item);
+        for(const [name,value] of Object.entries(values))item[name]=value;
+        if(!set.commitRow(item))throw Error('Check values for '+(row?.['Id']??'new record'));
+      }
+      await ctx.submit();
+      this.inspector.record({kind:'Committed',set:section.set,rows:entries.length});
+    } finally {set.rejectChanges();}
+  }
+
   async save(section: Section, row: Row | undefined, deleting: boolean, draft: Record<string, unknown>, owner?:ArchivePage) {
+    this.inspector.capture(section.set,row??{},draft);
     if(section.set==='EntityLink' && !deleting && this.supportsInverse){
       const value=draft['InverseRelation'] as string|null;
       const error=inverseError(value);
@@ -507,8 +576,10 @@ export class ArchiveService implements OnDestroy {
         }
       }
       await (ctx ? ctx.submit() : this.catalog.submitResult(set));
+      this.inspector.record({kind:'Committed',set:section.set});
       return saved;
     } catch (error) {
+      this.inspector.record({kind:error instanceof ServiceFailure ? error.code??'Validation' : 'Rejected',set:section.set});
       set.rejectChanges();
       throw error;
     }

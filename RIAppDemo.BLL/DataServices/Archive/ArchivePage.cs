@@ -17,10 +17,10 @@ public partial class ArchiveService
     /// <summary>Describes a page's search, relationship direction, cursor and expected schema and generation.</summary>
     private record Scope(string Search="", int Link=0, Guid? Parent=null, bool Incoming=false,
         string Cursor=null, bool Back=false, int Generation=0, int? Offset=null, int Schema=0,string Field=null,
-        string Match=null,string Through=null,bool Counts=false,Guid? Anchor=null);
+        string Match=null,string Through=null,bool Counts=false,Guid? Anchor=null, ArchiveQuery Advanced=null);
     internal sealed record ArchiveInput(string Search="", int Link=0, Guid? Parent=null, bool Incoming=false,
         int Generation=0, int Schema=0, string Field=null,bool Last=false,string Match=null,string Through=null,
-        bool Counts=false, Guid? Anchor=null);
+        bool Counts=false, Guid? Anchor=null, ArchiveQuery Advanced=null);
 
     private Scope ReadScope(QueryRequest request, string legacy)
     {
@@ -41,7 +41,7 @@ public partial class ArchiveService
             throw new ArgumentException("Last requires an unpositioned branch.");
         return new Scope(input.Search,input.Link,input.Parent,input.Incoming,request.page.cursor,
             input.Last || request.page.direction=="backward",input.Generation,request.page.offset,input.Schema,input.Field,
-            input.Match,input.Through,input.Counts,input.Anchor);
+            input.Match,input.Through,input.Counts,input.Anchor,input.Advanced);
     }
     /// <summary>Binds a sort value and record ID to the query context and traversal direction.</summary>
     private record Boundary(string Context,string Id,string Value,bool Back);
@@ -215,7 +215,7 @@ public partial class ArchiveService
         // Drive ID seeks from the membership index, even when the last child is far
         // from the end of the record table. Keep the correction probe independent.
         var queueSource=source;
-        if(scope.Link!=0 && scope.Search.Length==0 && request.filterInfo?.FilterItems.Any()!=true &&
+        if(scope.Link!=0 && scope.Advanced==null && scope.Search.Length==0 && request.filterInfo?.FilterItems.Any()!=true &&
             (request.sortInfo?.SortItems.FirstOrDefault()?.fieldName??"Id")=="Id")
         {
             var parentKey=scope.Incoming?"target_id":"source_id";
@@ -287,9 +287,19 @@ public partial class ArchiveService
             revision=state.revision;
             visibleTotal=state.total;
         }
+        (string Field,bool Descending)[] order = null;
+        if (scope.Advanced != null)
+        {
+            if (request.page == null || historic || link != null || scope.Anchor.HasValue ||
+                scope.Advanced.Order?.Length > 0 && request.sortInfo?.SortItems.Any(x => x.fieldName != "Id" || x.sortOrder != SortOrder.ASC) == true)
+                throw new ArgumentException("Advanced search requires a current record page and one order.");
+            var compiled = scope.Advanced.Compile(definition,Param,scope.Link != 0 && (visibleTotal == null || visibleTotal > 10000));
+            where += " AND " + compiled.Predicate;
+            order = compiled.Order;
+        }
         if(scope.Anchor.HasValue)where+=" AND p.record_id>="+Param(ArchiveSession.RecordKey(scope.Anchor.Value));
         var context=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new {
-            revision,scope.Match,scope.Through,
+            revision,scope.Match,scope.Through,scope.Advanced,
             NavigationId,set,generation,historic,scope.Search,scope.Field,scope.Parent,scope.Incoming,scope.Link,
             request.filterInfo,request.sortInfo,size
         })));
@@ -297,7 +307,7 @@ public partial class ArchiveService
         var cols=link==null?"p.schema_revision,p.document_id,p.attributes::text":"p.source_id,p.target_id";
         var mapping = new PageMapping(source, where, "p.record_id", "p.revision," + cols, Field,
             id => link == null ? ArchiveSession.RecordKey(Guid.Parse(id)) : int.Parse(id), ArchiveSession.RecordKey,
-            AllowLast:scope.Link!=0 && request.page!=null);
+            AllowLast:scope.Link!=0 && request.page!=null, Order:order);
         var provider = ServiceContainer.ServiceProvider is IKeyedServiceProvider registered
             ? registered.GetRequiredKeyedService<IPageProvider>((typeof(ArchiveService),"ReadRows"))
             : new RIAPP.DataService.PostgreSQL.PostgresPageProvider();

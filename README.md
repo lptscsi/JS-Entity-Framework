@@ -44,7 +44,15 @@ Before running the project, ensure you have the following installed:
 
 ### 1. Database Setup
 
+Follow a draft through publication and restart a paused projection in the [worker walkthrough](DOCS/archive.md#review-a-schema-and-follow-the-worker).
+
+Use the [batch and inspector exercise](DOCS/archive.md#inspect-and-change-several-records) to inspect a JRIAPP save, simulate archive roles and export selected documents.
+
 **[Try the document archive](DOCS/archive.md)** to follow a case, edit a contract, change its form and compare revisions. Run the two [archive installation scripts](DOCS/archive.md#installation-for-developers) in the demo database after setting up the sales demo.
+
+For repeatable exercises use the [guided datasets](DOCS/archive.md#guided-datasets) on an isolated local database.
+Use [advanced search](DOCS/archive.md#search-and-inspect-records) to find a contract across types and follow it into the record graph.
+Open File on a contract to attach a local file, preview it or restore a revision from History.
 
 Open **Record tree** to browse linked documents. Select a contract and choose **Graph** to see its parents, or use **Relationship designer** to define which types can be linked. The [illustrated walkthrough](DOCS/archive.html#relationships) shows how to move one link while preserving the other parent.
 

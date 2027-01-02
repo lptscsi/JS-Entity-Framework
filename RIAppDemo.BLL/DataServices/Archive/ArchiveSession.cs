@@ -102,7 +102,7 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
     /// Checks visibility and revisions, merges supplied values and updates history and the active projection
     /// within the caller's transaction.
     /// </summary>
-    internal async Task<Saved> Save(int nav,int entity, Mutation input)
+    internal async Task<Saved> Save(int nav,int entity, Mutation input, Guid? attachment = null)
     {
         await EnsureVisible(nav,entity);
         var versions = await Definitions(entity);
@@ -145,7 +145,7 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
             if (projection.Issues.Count > 0)
                 throw new ArchiveValidationException(projection.Issues.First().Name,
                     string.Join(", ",projection.Issues.Select(i => i.Name+" "+i.Reason)));
-            if (!creating && !restoring && input.Operation != "Upgrade" &&
+            if (attachment == null && !creating && !restoring && input.Operation != "Upgrade" &&
                 JsonNode.DeepEquals(before.Values,projection.Values))
                 return new(id,old.Revision,old.Schema,old.Document,false);
             values = projection.Values;
@@ -159,7 +159,7 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
             WHERE entity_id=$1 AND id=$2 AND revision=$3 AND deleted=$5 RETURNING revision
             """,entity,id,input.Revision,deleting,old.Deleted) != revision)
             throw new InvalidOperationException($"RecordConflict: entity {entity}, record {id}.");
-        Guid document = source?.Document ?? Guid.NewGuid();
+        Guid document = attachment ?? source?.Document ?? Guid.NewGuid();
         await Execute("""
             INSERT INTO "entity-data"."store-version"
                 (entity_id,record_id,revision,schema_revision,attributes,document_id,operation,restored_from)

@@ -39,6 +39,11 @@ The Archive route (`/archive`) uses `app/archive/`, `/api/archive-schema` and `/
 The designer and record graph share a lazy-loaded ng-diagram canvas in `app/archive/relationships/`.
 The archive record tree uses PrimeNG Tree. The separate `/tree` route browses the file system.
 Use `/archive?relationships=off` to check the table alone.
+The Development worker dashboard uses read-only diagnostics. Archive__BatchDelayMs adds a delay after committed work for recovery exercises. Leave it unset for normal tests.
+Archive__SimulateRoles and Archive__Inspector are optional Development switches. Role simulation provides no authentication. Test batch edits only on disposable browser fixtures. Archive saves have a 20-row transaction limit.
+Archive search uses the v1 advanced extension with stable field IDs, up to three sort keys and 20 conditions. Keep the existing flat JRIAPP filters working.
+Document fixtures use Application/App_Data/Archive/<database>/<run UUID>. Materialize and verify with ArchiveDemo.ps1. Recreate disposable test fixtures using current SQL for file metadata.
+For guided exercises see [guided datasets](DOCS/archive.md#guided-datasets). ArchiveDemo.ps1 targets only local Docker jriapp_archive_demo_<digits> fixtures. Stop the fixture host before reset.
 
 No CI (`.github/workflows/` is empty). Run local builds and tests.
 
@@ -49,8 +54,7 @@ No CI (`.github/workflows/` is empty). Run local builds and tests.
 - `dotnet build AngularTest.sln -c Release` builds the host, framework and messaging projects.
 - `dotnet test AngularTest.sln -c Release` runs the 18 messaging tests.
 - `dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj -c Release` runs the separate framework
-  and archive suite. With no database variables set, 79 passed and 18 skipped. With just the two archive
-  fixtures, 95 passed and two sales PostgreSQL tests skipped.
+  and archive suite. With just the two archive fixtures, 117 passed and two sales PostgreSQL tests skipped.
   The dynamic demo tests (`DynamicMetadataTests.cs`, 11 tests) cover
   metadata cache invalidation, `DynamicStore` persistence/schema mutations, detail table seed/reset/legacy
   migration/commit/cascade, `DynamicQueryHelper` for parent and detail rows, runtime metadata with two sets/
@@ -81,7 +85,7 @@ No CI (`.github/workflows/` is empty). Run local builds and tests.
 - Project names are case-sensitive — `ClientApp`, not `client-app`.
 - `ng test jriapp-lib --watch=false --browsers=ChromeHeadless` — 346 specs, ~10 s (needs Chrome). The
   `karma.conf.js` referenced in `angular.json` does not exist; the CLI falls back to its defaults.
-- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 122 app specs, including archive navigation, graph layout, branch ownership and link recovery.
+- `ng test ClientApp --watch=false --browsers=ChromeHeadless` — 149 app specs, including archive navigation, batch changes, file controls and dashboard recovery.
 - `ng lint` has no target; the `tslint.json` files are leftovers.
 
 ### Angular test notes

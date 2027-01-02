@@ -8,6 +8,19 @@ namespace RIAPP.DataService.Tests;
 
 public class ArchiveWorkerTests
 {
+    [Fact]
+    public void ProcessActivityIsBoundedAndResetsOnRestart()
+    {
+        var activity=new RIAppDemo.Services.ArchiveActivity();
+        activity.Poll("Notification");
+        for(int i=0;i<30;i++)activity.Completed(i,"Repair");
+        var state=System.Text.Json.JsonSerializer.SerializeToElement(activity.Snapshot());
+        Assert.Equal(20,state.GetProperty("recent").GetArrayLength());
+        Assert.Equal("Notification",state.GetProperty("source").GetString());
+        var fresh=System.Text.Json.JsonSerializer.SerializeToElement(new RIAppDemo.Services.ArchiveActivity().Snapshot());
+        Assert.Equal(0,fresh.GetProperty("recent").GetArrayLength());
+    }
+
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
 
     // Advance only after the worker has installed the expected one-shot wait.

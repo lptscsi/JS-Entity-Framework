@@ -1,0 +1,5 @@
+# 05-administration phase 5
+
+Ran dotnet build AngularTest.sln -c Release, dotnet test AngularTest.sln -c Release and dotnet test RIAPP.DataService.Tests/RIAPP.DataService.Tests.csproj -c Release with isolated archive rollback and worker connections. In ClientApp ran npx ng build jriapp-lib, npx ng test jriapp-lib --watch=false --browsers=ChromeHeadless, npx ng test ClientApp --watch=false --browsers=ChromeHeadless and npx ng build ClientApp --configuration production.
+
+See [final results](../README.md) for counts, warnings, timings and limitations. Small at [500px](mobile.jpg) fit 451px available inside the dashboard. At 1400px verified both parents, History, designer, table-only and no failed resources or console errors on the final smoke check. Repeated Business after the gate including restart at checkpoint ending 558, 500 processed. SQL confirmed 4942 distinct contract rows, no mismatches, same 5009 historical snapshots, zero counter and endpoint differences. No paging path changes in this milestone. Reviewed diff and updated README, AGENTS, archive.md and archive.html. git diff --check passed with line ending notices.

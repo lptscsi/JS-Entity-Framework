@@ -59,8 +59,10 @@ public sealed class PostgresPageProvider : IPageProvider
         var sorts=request.sortInfo?.SortItems??[];
         if(sorts.Count>1)throw new ArgumentException("Choose one indexed sort field.");
         var sort=sorts.FirstOrDefault();
-        var (key,keyType)=mapping.Field(sort?.fieldName??"Id",true);
-        bool descending=sort?.sortOrder==SortOrder.DESC;
+        var keys=mapping.Order;
+        if(keys?.Count>3)throw new ArgumentException("Use up to three sort fields.");
+        var (key,keyType)=mapping.Field(keys?.Count>0?keys[0].Field:sort?.fieldName??"Id",true);
+        bool descending=keys?.Count>0?keys[0].Descending:sort?.sortOrder==SortOrder.DESC;
         int? total = null;
         if (request.isIncludeTotalCount)
         {
@@ -69,7 +71,37 @@ public sealed class PostgresPageProvider : IPageProvider
         }
         bool reverse = descending ^ backward;
         string order = reverse ? "DESC NULLS FIRST" : "ASC NULLS LAST";
-        if (boundary != null)
+        string orderBy = $"{key} {order}, {mapping.Key} {order}";
+        string cursorValue = $"({key})::text";
+        if (keys?.Count > 1)
+        {
+            var columns = keys.Select(k => (Column:mapping.Field(k.Field,true), Reverse:k.Descending ^ backward)).ToArray();
+            var expressions = columns.Select(c => c.Column.Sql + "::text");
+            cursorValue = $"json_build_array({string.Join(",",expressions)})::text";
+            orderBy = string.Join(",",columns.Select(c => c.Column.Sql + (c.Reverse ? " DESC NULLS FIRST" : " ASC NULLS LAST")))
+                + ", " + mapping.Key + (backward ? " DESC" : " ASC");
+            if (boundary != null)
+            {
+                var values = System.Text.Json.JsonSerializer.Deserialize<string[]>(boundary.Value);
+                if (values?.Length != columns.Length) throw new ArgumentException("Invalid composite cursor.");
+                // Build the lexicographic seek from the ID tie-breaker outwards.
+                string seek = mapping.Key + (backward ? "<" : ">") + Param(mapping.ParseId(boundary.Id));
+                for (int i=columns.Length-1;i>=0;i--)
+                {
+                    var ((field,type),desc) = columns[i];
+                    if (values[i] == null)
+                        seek = $"(({field} IS NULL AND {seek})" + (desc ? $" OR {field} IS NOT NULL" : "") + ")";
+                    else
+                    {
+                        var pivot = Param(values[i])+"::"+type;
+                        var after = desc ? $"{field}<{pivot}" : $"{field}>{pivot} OR {field} IS NULL";
+                        seek = $"({after} OR ({field}={pivot} AND {seek}))";
+                    }
+                }
+                where += " AND " + seek;
+            }
+        }
+        else if (boundary != null)
         {
             var cmp=reverse?"<":">";
             object boundaryId = mapping.ParseId(boundary.Id);
@@ -85,8 +117,8 @@ public sealed class PostgresPageProvider : IPageProvider
             }
         }
         await using var command = Command($"""
-            SELECT {mapping.Key}, {mapping.Columns}, ({key})::text FROM {mapping.Source} WHERE {where}
-            ORDER BY {key} {order}, {mapping.Key} {order} LIMIT {size+1} OFFSET {offset}
+            SELECT {mapping.Key}, {mapping.Columns}, {cursorValue} FROM {mapping.Source} WHERE {where}
+            ORDER BY {orderBy} LIMIT {size+1} OFFSET {offset}
             """);
         await using var reader = await command.ExecuteReaderAsync(cancellation);
         List<T> rows = [];

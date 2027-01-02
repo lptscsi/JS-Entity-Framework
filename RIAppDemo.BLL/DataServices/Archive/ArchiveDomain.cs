@@ -71,6 +71,7 @@ public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSourc
         if (change.Values.Count(v => v.fieldName == "Id") != 1 ||
             change.Values.GroupBy(v => v.fieldName).Any(group => group.Count() > 1))
             throw new ArgumentException("Supply Id exactly once and omit duplicate fields.");
+        if (pending.Count >= 20) throw new ArgumentException("Submit at most 20 archive rows at once.");
         pending.Add(change);
     }
     /// <summary>Provides the materialized read path for small catalog sets.</summary>

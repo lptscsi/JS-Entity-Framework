@@ -28,6 +28,91 @@ public class ArchiveWorkerPostgresTests
     }
 
     [WorkerFact]
+    public async Task ReplacementFailuresNeverPublishBrokenRevisions()
+    {
+        var config = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(Variable));
+        if (config.Host is not ("localhost" or "127.0.0.1") ||
+            !config.Database.StartsWith("jriapp_archive_worker_",StringComparison.Ordinal))
+            throw new InvalidOperationException("Use an isolated local worker fixture.");
+        await using var db=NpgsqlDataSource.Create(config.ConnectionString);
+        await using var connection=await db.OpenConnectionAsync();
+        var session=new ArchiveSession(connection,default);
+        Assert.True(await ArchiveService.SupportsFiles(session),"Create the worker fixture using the current SQL scripts.");
+        using var service=new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(
+            new RIAPP.DataService.Core.Security.UserProvider(()=>new System.Security.Claims.ClaimsPrincipal(
+                new System.Security.Claims.ClaimsIdentity()))),db);
+        await service.Initialize(1);
+        var id=Guid.Parse("01900000-0000-7000-8000-000000000018");
+        var prior=(await session.Records(3,id)).Single();
+        var directory=Directory.CreateTempSubdirectory("attachment-test-").FullName;
+        var store=new LocalArchiveDocuments(directory);
+        var data=new MemoryStream("revision"u8.ToArray());
+        try
+        {
+            foreach(var disk in new[]{true,false})
+            {
+                var failing=new BrokenStore(store,disk);
+                data.Position=0;
+                var failure=await Record.ExceptionAsync(()=>service.Attach(failing,3,id,prior.Revision,1,"note.txt",data));
+                if(disk)Assert.IsType<IOException>(failure);
+                else Assert.IsType<PostgresException>(failure);
+                Assert.Empty(store.Inventory());
+                Assert.Equal(prior.Revision,(await session.Records(3,id)).Single().Revision);
+            }
+            async Task<ArchiveSession.Saved> Replace()
+            {
+                try {return await service.Attach(store,3,id,prior.Revision,1,"note.txt",new MemoryStream("revision"u8.ToArray()));}
+                catch(InvalidOperationException e) when(e.Message.StartsWith("RecordConflict")){return null;}
+            }
+            var results=await Task.WhenAll(Replace(),Replace());
+            var saved=Assert.Single(results,r=>r!=null);
+            Assert.Equal(prior.Revision+1,saved.Revision);
+            Assert.NotEqual(prior.Document,saved.Document);
+            Assert.Null(await Replace());
+            Assert.Single(store.Inventory());
+            var current=await service.Document(3,id,saved.Revision);
+            await using var stream=await store.Open(current,default);
+            Assert.Equal(saved.Document,current.Id);
+            Assert.False(await service.HasDocument(3,id,prior.Document));
+            Assert.Null(await service.Document(2,id,saved.Revision));
+            using var interrupted=new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(
+                new RIAPP.DataService.Core.Security.UserProvider(()=>new System.Security.Claims.ClaimsPrincipal(
+                    new System.Security.Claims.ClaimsIdentity()))),db,new LostResponse());
+            await interrupted.Initialize(1);
+            await Assert.ThrowsAsync<IOException>(()=>interrupted.Attach(store,3,id,saved.Revision,1,"next.txt",
+                new MemoryStream("next"u8.ToArray())));
+            var recovered=await service.Document(3,id,saved.Revision+1);
+            await using var readable=await store.Open(recovered,default);
+            Assert.Equal(4,readable.Length);
+            Assert.Equal(2,store.Inventory().Count());
+        }
+        finally
+        {
+            foreach(var file in Directory.EnumerateFiles(directory))File.Delete(file);
+            Directory.Delete(directory);
+        }
+    }
+
+    private sealed class LostResponse : IArchiveNotifier
+    {
+        public Task NotifyAsync() => throw new IOException("Response lost after commit.");
+    }
+
+    private sealed class BrokenStore(LocalArchiveDocuments inner,bool disk) : IArchiveDocumentStore
+    {
+        public async Task<ArchiveFile> Stage(Stream source,string name,CancellationToken token,Guid? sampleId=null)
+            => (await inner.Stage(source,name,token)) with { Sha256 = "force constraint failure" };
+        public void Publish(Guid id)
+        {
+            if(disk)throw new IOException("Disk unavailable");
+            inner.Publish(id);
+        }
+        public void Discard(Guid id,bool published)=>inner.Discard(id,published);
+        public Task<Stream> Open(ArchiveFile file,CancellationToken token)=>inner.Open(file,token);
+        public IEnumerable<(Guid Id,bool Staged)> Inventory()=>inner.Inventory();
+    }
+
+    [WorkerFact]
     public async Task ResumesCheckpointReplaysMissedEditAndWakesOnNextCommit()
     {
         var config = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(Variable));

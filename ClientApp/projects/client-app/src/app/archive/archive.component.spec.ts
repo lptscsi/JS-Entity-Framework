@@ -9,6 +9,17 @@ describe('Archive store navigation', () => {
   const second = '01900000-0000-7000-8000-000000000007';
   const service = () => new ArchiveService(jasmine.createSpyObj<HttpClient>('http', ['get', 'post']));
 
+  it('refuses to launch stale exercises after a fixture reset', async () => {
+    const store = service();
+    const page = new ArchiveComponent(store);
+    page.fixture = {runId: 'old'} as any;
+    spyOn(store, 'get').and.resolveTo({runId: 'new'});
+    const read = spyOn(page, 'fetchPage');
+    await page.launch(page.scenarios[0]);
+    expect(page.guideMessage).toContain('dataset changed');
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('resolves creators by relation and designated field after a translation', () => {
     const store = service();
     store.records = [{ set:'Entity1', typeId:1, label:'Autor', icon:'' }, { set:'Entity2', typeId:2, label:'Case', icon:'' }];
