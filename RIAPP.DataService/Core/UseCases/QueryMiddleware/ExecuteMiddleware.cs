@@ -64,6 +64,8 @@ namespace RIAPP.DataService.Core.UseCases.QueryMiddleware
                 ctx.Response.rows = rows;
                 ctx.Response.subsets = subResults;
                 ctx.Response.extraInfo = queryResult.extraInfo;
+                ctx.Response.page = queryResult.page;
+                ctx.Response.extensions = queryResult.extensions;
             }
 
             await _next(ctx);

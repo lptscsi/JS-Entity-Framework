@@ -4,6 +4,8 @@ export * from "./jriapp_db/child_dataview";
 export * from "./jriapp_db/complexprop";
 export type { DATA_OPER, DELETE_ACTION, FLAGS, REFRESH_MODE } from "./jriapp_db/const";
 export * from "./jriapp_db/dataquery";
+export * from "./jriapp_db/query-result";
+export type { QueryPage, PageBoundaries } from "./jriapp_db/int";
 export * from "./jriapp_db/dataview";
 export * from "./jriapp_db/dbcontext";
 export { DbSet } from "./jriapp_db/dbset";

@@ -1,4 +1,6 @@
 using Npgsql;
+using System.Security.Claims;
+using RIAPP.DataService.Core.Security;
 using RIAPP.DataService.Core.Types;
 using RIAppDemo.BLL.DataServices.Archive;
 using System.Text.Json;
@@ -11,6 +13,48 @@ namespace RIAPP.DataService.Tests;
 public class ArchivePostgresTests
 {
     private const string Variable = "JRIAPP_TEST_ARCHIVE";
+
+    private sealed class Signal : IArchiveNotifier
+    {
+        public int Count { get; private set; }
+        public Task NotifyAsync() { Count++; return Task.CompletedTask; }
+    }
+
+    private sealed class Writer(NpgsqlDataSource db, Signal signal, string name) : ArchiveService(
+        DynamicMetadataTests.CreateContainer<ArchiveService>(new UserProvider(() =>
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, name)])))), db, signal)
+    {
+        public Task Batch(Func<ArchiveSession,Task<bool>> work) => Commit(work);
+    }
+
+    [DatabaseFact]
+    public async Task IsolatedPrincipalsAndFailedBatchNeverSignalsWorker()
+    {
+        var config = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(Variable));
+        if (config.Host is not ("localhost" or "127.0.0.1") || !config.Database.StartsWith("jriapp_archive_"))
+            throw new InvalidOperationException("Use an isolated local archive database.");
+        await using var db = NpgsqlDataSource.Create(config.ConnectionString);
+        var signal = new Signal();
+        using var first = new Writer(db, signal, "first");
+        using var second = new Writer(db, signal, "second");
+        await Task.WhenAll(first.Initialize(1),second.Initialize(1));
+        Assert.NotEqual(first.MetadataVersion,second.MetadataVersion);
+        Guid id = default;
+        int revision = 0;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => first.Batch(async session =>
+        {
+            var rows = await session.Records(2);
+            var field = (await session.Definitions(2)).Single().Display.Id;
+            id = rows[0].Id;
+            revision = rows[0].Revision;
+            await session.Save(1,2,new(id,revision,1,new(){[field]="First edit"},"Edit"));
+            await session.Save(1,2,new(rows[1].Id,rows[1].Revision+1,1,new(){[field]="Stale"},"Edit"));
+            throw new Exception("Stale revision was accepted");
+        }));
+        Assert.NotEqual(Guid.Empty,id);
+        Assert.Equal(0,signal.Count);
+        await Run(async session => Assert.Equal(revision,(await session.Records(2,id)).Single().Revision));
+    }
 
     private sealed class DatabaseFactAttribute : FactAttribute
     {
@@ -53,6 +97,81 @@ public class ArchivePostgresTests
         await s.Save(1, 3, edit with { Operation = "Delete", Revision = 2 });
         var restored = await s.Save(1, 3, edit with { Operation = "Restore", Revision = 3, RestoreFrom = 1, Values = new() });
         Assert.Equal((saved.Id, saved.Document, 4), (restored.Id, restored.Document, restored.Revision));
+    });
+
+    [DatabaseFact]
+    public async Task ProviderSupportsIndependentMappingNullTiesAndCancellation()
+    {
+        var config = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(Variable));
+        if (config.Host is not ("localhost" or "127.0.0.1") || !config.Database.StartsWith("jriapp_archive_"))
+            throw new InvalidOperationException("Use an isolated local archive database.");
+        await using var connection = new NpgsqlConnection(config.ConnectionString);
+        await connection.OpenAsync();
+        await using var tx = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+        IPageProvider provider = new RIAPP.DataService.PostgreSQL.PostgresPageProvider();
+        PageMapping map = new("(VALUES (1,'a'),(2,'a'),(3,NULL),(4,NULL),(5,'b')) AS v(id,label)",
+            "true", "v.id", "v.label", (name,_) => name switch
+            {
+                "Label" => ("v.label","text"),
+                "Id" => ("v.id","integer"),
+                _ => throw new ArgumentException("Unknown column")
+            }, id => int.Parse(id));
+        var request = new QueryRequest { pageSize = 2, pageCount = 1, isIncludeTotalCount = true };
+        request.sortInfo.SortItems.Add(new() { fieldName="Label", sortOrder=SortOrder.ASC });
+        Task<RowPage<int>> Read(SeekPoint boundary=null,bool back=false,CancellationToken cancel=default) =>
+            provider.Read(connection, request, map, [], boundary, back, 0, r => r.GetInt32(0), cancel);
+        var first = await Read();
+        Assert.Equal(5,first.Total);
+        Assert.True(first.More);
+        Assert.Equal(new[]{1,2},first.Rows);
+        Assert.Equal(new[]{5,3},(await Read(new("2","a"))).Rows);
+        Assert.Equal(new[]{4},(await Read(new("3",null))).Rows);
+        Assert.Equal(new[]{1,2},(await Read(new("5","b"),true)).Rows);
+        Assert.Equal(new[]{2,5},(await Read(new("3",null),true)).Rows);
+        request.filterInfo.FilterItems.Add(new() { fieldName="Label",values=["a' or true --"] });
+        Assert.Empty((await Read()).Rows);
+        request.filterInfo.FilterItems[0].values = ["A"];
+        Assert.Equal(new[]{1,2},(await Read()).Rows);
+        request.filterInfo.FilterItems[0].fieldName = "unknown";
+        await Assert.ThrowsAsync<ArgumentException>(()=>Read());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>Read(cancel:new CancellationToken(true)));
+    }
+
+    [DatabaseFact]
+    public Task TypedEnvelopeMatchesLegacyAndRejectsCrossVersionRequests() => Run(async s =>
+    {
+        await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable(Variable));
+        using var service = new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(), db);
+        await service.Initialize(1);
+        var meta = service.ServiceGetMetadata();
+        Assert.Contains("queryPage",meta.capabilities);
+        Assert.Contains(meta.associations,a=>a.childQuery=="ReadRows" && a.targetSet=="Entity3");
+        QueryRequest request = new() {dbSetName="Entity3", pageCount=1, pageSize=3, isIncludeTotalCount=true};
+        var legacy = await service.Page(request,"{}");
+        request.metadataVersion = meta.metadataVersion;
+        request.page = new();
+        request.extensions = JsonSerializer.SerializeToElement(new { search="" });
+        var typed = await service.Page(request,null);
+        Assert.Equal(legacy.totalCount,typed.totalCount);
+        Assert.Equal(JsonSerializer.Serialize(legacy.getResult()),JsonSerializer.Serialize(typed.getResult()));
+        Assert.Equal(JsonSerializer.SerializeToNode(legacy.extraInfo)["next"]?.GetValue<string>(),typed.page.next);
+        request.page = new(typed.page.next,"forward");
+        var next = await service.Page(request,null);
+        request.page = new(next.page.previous,"backward");
+        Assert.Equal(typed.getResult().Select(x=>x["Id"]), (await service.Page(request,null)).getResult().Select(x=>x["Id"]));
+        await Assert.ThrowsAsync<ArgumentException>(()=>service.Page(request,"{}"));
+        request.extensions = JsonSerializer.SerializeToElement(new { generation=int.MaxValue });
+        var expired = await Assert.ThrowsAsync<ArgumentException>(()=>service.Page(request,null));
+        Assert.StartsWith("Page expired", expired.Message);
+        request.extensions = JsonSerializer.SerializeToElement(new { wrong=true });
+        await Assert.ThrowsAsync<ArgumentException>(()=>service.Page(request,null));
+        request.metadataVersion = "outdated";
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>service.Page(request,null));
+        Assert.Equal("SchemaConflict",service.CheckSchema(new ChangeSetRequest { metadataVersion="outdated" }).code);
+        using var original = new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(),db);
+        await original.Initialize(1,3,1);
+        Assert.NotEqual(meta.metadataVersion,original.MetadataVersion);
+        Assert.Empty(original.ServiceGetMetadata().associations);
     });
 
     [DatabaseFact]
@@ -244,6 +363,11 @@ public class ArchivePostgresTests
     [DatabaseFact]
     public Task PublishedSchemaLeavesRecordsUntilUpgradeAndRejectsStalePreview() => Run(async s =>
     {
+        await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable(Variable));
+        using var service = new ArchiveService(DynamicMetadataTests.CreateContainer<ArchiveService>(), db);
+        await service.Initialize(1);
+        var submitted = service.MetadataVersion;
+        await service.VerifyWriteVersion(s, submitted);
         var schema = (await s.Definitions(2)).Single();
         var fields = schema.Metadata.DeepClone().AsArray();
         fields.Add(JsonNode.Parse("""{"fieldName":"Owner","dataType":"String","isNullable":false}"""));
@@ -277,6 +401,7 @@ public class ArchivePostgresTests
         confirm = confirm with { Preview = latest["preview"].GetValue<long>() };
         await Assert.ThrowsAsync<InvalidOperationException>(() => s.Preview(2, confirm with { Acknowledged = 0 }));
         await s.Preview(2, confirm);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.VerifyWriteVersion(s, submitted));
         var current = (await s.Records(2)).First();
         Assert.Equal(1, current.Schema);
         var field = draft.Fields.Last()["fieldId"].ToString();

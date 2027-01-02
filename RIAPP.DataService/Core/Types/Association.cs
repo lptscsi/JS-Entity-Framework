@@ -16,6 +16,9 @@ namespace RIAPP.DataService.Core.Types
     /// <summary>Describes how two entity sets are related.</summary>
     public class Association
     {
+        public string childQuery { get; set; }
+        public string targetSet { get; set; }
+        public string direction { get; set; }
         /// <summary>Identifies the relationship in submitted links.</summary>
         public string name { get; set; }
 

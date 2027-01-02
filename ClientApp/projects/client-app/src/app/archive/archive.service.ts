@@ -1,31 +1,21 @@
 import { Injectable, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { DbContext, DbSet } from 'jriapp-lib';
+import { DbContext, DbSet, QueryResult, IEntityItem, DataQuery, ServiceFailure } from 'jriapp-lib';
 import { DynamicRecord, getEditableFields, parseDynamicInput } from '../../services/dynamic.service';
 
-/** Captures JRIAPP submit errors so a rejected edit can display the server's conflict message. */
 class ArchiveContext extends DbContext {
-  private failure?: unknown;
-
-  /** Registers the error handler before any change set can be submitted. */
   constructor() {
     super();
-    this.addOnSubmitError(args => {
-      args.isHandled = true;
-      this.failure = args.error;
-    }, 'archive');
-  }
-
-  /** Propagates the current submission's error even when the framework rejects without a reason. */
-  async submit() {
-    this.failure = undefined;
-    try {
-      await this.submitChanges();
-    } catch (e) {
-      throw this.failure ?? e ?? new Error('Save failed. Refresh and try again.');
-    }
+    this.addOnSubmitError(args => args.isHandled = true, 'archive');
   }
 }
+
+interface ArchiveInput {
+  link?: number; parent?: string; incoming?: boolean; search: string;
+  generation?: number; schema?: number; field?: string;
+}
+type Summary = Pick<PageInfo,'generation'|'unresolved'|'related'>;
+type ArchivePage = QueryResult<IEntityItem,Summary>;
 /** A tracked record whose field names come from runtime metadata. */
 export type Row = DynamicRecord;
 /** Identifies a catalog, record or relationship list independently of its translated label. */
@@ -130,7 +120,7 @@ export interface EventRow {
 export interface Mutation {
   id: string; revision: number; schema: number; values: Record<string, unknown>; operation: string; restoreFrom?: number;
 }
-/** Owns the catalog, per-page contexts and historical metadata for one archive workspace. */
+/** Owns one live context, its page results, the catalog and pinned historical metadata. */
 @Injectable()
 export class ArchiveService implements OnDestroy {
   /** Lists the static designer sets that can load before a dynamic form has been published. */
@@ -142,16 +132,15 @@ export class ArchiveService implements OnDestroy {
   ];
 
   private catalog = new ArchiveContext();
-  /** Holds the navigation's metadata template. Each new page receives an independent copy. */
-  private metadata?: Parameters<ArchiveContext['initialize']>[1];
-  /** Pins a context per breadcrumb so a cycle through the same entity preserves its ancestor's rows. */
-  private pages = new Map<Level,ArchiveContext>();
+  private live = new ArchiveContext();
+  private loading?: ArchivePage;
+  private pages = new Map<Level,ArchivePage>();
   private current?: Level;
   trigram = false;
   /** Invalidates page requests superseded by navigation or a more recent load. */
   private sequence = 0;
   /** Keeps up to five recently visited pages outside the active breadcrumb chain. */
-  private readonly recent = new Map<string,{ctx:ArchiveContext;info:PageInfo}>();
+  private readonly recent = new Map<string,{ctx:ArchivePage;info:PageInfo}>();
   private readonly pageKeys = new Map<Level,string>();
   /** Disposes cached page contexts and their tracked rows after a write or navigation reset. */
   private forgetRecent() {
@@ -216,6 +205,7 @@ export class ArchiveService implements OnDestroy {
     this.epoch++;
     this.catalog.dispose();
     this.release([]);
+    this.live.dispose();
     for (const ctx of this.historical.values()) ctx.dispose();
   }
   /** Returns the tracked rows currently exposed for a set, or an empty list while loading. */
@@ -248,7 +238,10 @@ export class ArchiveService implements OnDestroy {
     this.catalog.dispose();
     this.release([]);
     this.catalog = new ArchiveContext();
-    this.metadata = undefined;
+    this.live.dispose();
+    this.live = new ArchiveContext();
+    this.historical.forEach(ctx => ctx.dispose());
+    this.historical.clear();
     await this.catalog.initialize({ serviceUrl: '/api/archive-schema', http: this.http });
     if (epoch !== this.epoch) return;
     await this.load(this.catalog, this.schema, epoch);
@@ -272,12 +265,12 @@ export class ArchiveService implements OnDestroy {
         set: 'Link' + link['Id'], icon: 'link', link,
         label: this.entity(link['SourceId']) + ' ' + link['Relation'] + ' ' + this.entity(link['TargetId'])
       }));
-      const [metadata,trigram] = await Promise.all([
-        this.get<NonNullable<typeof this.metadata>>(this.url+'/metadata/'),
+      const [,trigram] = await Promise.all([
+        this.live.initialize({serviceUrl:this.url,http:this.http}),
         this.get<boolean>('/api/archive-schema/trigram')
       ]);
       if (epoch!==this.epoch) return;
-      this.metadata = metadata;
+
       this.trigram = trigram;
     }
   }
@@ -285,6 +278,8 @@ export class ArchiveService implements OnDestroy {
   /** Disposes levels outside the retained breadcrumb path. An empty path also clears recent pages. */
   release(keep: Level[]) {
     ++this.sequence;
+    this.loading?.dispose();
+    this.loading = undefined;
     for (const [level,ctx] of this.pages) {
       if (keep.includes(level)) continue;
       ctx.dispose();
@@ -301,24 +296,47 @@ export class ArchiveService implements OnDestroy {
     return set ? {link:Number(set.slice(4)),parent:level.parent,incoming:direction==='true'} : {};
   }
 
-  /** Loads one bounded page in an isolated context. The caller owns the context on success. */
-  private async request(level: Level) {
-    const ctx = new ArchiveContext();
-    try {
-      await ctx.initialize({serviceUrl:this.url,http:this.http},structuredClone(this.metadata));
-      const set = ctx.dbSets.getDbSet(level.section.set);
-      const query = set.createQuery('ReadRows');
+  /** Browsing and endpoint pickers share a transport but never a change journal. */
+  private async request(level: Level, browsing = false) {
+    const meta = this.live.metadata!;
+    const input: ArchiveInput = {...this.scope(level),search:level.search.trim(),
+      schema:this.definitions.find(d=>d.Id===level.section.typeId)?.SchemaRevision,
+      generation:level.info?.generation,field:level.field};
+    const association = level.key ? meta.associations.find(a => a.childDbSetName === level.key!.split('/')[0] &&
+      a.direction === (input.incoming ? 'incoming' : 'outgoing')) : undefined;
+    const configure = (query: DataQuery<IEntityItem,ArchiveInput,Summary>) => {
       query.isPagingEnabled = true;
       query.isIncludeTotalCount = false;
       query.pageSize = level.size ?? 50;
       query.loadPageCount = 1;
-      query.params = {scope: JSON.stringify({...this.scope(level), search:level.search.trim(),
-        schema:this.definitions.find(d=>d.Id===level.section.typeId)?.SchemaRevision,
-        generation:level.info?.generation, cursor:level.cursor, back:!!level.back, offset:level.offset,field:level.field})};
+      if (meta.capabilities?.includes('queryPage')) {
+        query.page = level.cursor ? {cursor:level.cursor,direction:level.back?'backward':'forward'} : {offset:level.offset};
+        query.extensions = input;
+      } else {
+        query.params = {scope:JSON.stringify({...input,cursor:level.cursor,back:!!level.back,offset:level.offset})};
+      }
       query.orderBy(level.sort || 'Id',level.descending?'DESC':'ASC');
-      const info = (await query.load()).outOfBandData as PageInfo;
-      return {ctx,info,set};
+    };
+    let ctx: ArchivePage;
+    if (association?.childQuery) {
+      const owner = [...this.pages].find(([parent,page]) => parent.section.set === association.parentDbSetName &&
+        page.rows.some(row => (row as Row)['Id'] === level.parent));
+      const parent = owner?.[1].rows.find(row => (row as Row)['Id'] === level.parent);
+      const child = this.live.openChildren(association.name,parent,configure);
+      if (!child) throw new Error('Parent changed. Refresh the archive.');
+      ctx = child;
+    } else {
+      const query = this.live.dbSets.getDbSet(level.section.set).createQuery<ArchiveInput,Summary>('ReadRows');
+      configure(query);
+      ctx = query.openResult();
+    }
+    if (browsing) this.loading = ctx;
+    try {
+      const result = await ctx.ready;
+      const info: PageInfo = result.extensions ? {...result.extensions,...result.page} : result.outOfBandData;
+      return {ctx,info,set:ctx.set};
     } catch (e) { ctx.dispose(); throw e; }
+    finally { if (this.loading === ctx) this.loading = undefined; }
   }
 
   /** Copies endpoint choices and their continuation cursor before disposing the temporary page. */
@@ -337,11 +355,14 @@ export class ArchiveService implements OnDestroy {
     const seq = ++this.sequence;
     let ctx = this.pages.get(level);
     if (!ctx || force) {
-      const key=JSON.stringify([this.url,level.section.set,level.parent,level.key,level.search,level.field,level.sort,level.descending,level.size,level.page??1]);
+      const cacheKey = (generation?: number) => JSON.stringify([this.url,this.live.metadata?.metadataVersion,
+        generation,level.section.set,level.parent,level.key,level.search,level.field,level.sort,level.descending,level.size,level.page??1]);
+      const key = cacheKey(level.info?.generation);
       const prev=this.pageKeys.get(level);
       const cached=this.recent.get(key);
       this.recent.delete(key);
-      const loaded = cached ?? await this.request(level);
+      this.loading?.dispose();
+      const loaded = cached ?? await this.request(level,true);
       if (seq!==this.sequence) { loaded.ctx.dispose(); return false; }
       if (ctx && level.info && prev && prev!==key) {
         this.recent.get(prev)?.ctx.dispose();
@@ -352,14 +373,14 @@ export class ArchiveService implements OnDestroy {
           this.recent.delete(first);
         }
       } else ctx?.dispose();
-      this.pageKeys.set(level,key);
+      this.pageKeys.set(level,cacheKey(loaded.info.generation));
       ctx = loaded.ctx;
       this.pages.set(level,ctx);
       level.info = loaded.info;
     }
     this.current = level;
     const section = level.section;
-    this.sets.set(section.set,ctx.dbSets.getDbSet(section.set));
+    this.sets.set(section.set,ctx.set);
     this.indexRelations(level.info!.related);
     if (section.typeId) {
       this.inspections.set(section.typeId,this.items(section.set).filter(row=>row['UpgradeStatus']==='Available')
@@ -428,26 +449,30 @@ export class ArchiveService implements OnDestroy {
    * component retains the form draft.
    */
   async save(section: Section, row: Row | undefined, deleting: boolean, draft: Record<string, unknown>) {
-    const ctx = this.schema.includes(section) ? this.catalog : this.pages.get(this.current!)!;
+    const ctx = this.schema.includes(section) ? undefined : this.pages.get(this.current!)!;
     const set = this.sets.get(section.set)!;
     try {
       if (deleting) {
-        if (!row?._aspect.deleteItem()) throw new Error('Cannot delete this row.');
+        if (!row || !set.deleteRow(row)) throw new Error('Cannot delete this row.');
       } else {
-        const item = row ?? set.addNew() as Row;
-        item._aspect.beginEdit();
-        if (!row && section.typeId) {
-          const schema = this.definitions.find(d => d.Id === section.typeId)!;
-          item._aspect._setFieldVal('SchemaRevision', schema.SchemaRevision);
-        }
+        const item = row ?? set.createWithDefaults(section.typeId ? {
+          SchemaRevision:this.definitions.find(d=>d.Id===section.typeId)!.SchemaRevision
+        } : {}) as Row;
+        if (row) set.beginRow(row);
         for (const field of getEditableFields(set.getFieldInfos())) {
           item[field.fieldName] = parseDynamicInput(draft[field.fieldName], field.dataType);
         }
-        if (!item._aspect.endEdit()) throw new Error('Check required values, lengths, ranges and patterns.');
+        if (!set.commitRow(item)) {
+          for (const field of getEditableFields(set.getFieldInfos())) {
+            const errors = set.fieldErrors(item,field.fieldName);
+            if (errors.length) throw new ServiceFailure({code:'Validation',fieldPath:field.fieldName,message:errors.join(' ')});
+          }
+          throw new Error('Check required values, lengths, ranges and patterns.');
+        }
       }
-      await ctx.submit();
+      await (ctx ? ctx.submit() : this.catalog.submitResult(set));
     } catch (error) {
-      ctx.rejectChanges();
+      set.rejectChanges();
       throw error;
     }
   }

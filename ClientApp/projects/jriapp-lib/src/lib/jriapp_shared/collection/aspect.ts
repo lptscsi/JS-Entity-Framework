@@ -174,14 +174,7 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
       return false;
     }
     checkDetached(this);
-    const { errors } = this.coll;
-    errors.removeAllErrors(this.item);
-    const validations = this._validateFields();
-    if (validations.length) {
-      errors.addErrors(this.item, validations);
-    }
-    // Keep child snapshots available for cancellation while the parent is invalid.
-    if (errors.hasErrors(this.item)) {
+    if (!this.validateFields()) {
       return false;
     }
     for (const child of this._editableValues()) {
@@ -215,6 +208,14 @@ export abstract class ItemAspect extends BaseObject implements IItemAspect {
     }
 
     return true;
+  }
+  /** Refresh validation messages without accepting or discarding the edit snapshot. */
+  validateFields(): boolean {
+    const { errors } = this.coll;
+    errors.removeAllErrors(this.item);
+    const validations = this._validateFields();
+    if (validations.length) errors.addErrors(this.item, validations);
+    return !errors.hasErrors(this.item);
   }
   protected _skipValidate(_fieldInfo: IFieldInfo, _val: any) {
     return false;

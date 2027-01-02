@@ -3,6 +3,10 @@
     /// <summary>Describes the query, filters, ordering and page range requested by a client.</summary>
     public class QueryRequest : IUseCaseRequest<QueryResponse>
     {
+        public string metadataVersion { get; set; }
+        public QueryPage page { get; set; }
+        public System.Text.Json.JsonElement? extensions { get; set; }
+
         /// <summary>Selects the set that declares the query.</summary>
         public string dbSetName { get; set; }
 

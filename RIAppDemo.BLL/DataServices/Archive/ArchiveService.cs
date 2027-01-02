@@ -19,6 +19,9 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
     public int NavigationId { get; set; }
     /// <summary>Disables type-wide caching because navigations and historical revisions have different fields.</summary>
     protected override bool ShareMetadata => false;
+    protected override string[] Capabilities => ["queryPage", "typedExtensions", "lazyAssociations", "structuredErrors"];
+    private string version;
+    public override string MetadataVersion => version;
     /// <summary>Pairs a stable entity identity with the definition selected for this request.</summary>
     private record Entity(int Id, ArchiveDefinition Definition);
     /// <summary>Identifies the source and target sets of a relationship definition.</summary>
@@ -46,18 +49,19 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
         foreach (var (set,link) in links)
         {
             AddSet<ArchiveService>(model, set, [Key(), Required("SourceId",DataType.Guid), Required("TargetId",DataType.Guid), TokenField("Revision")]);
-            Associate(model, set, "Source", link.Source);
-            Associate(model, set, "Target", link.Target);
+            Associate(model, set, "Source", link.Source, link.Target);
+            Associate(model, set, "Target", link.Target, link.Source);
         }
         return model;
     }
 
     /// <summary>Connects one side of a junction set to its record set through the generated primary key.</summary>
-    private static void Associate(DesignTimeMetadata model, string set, string role, int type)
+    private static void Associate(DesignTimeMetadata model, string set, string role, int type, int target)
     {
         Association association = new()
         {
             name = set + role, parentDbSetName = $"Entity{type}", childDbSetName = set,
+            childQuery = "ReadRows", targetSet = $"Entity{target}", direction = role == "Source" ? "outgoing" : "incoming",
             childToParentName = role, parentToChildrenName = $"_{set}{role}"
         };
         association.fieldRels.Add(new FieldRel { parentField = "Id", childField = role + "Id" });
@@ -76,6 +80,8 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
     /// <summary>Rejects stale form submissions before JRIAPP binds names that may have changed.</summary>
     public ErrorInfo CheckSchema(ChangeSetRequest request)
     {
+        if (request.metadataVersion != null && request.metadataVersion != version)
+            return new ErrorInfo("SchemaConflict: refresh the form and review your draft.", "SchemaConflict") { code = "SchemaConflict" };
         foreach (var set in request.dbSets)
         {
             if (links.ContainsKey(set.dbSetName)) continue;
@@ -85,7 +91,8 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
                 var expected = row.changeType == ChangeType.Added ? token?.val : token?.orig;
                 if (!int.TryParse(expected, out int revision) ||
                     !definitions.Any(d => $"Entity{d.Key}" == set.dbSetName && d.Value.Revision == revision))
-                    return new ErrorInfo($"SchemaConflict: {set.dbSetName} #{row.clientKey}. Reload and compare your draft.", "SchemaConflict");
+                    return new ErrorInfo($"SchemaConflict: {set.dbSetName} #{row.clientKey}. Reload and compare your draft.", "SchemaConflict")
+                        { code = "SchemaConflict", set = set.dbSetName, rowKey = row.clientKey, fieldPath = "SchemaRevision" };
             }
         }
         return null;
@@ -142,28 +149,48 @@ public partial class ArchiveService(IServiceContainer container, NpgsqlDataSourc
         NavigationId = navigation;
         HistoricalEntity = entity;
         HistoricalSchema = schema;
-        await ReadWith(async session =>
+        version = await ReadWith(session => Describe(session, navigation, entity, schema, true));
+    }
+
+    protected override Task VerifyWrite(ArchiveSession session) =>
+        VerifyWriteVersion(session, RequestContext.Current.CurrentChangeSet.metadataVersion);
+
+    internal async Task VerifyWriteVersion(ArchiveSession session, string submittedVersion)
+    {
+        if (HistoricalEntity != 0 || submittedVersion != null &&
+            submittedVersion != await Describe(session, NavigationId, 0, 0, false))
+            throw new InvalidOperationException("SchemaConflict: refresh the form and review your draft.");
+    }
+
+    private async Task<string> Describe(ArchiveSession session, int navigation, int entity, int schema, bool initialize)
+    {
+        if (entity > 0) await session.EnsureVisible(navigation,entity);
+        var results = await session.Query("""
+            SELECT e.id,v.revision,v.name,v.fields::text
+            FROM "entity-schema".entity e JOIN "entity-schema"."entity-version" v ON v.entity_id=e.id
+            JOIN "entity-schema".navigation n ON n.id=$1 AND NOT n.retired
+            WHERE NOT e.retired AND v.revision=CASE WHEN $2=0 THEN e.published_revision ELSE $3 END
+                AND (($2>0 AND e.id=$2) OR ($2=0 AND (n.root_id=e.id OR EXISTS
+                    (SELECT FROM "entity-schema"."entity-link" l WHERE l.navigation_id=n.id
+                    AND NOT l.retired AND e.id IN (l.source_id,l.target_id)))))
+            ORDER BY e.id
+            """, r => new { id=r.GetInt32(0), revision=r.GetInt32(1), name=r.GetString(2), fields=r.GetString(3) },navigation,entity,schema);
+        if (results.Count == 0) throw new ArgumentException("Unknown archive context or schema.");
+        var edges = await session.Query("""
+            SELECT id,source_id,target_id,relation FROM "entity-schema"."entity-link"
+            WHERE navigation_id=$1 AND NOT retired AND $2=0 ORDER BY id
+            """,r => new { link = new Link(r.GetInt32(0),r.GetInt32(1),r.GetInt32(2)), relation=r.GetString(3) },navigation,entity);
+        if (initialize)
         {
-            if (entity > 0) await session.EnsureVisible(navigation,entity);
-            var results = await session.Query("""
-                SELECT e.id,v.revision,v.name,v.fields::text
-                FROM "entity-schema".entity e JOIN "entity-schema"."entity-version" v ON v.entity_id=e.id
-                JOIN "entity-schema".navigation n ON n.id=$1 AND NOT n.retired
-                WHERE NOT e.retired AND v.revision=CASE WHEN $2=0 THEN e.published_revision ELSE $3 END
-                    AND (($2>0 AND e.id=$2) OR ($2=0 AND (n.root_id=e.id OR EXISTS
-                        (SELECT FROM "entity-schema"."entity-link" l WHERE l.navigation_id=n.id
-                        AND NOT l.retired AND e.id IN (l.source_id,l.target_id)))))
-                ORDER BY e.id
-                """, r => (r.GetInt32(0),new ArchiveDefinition(r.GetInt32(1),r.GetString(2),r.GetString(3))),navigation,entity,schema);
-            foreach (var (id,definition) in results) definitions.Add(id,definition);
-            if (definitions.Count == 0) throw new ArgumentException("Unknown archive context or schema.");
-            if (entity == 0)
-                foreach (var link in await session.Query("""
-                    SELECT id,source_id,target_id FROM "entity-schema"."entity-link" WHERE navigation_id=$1 AND NOT retired
-                    """,r => new Link(r.GetInt32(0),r.GetInt32(1),r.GetInt32(2)),navigation))
-                    links.Add($"Link{link.Id}",link);
-            return true;
-        });
+            foreach (var row in results)
+                definitions.Add(row.id,new ArchiveDefinition(row.revision,row.name,row.fields));
+            foreach (var link in edges.Select(e => e.link))
+                links.Add($"Link{link.Id}",link);
+        }
+        var principal = ServiceContainer.GetService<RIAPP.DataService.Core.Security.IUserProvider>()?.User;
+        var scope = JsonSerializer.Serialize(new { navigation, entity, schema,
+            claims = principal?.Claims.Select(c => new { c.Type, c.Value, c.Issuer }) });
+        return MetadataHelper.InternDescriptor(GetType(), scope, JsonSerializer.Serialize(new { results, edges })).Version;
     }
 
     /// <summary>Checks that the supplied UUID still belongs to the current revision of a visible, undeleted record.</summary>

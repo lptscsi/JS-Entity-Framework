@@ -142,7 +142,9 @@ public sealed partial class ArchiveSession(NpgsqlConnection connection, Cancella
             if (input.Operation=="Upgrade" && input.Values.Any(p=>!before.Issues.Any(i=>i.FieldId==p.Key)))
                 throw new ArgumentException("Only fields that require correction can be changed during an upgrade.");
             var projection = input.Values.Count==0 ? before : ArchiveDefinition.Project(versions,schema,values,input.Values);
-            if (projection.Issues.Count > 0) throw new ArgumentException(string.Join(", ",projection.Issues.Select(i => i.Name+" "+i.Reason)));
+            if (projection.Issues.Count > 0)
+                throw new ArchiveValidationException(projection.Issues.First().Name,
+                    string.Join(", ",projection.Issues.Select(i => i.Name+" "+i.Reason)));
             if (!creating && !restoring && input.Operation != "Upgrade" &&
                 JsonNode.DeepEquals(before.Values,projection.Values))
                 return new(id,old.Revision,old.Schema,old.Document,false);

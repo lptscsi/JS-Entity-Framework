@@ -122,6 +122,11 @@ export interface IParamInfo {
 
 /** Failure returned by a service operation. */
 export interface IErrorInfo {
+  code?: string;
+  set?: string;
+  rowKey?: string;
+  fieldPath?: string;
+  revision?: number;
   /** Service exception type used to select the client error. */
   name: string;
   /** Description of the failure. */
@@ -223,6 +228,9 @@ export interface IAssocConstructorOptions {
 
 /** Service metadata linking two record types. */
 export interface IAssociationInfo {
+  childQuery?: string;
+  targetSet?: string;
+  direction?: 'incoming' | 'outgoing';
   /** Set holding the foreign key. */
   childDbSetName: string;
   /** Navigation property referring to the parent. */
@@ -257,6 +265,8 @@ export interface IDbSetInfo {
 
 /** Service schema used to initialize a database context. */
 export interface IMetadata {
+  metadataVersion?: string;
+  capabilities?: string[];
   /** Relationships between the available sets. */
   associations: IAssociationInfo[];
   /** Definitions of the available sets. */
@@ -279,6 +289,7 @@ export interface ITrackAssoc {
 
 /** Pending edits grouped by set for a single save. */
 export interface IChangeRequest {
+  metadataVersion?: string;
   /** Groups of changed rows indexed by set name. */
   dbSets: {
     /** Name of the set these records belong to. */
@@ -298,11 +309,7 @@ export interface IChangeResponse {
     /** Records grouped by their destination set. */
     rows: IRowInfo[]; }[];
   /** Details of any failure reported by the service. */
-  error: {
-    /** Exception type for the failed submission. */
-    name: string;
-    /** Description of the failure. */
-    message: string; };
+  error: IErrorInfo;
   /** Related sets returned alongside the primary results. */
   subsets: ISubset[] | null | undefined;
 }
@@ -330,7 +337,13 @@ export interface ISortInfo {
 }
 
 /** Selection, ordering and paging settings sent to the service. */
-export interface IQueryRequest {
+export type QueryPage = {cursor: string; direction: 'forward'|'backward'; offset?: never} |
+  {offset?: number; cursor?: never; direction?: never};
+export interface PageBoundaries { next?: string; previous?: string }
+export interface IQueryRequest<TInput = unknown> {
+  metadataVersion?: string;
+  page?: QueryPage;
+  extensions?: TInput;
   /** Name of the set these records belong to. */
   dbSetName: string;
   /** First page to fetch, or -1 when paging is disabled. */
@@ -360,7 +373,9 @@ export interface IRowData {
 }
 
 /** Records and change information available after a query completes. */
-export interface IQueryResult<TItem extends IEntityItem> {
+export interface IQueryResult<TItem extends IEntityItem, TOutput = unknown> {
+  page?: PageBoundaries;
+  extensions?: TOutput;
   /** Records fetched for this load, or null when no fetch was needed. */
   fetchedItems: TItem[] | null;
   /** Items made available by the load. */
@@ -375,6 +390,8 @@ export interface IQueryResult<TItem extends IEntityItem> {
 
 /** Service response for a batch of query results. */
 export interface IQueryResponse {
+  page?: PageBoundaries;
+  extensions?: unknown;
   /** Descriptors in the same order as the row values. */
   columns: IColumn[];
   /** Records grouped by their destination set. */

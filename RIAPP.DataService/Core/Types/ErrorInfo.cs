@@ -16,5 +16,10 @@
 
         /// <summary>Identifies the reported error type.</summary>
         public string name { get; set; } = name;
+        public string code { get; set; }
+        public string set { get; set; }
+        public string rowKey { get; set; }
+        public string fieldPath { get; set; }
+        public int? revision { get; set; }
     }
 }

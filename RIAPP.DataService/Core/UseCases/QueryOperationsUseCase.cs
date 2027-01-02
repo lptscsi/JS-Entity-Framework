@@ -37,6 +37,7 @@ namespace RIAPP.DataService.Core
 
             try
             {
+                _service.CheckVersion(message.metadataVersion);
                 Metadata.RunTimeMetadata metadata = _service.GetMetadata();
                 DbSetInfo dbSetInfo = metadata.DbSets.Get(message.dbSetName) ?? 
                     throw new InvalidOperationException($"The DbSet {message.dbSetName} was not found in metadata");
@@ -62,7 +63,7 @@ namespace RIAPP.DataService.Core
                 }
 
                 string err = _onError(ex);
-                response.error = new ErrorInfo(err, ex.GetType().Name);
+                response.error = _service.DescribeError(ex, err);
             }
 
             outputPort.Handle(response);

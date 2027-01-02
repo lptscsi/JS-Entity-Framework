@@ -1,5 +1,7 @@
 /** The MIT License (MIT) Copyright(c) 2016-present Maxim V.Tsapov */
 import { Observable } from "rxjs";
+import { QueryResult, ServiceFailure } from "./query-result";
+import type { DataQuery } from "./dataquery";
 import { HttpClient } from "@angular/common/http";
 import {
   AbortError,
@@ -158,6 +160,36 @@ export abstract class DbContext<TMethods extends {
   private _internal: IInternalDbxtMethods;
   private _initializing = false;
   private _metadata: IMetadata | null;
+  private readonly results = new Set<Pick<QueryResult, '_invalidate'|'dispose'> & {set: {dbSetName:string}}>();
+  private readonly childLoads = new Map<string,QueryResult>();
+
+  _trackResult(result: Pick<QueryResult, '_invalidate'|'dispose'> & {set: {dbSetName:string}}) {
+    this.results.add(result);
+    return () => this.results.delete(result);
+  }
+
+  /** Resolve a dynamic endpoint and coalesce concurrent reads for one parent and criteria. */
+  openChildren<I,O>(association: string, parent: IEntityItem | undefined,
+      configure: (query: DataQuery<IEntityItem,I,O>) => void): QueryResult<IEntityItem,O> | undefined {
+    if (!parent || parent._aspect.isNew || parent._aspect.isDeleted || parent._aspect.isDetached) return;
+    const endpoint = this.metadata?.associations.find(a => a.name === association);
+    if (!endpoint?.childQuery || !endpoint.targetSet || endpoint.parentDbSetName !== parent._aspect.dbSetName ||
+        parent._aspect.dbSet.dbContext !== this) throw new Error('Invalid association endpoint');
+    const query = this.getDbSet(endpoint.targetSet).createQuery<I,O>(endpoint.childQuery);
+    configure(query);
+    const key = JSON.stringify([association,parent._key,query.page,query.extensions,query.params,
+      query.pageSize,query.pageIndex,query.sortInfo,query.filterInfo,query.isIncludeTotalCount]);
+    const pending = this.childLoads.get(key);
+    if (pending && !pending.disposed) {
+      query.dispose();
+      return pending as QueryResult<IEntityItem,O>;
+    }
+    const result = query.openResult();
+    this.childLoads.set(key,result);
+    const release = () => { if (this.childLoads.get(key) === result) this.childLoads.delete(key); };
+    result.ready.then(release,release);
+    return result;
+  }
 
   constructor() {
     super();
@@ -204,6 +236,8 @@ export abstract class DbContext<TMethods extends {
     this._waitQueue = null;
     runAll(
       () => this.abortRequests(),
+      ...Array.from(this.results, result => () => result.dispose()),
+      () => this.childLoads.clear(),
       () => this._requests.clear(),
       () => queue?.dispose(),
       () => this._releaseBindings(),
@@ -354,7 +388,7 @@ export abstract class DbContext<TMethods extends {
       [methodInfo.methodName]: (args: Record<string, unknown>) => invoke(args)
     });
   }
-  private _request<T>(start: () => Observable<T>, operType: DATA_OPER, name?: string, disposal?: AbortSignal): Promise<T> {
+  private _request<T>(start: () => Observable<T>, operType: DATA_OPER, name?: string, disposal?: AbortSignal, isolated=false): Promise<T> {
     if (disposal?.aborted) {
       return Promise.reject(new AbortError("Query disposed"));
     }
@@ -367,7 +401,8 @@ export abstract class DbContext<TMethods extends {
       utils.queue.enque(() => {
         try {
           let received = false;
-          start().subscribe({
+          if (isolated && signal.aborted) return;
+          const subscription = start().subscribe({
             next: value => {
               received = true;
               resolve(value);
@@ -379,6 +414,7 @@ export abstract class DbContext<TMethods extends {
               }
             }
           });
+          if (isolated) signal.addEventListener('abort', () => subscription.unsubscribe(), {once:true});
         } catch (error) {
           reject(error);
         }
@@ -542,14 +578,14 @@ export abstract class DbContext<TMethods extends {
     }
   }
 
-  private _validateSave(response: IChangeResponse): void {
+  private _validateSave(response: IChangeResponse, isolated?: DbSet): void {
     try {
       fn_checkError(response.error, "Submit");
     } catch (error) {
       const submitted: IEntityItem[] = [];
       const invalid: IEntityItem[] = [];
       for (const { dbSetName, rows } of response.dbSets) {
-        const set = this.getDbSet(dbSetName);
+        const set = isolated ?? this.getDbSet(dbSetName);
         for (const row of rows) {
           const item = set.getItemByKey(row.clientKey);
           if (!item) {
@@ -574,9 +610,10 @@ export abstract class DbContext<TMethods extends {
       this._onDataOperError(error, "Submit");
     }
   }
-  protected _getChanges(): IChangeRequest {
+  protected _getChanges(sets = this.dbSets.arrDbSets): IChangeRequest {
     const request: IChangeRequest = { dbSets: [], trackAssocs: [] };
-    for (const set of this.dbSets.arrDbSets) {
+    if (this.metadata?.metadataVersion) request.metadataVersion = this.metadata.metadataVersion;
+    for (const set of sets) {
       set.endEdit();
       const internal = set._getInternal();
       const rows = internal.getChanges();
@@ -691,10 +728,13 @@ export abstract class DbContext<TMethods extends {
     return internal.isPageCached(page) ? null : internal.getCache().getNextRange(page);
   }
 
-  private _queryRequest({ dbSetName, query }: QueryOperation, start: number, pageCount: number): IQueryRequest {
+  private _queryRequest({ dbSetName, query }: Pick<QueryOperation,'dbSetName'|'query'>, start: number, pageCount: number): IQueryRequest {
     return {
+      ...(this.metadata?.metadataVersion && {metadataVersion: this.metadata.metadataVersion}),
+      ...(query.page && {page:query.page}),
+      ...(query.extensions !== undefined && {extensions:query.extensions}),
       dbSetName,
-      pageIndex: query.isPagingEnabled ? start : -1,
+      pageIndex: query.page ? 0 : query.isPagingEnabled ? start : -1,
       pageSize: query.pageSize,
       pageCount,
       isIncludeTotalCount: query.isIncludeTotalCount,
@@ -706,6 +746,56 @@ export abstract class DbContext<TMethods extends {
       queryName: query.queryName
     };
   }
+  async _loadResult<T extends IEntityItem,O>(source: DataQuery<T,unknown,O>, set: DbSet<T>): Promise<IQueryResult<T,O>> {
+    const query = source as unknown as TDataQuery;
+    const request = this._queryRequest({query,dbSetName:set.dbSetName},query.isPagingEnabled ? query.pageIndex : -1,1);
+    const signal = source._getInternal().disposal;
+    const response = await this._request(() => this.http.post<IQueryResponse>(
+      this.getUrl(DATA_SVC_METH.Query),request), 'Query', undefined, signal, true).catch(error => {
+        if (ERROR.checkIsAbort(error)) throw error;
+        throw new ServiceFailure({code:'Transport',message:'The query could not be completed.'},error);
+      });
+    if (signal.aborted) throw new AbortError('Disposed result');
+    if (response.error) throw new ServiceFailure(response.error);
+    if (response.dbSetName !== set.dbSetName) throw new Error('Unexpected result set');
+    return set._getInternal().fillFromService({res:response,query,reason:'None',requestedPages:1,
+      onFillEnd: () => {}}) as IQueryResult<T,O>;
+  }
+
+  /** Submit only the selected journal without touching sibling results or the catalog. */
+  async submitResult<T extends IEntityItem>(source: DbSet<T>): Promise<void> {
+    const set = source as unknown as DbSet;
+    const context = Indexer<unknown>();
+    let response: IChangeResponse | undefined;
+    try {
+      if (!this._onSubmitting(context)) throw new AbortError('Submit cancelled');
+      const request = this._getChanges([set]);
+      if (!request.dbSets.length) return;
+      response = await this._post<IChangeResponse>(DATA_SVC_METH.Submit,request,'Submit');
+      this._validateSave(response,set);
+      for (const changes of response.dbSets) {
+        if (changes.dbSetName !== set.dbSetName) throw new Error('Unexpected submitted set');
+        set._getInternal().commitChanges(changes.rows);
+        for (const result of this.results) {
+          if (result.set !== set && result.set.dbSetName === set.dbSetName)
+            result._invalidate(changes.rows.map(row => row.serverKey || row.clientKey));
+        }
+      }
+      this._notifySubmit(() => this._onSubmitted(context));
+    } catch (error) {
+      const problem = response?.dbSets?.flatMap(group => group.rows).find(row => row.invalid?.length);
+      const failure = new ServiceFailure(response?.error ? {
+        ...response.error, rowKey: response.error.rowKey ?? problem?.clientKey,
+        fieldPath: response.error.fieldPath ?? problem?.invalid?.[0]?.fieldName
+      } : {
+        code: ERROR.checkIsAbort(error) ? 'Cancelled' : 'Transport',
+        message: error instanceof Error ? error.message : 'Save failed'
+      },error);
+      this._notifySubmit(() => this._onSubmitError(failure,context));
+      throw failure;
+    }
+  }
+
   protected _onItemRefreshed(res: IRefreshResponse, item: IEntityItem): void {
     try {
       fn_checkError(res.error, 'Refresh');

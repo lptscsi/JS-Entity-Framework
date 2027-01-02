@@ -11,6 +11,11 @@ using System.Linq;
 
 namespace RIAppDemo.BLL.DataServices.Archive;
 
+internal sealed class ArchiveValidationException(string field, string message) : ArgumentException(message)
+{
+    public string Field { get; } = field;
+}
+
 /// <summary>Coordinates request-scoped reads and atomic JRIAPP change sets for the catalog and dynamic records.</summary>
 public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSource database, IArchiveNotifier notifier) : BaseDomainService(container)
 {
@@ -20,6 +25,26 @@ public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSourc
     public CancellationToken Cancellation { get; set; }
     /// <summary>Holds mutations in handler order until the entire change set can be committed.</summary>
     private readonly List<Pending> pending = [];
+    private Pending currentWrite;
+    protected virtual Task VerifyWrite(ArchiveSession session) => Task.CompletedTask;
+
+    protected override ErrorInfo DescribeError(Exception error, string message)
+    {
+        var code = error switch
+        {
+            OperationCanceledException => "Cancelled",
+            _ when message.StartsWith("SchemaConflict") => "SchemaConflict",
+            _ when message.StartsWith("RecordConflict") || message.StartsWith("LinkConflict") => "RecordConflict",
+            _ when message.StartsWith("Page expired") => "StaleCursor",
+            _ => "Validation"
+        };
+        return new ErrorInfo(error is PostgresException ? "Archive operation failed." : message, error.GetType().Name)
+        {
+            code = code, set = currentWrite?.Set, rowKey = currentWrite?.Row.GetValueOrDefault("Id")?.ToString(),
+            fieldPath = (error as ArchiveValidationException)?.Field,
+            revision = currentWrite?.Row.GetValueOrDefault("Revision") as int?
+        };
+    }
     /// <summary>Distinguishes insert defaults from update and deletion semantics.</summary>
     internal enum Change { Insert, Update, Delete }
     /// <summary>Retains the submitted field flags and original values alongside the bound row.</summary>
@@ -75,7 +100,12 @@ public abstract class ArchiveDomain(IServiceContainer container, NpgsqlDataSourc
         {
             await Commit(async session =>
             {
-                foreach (var change in pending) await Write(session, change);
+                await VerifyWrite(session);
+                foreach (var change in pending)
+                {
+                    currentWrite = change;
+                    await Write(session, change);
+                }
                 return true;
             });
         }

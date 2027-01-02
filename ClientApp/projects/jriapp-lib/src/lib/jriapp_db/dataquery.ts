@@ -6,6 +6,8 @@ import { ValueUtils } from "../jriapp_shared/collection/utils";
 import { runAll } from "../jriapp_shared/utils/run-all";
 import { DataCache } from "./datacache";
 import { DbSet } from "./dbset";
+import { QueryResult } from "./query-result";
+import type { QueryPage } from "./int";
 import { IEntityItem, IFilterInfo, IQueryInfo, IQueryResult, ISortInfo } from "./int";
 
 const { isDate } = Utils.check;
@@ -29,7 +31,17 @@ export interface IInternalQueryMethods {
 }
 
 /** DataQuery describes a reusable service query. Configure filters, sorting and paging before calling load. */
-export class DataQuery<TItem extends IEntityItem = IEntityItem> extends BaseObject {
+export class DataQuery<TItem extends IEntityItem = IEntityItem, TInput = unknown, TOutput = unknown> extends BaseObject {
+  page?: QueryPage;
+  extensions?: TInput;
+
+  /** Transfer this query's lifetime to a single isolated page. */
+  openResult(): QueryResult<TItem,TOutput> {
+    if (this.owned || this._lifetime.signal.aborted) throw new Error('Create a separate query for each result');
+    this.owned = true;
+    return new QueryResult<TItem,TOutput>(this);
+  }
+  private owned = false;
   private readonly _lifetime = new AbortController();
   private readonly _dbSet: DbSet<TItem>;
   private readonly _queryInfo: IQueryInfo;
@@ -202,8 +214,8 @@ export class DataQuery<TItem extends IEntityItem = IEntityItem> extends BaseObje
    * Loads the requested page into the associated set, using cached rows when available.
    * @returns The query result. Discarded queued loads reject with AbortError. The context reports service failures.
    */
-  load(): Promise<IQueryResult<TItem>> {
-    return this.dbSet.dbContext.load(this as unknown as TDataQuery) as Promise<IQueryResult<TItem>>;
+  load(): Promise<IQueryResult<TItem,TOutput>> {
+    return this.dbSet.dbContext.load(this as unknown as TDataQuery) as Promise<IQueryResult<TItem,TOutput>>;
   }
   /** Returns a diagnostic label for this object. */
   override toString(): string {

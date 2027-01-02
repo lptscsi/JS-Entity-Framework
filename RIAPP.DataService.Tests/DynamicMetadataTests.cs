@@ -55,12 +55,12 @@ public class DynamicMetadataTests
         protected override Task ExecuteChangeSet() => Task.CompletedTask;
     }
 
-    internal static ServiceContainer<T> CreateContainer<T>() where T : BaseDomainService
+    internal static ServiceContainer<T> CreateContainer<T>(params object[] extras) where T : BaseDomainService
     {
         Serializer serializer = new();
         ValueConverter<T> converter = new(serializer);
         DataHelper<T> helper = new(serializer, converter);
-        return new ServiceContainer<T>(new Provider(converter, helper), serializer);
+        return new ServiceContainer<T>(new Provider([converter, helper, ..extras]), serializer);
     }
 
     private static DynamicStore CreateStore(string dataDirectory = null)

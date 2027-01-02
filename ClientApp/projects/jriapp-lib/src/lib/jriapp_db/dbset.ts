@@ -133,9 +133,19 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     (aspect: EntityAspect): TItem;
   } | null;
 
-  constructor(opts: IDbSetConstuctorOptions) {
+  constructor(private readonly opts: IDbSetConstuctorOptions) {
     super();
-    const self = this, dbContext = opts.dbContext, dbSetInfo = opts.dbSetInfo, fieldInfos = dbSetInfo.fieldInfos;
+    const self = this, dbContext = opts.dbContext, dbSetInfo = opts.dbSetInfo;
+    // Field indexing writes full names and dependency lists. Keep them out of shared descriptors.
+    const path = new Set<IFieldInfo>();
+    const copy = (field: IFieldInfo): IFieldInfo => {
+      if (path.has(field)) throw new Error('Cyclic field definition: ' + field.fieldName);
+      path.add(field);
+      const state = {...field, nested: field.nested?.map(copy) ?? null};
+      path.delete(field);
+      return state;
+    };
+    const fieldInfos = dbSetInfo.fieldInfos.map(copy);
     this._dbContext = dbContext;
     this._dbSetName = dbSetInfo.dbSetName;
     this.options.enablePaging = dbSetInfo.enablePaging;
@@ -240,12 +250,12 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
     this._setInternal(merge(extraInternal, internal));
     this.dbContext.objEvents.onProp("isSubmiting", () => {
       self.objEvents.raiseProp("isBusy");
-    }, this.dbSetName);
+    }, this.uniqueID);
     this.objEvents.onProp("isLoading", () => {
       self.objEvents.raiseProp("isBusy");
     });
     if (!this._itemFactory) {
-      this._itemFactory = this._buildEntityType(opts);
+      this._itemFactory = this._buildEntityType({...opts, dbSetInfo:{...dbSetInfo,fieldInfos}});
     }
   }
   /** Releases the set's records, query and pending paging work. */
@@ -270,7 +280,7 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
   protected override releaseResources(): void {
     const dbContext = this.dbContext;
     this._dbContext = null;
-    dbContext?.objEvents.offNS(this.dbSetName);
+    dbContext?.objEvents.offNS(this.uniqueID);
     this._navfldMap = Indexer();
     this._calcfldMap = Indexer();
     super.releaseResources();
@@ -754,7 +764,9 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
       ...this._attachItems(pageItems),
       fetchedItems,
       reason: info.reason,
-      outOfBandData: res.extraInfo
+      outOfBandData: res.extraInfo,
+      ...(res.page && {page: res.page}),
+      ...(res.extensions != null && {extensions: res.extensions})
     };
 
     info.onFillEnd();
@@ -1108,13 +1120,39 @@ export class DbSet<TItem extends IEntityItem = IEntityItem> extends BaseCollecti
    * Creates a query for a registered service method.
    * @throws If the method name is unknown.
    */
-  createQuery(name: string): DataQuery<TItem> {
+  createQuery<TInput = unknown,TOutput = unknown>(name: string): DataQuery<TItem,TInput,TOutput> {
     const queryInfo = this.dbContext._getInternal().getQueryInfo(name);
     if (!queryInfo) {
       throw new Error(format(ERRS.ERR_QUERY_NAME_NOTFOUND!, name));
     }
-    return new DataQuery<TItem>(this, queryInfo);
+    return new DataQuery<TItem,TInput,TOutput>(this, queryInfo);
   }
+
+  /** Copy only mutable field state. Association descriptors and transport belong to the context. */
+  _resultSet(): DbSet<TItem> {
+    const set = new DbSet<TItem>(this.opts);
+    for (const [name, definition] of Object.entries(this._calcfldMap)) {
+      if (definition.getFunc) set.defineCalculatedField(name, definition.getFunc);
+    }
+    return set;
+  }
+
+  createWithDefaults(defaults: Record<string, unknown> = {}): TItem {
+    for (const name of Object.keys(defaults)) {
+      if (!this.getFieldInfos().some(f => f.fieldName === name && f.allowClientDefault))
+        throw new Error('Unsupported client default: ' + name);
+    }
+    const item = this.addNew();
+    item._aspect.beginEdit();
+    for (const [name, value] of Object.entries(defaults)) item._aspect._setFieldVal(name, value);
+    return item;
+  }
+  beginRow(item: TItem) { return item._aspect.beginEdit(); }
+  validateRow(item: TItem) { return item._aspect.validateFields(); }
+  fieldErrors(item: TItem, name: string) { return this.errors.getErrors(item)?.[name] ?? []; }
+  commitRow(item: TItem) { return item._aspect.endEdit(); }
+  cancelRow(item: TItem) { return item._aspect.cancelEdit(); }
+  deleteRow(item: TItem) { return item._aspect.deleteItem(); }
   /** Registers the function used to compute a field value. */
   defineCalculatedField(fullName: string, getFunc: (item: TItem) => any): void {
     const calcDef: ICalcFieldImpl<TItem> = getValue(this._calcfldMap, fullName);

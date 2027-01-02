@@ -46,14 +46,54 @@ describe('Archive store navigation', () => {
     page.ngOnDestroy();
   });
 
-  it('pins ancestor contexts even when a cycle visits the same set', async () => {
+  it('disposes every evicted page and retains five recent results through 1000 jumps', async () => {
+    const store = service();
+    const level = {section:store.schema[0],label:'Rows',search:'',page: 1};
+    const dispose = jasmine.createSpy();
+    spyOn<any>(store,'request').and.callFake(async () => ({
+      ctx:{dispose,set:{items:[]}}, info:{generation: 1,related:[]}
+    }));
+    for (let i=1;i<=1000;i++) {
+      level.page=i;
+      await store.page(level,true);
+    }
+    expect(store['pages'].size).toBe(1);
+    expect(store['recent'].size).toBe(5);
+    expect(dispose).toHaveBeenCalledTimes(994);
+    store.ngOnDestroy();
+    expect(dispose).toHaveBeenCalledTimes(1000);
+  });
+
+  it('keeps removed and retyped values for review while carrying a renamed field by ID', async () => {
+    const store = service();
+    const page = new ArchiveComponent(store);
+    page.active = {set:'Entity1',typeId: 1,label:'Case',icon:''};
+    page.draft = {Old:'edited',Removed:'copy',Changed:'text'};
+    const field = (fieldId:string,fieldName:string,dataType='String') => ({fieldId,fieldName,dataType});
+    const before = [field('a','Old'),field('b','Removed'),field('c','Changed')];
+    const after = [field('a','New'),field('c','Changed','Integer')];
+    let active = before;
+    spyOnProperty(page,'definitionsForType').and.callFake(()=>active as any);
+    spyOn<any>(page,'refresh').and.callFake(async () => {
+      active = after;
+      page.fields = after as any;
+    });
+    await page.compareLatest();
+    expect(page.incompatible).toEqual(['Removed','Changed']);
+    expect(page.draft['New']).toBe('edited');
+    expect(page.draft['Changed']).not.toBe('text');
+    expect(page.recovery?.['Removed']).toBe('copy');
+    store.ngOnDestroy();
+  });
+
+  it('pins ancestor results even when a cycle visits the same set', async () => {
     const store=service();
     const page=new ArchiveComponent(store);
     const section={set:'Entity1',typeId: 1,label:'Case',icon:''};
     let index=0;
     const request=spyOn<any>(store,'request').and.callFake(async()=>{
       const set={items:[{Id:[first,second][index++]}],getFieldInfos:()=>[]};
-      return {ctx:{dispose:()=>{},dbSets:{getDbSet:()=>set}},set,info:{related:[]}};
+      return {ctx:{dispose:()=>{},set},set,info:{related:[]}};
     });
     await page.select(section);
     page.search='abc';

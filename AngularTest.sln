@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RIAPP.Messaging", "RIAPP.Me
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RIAPP.Messaging.Tests", "RIAPP.Messaging.Tests\RIAPP.Messaging.Tests.csproj", "{1ECE5D2F-B0B8-443B-9495-70FB6AD72CA4}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RIAPP.DataService.PostgreSQL", "RIAPP.DataService.PostgreSQL\RIAPP.DataService.PostgreSQL.csproj", "{C67A9FEA-6C30-43D2-8161-0E2A64E6DB01}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -63,6 +65,10 @@ Global
 		{1ECE5D2F-B0B8-443B-9495-70FB6AD72CA4}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1ECE5D2F-B0B8-443B-9495-70FB6AD72CA4}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{1ECE5D2F-B0B8-443B-9495-70FB6AD72CA4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C67A9FEA-6C30-43D2-8161-0E2A64E6DB01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C67A9FEA-6C30-43D2-8161-0E2A64E6DB01}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C67A9FEA-6C30-43D2-8161-0E2A64E6DB01}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C67A9FEA-6C30-43D2-8161-0E2A64E6DB01}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

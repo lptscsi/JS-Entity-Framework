@@ -29,6 +29,7 @@ namespace RIAPP.DataService.Core
 
             try
             {
+                _service.CheckVersion(message.metadataVersion);
                 CRUDContext<TService> context = new(message, response, (TService)_service, _serviceContainer);
                 context.Properties.Add(CRUDContext<TService>.CHANGE_METHODS_KEY, _serviceMethods);
 
@@ -42,7 +43,7 @@ namespace RIAPP.DataService.Core
                 }
 
                 string err = _serviceMethods.OnError(ex);
-                response.error = new ErrorInfo(err, ex.GetType().Name);
+                response.error = _service.DescribeError(ex, err);
             }
 
             outputPort.Handle(response);

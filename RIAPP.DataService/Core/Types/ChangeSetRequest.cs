@@ -12,6 +12,7 @@
 
         /// <summary>Groups submitted changes by entity set.</summary>
         public DbSetList dbSets { get; set; }
+        public string metadataVersion { get; set; }
 
         /// <summary>Links submitted parent and child rows by client key.</summary>
         public TrackAssocList trackAssocs { get; set; }

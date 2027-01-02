@@ -27,6 +27,8 @@ namespace RIAPP.DataService.Core.Types
 
         /// <summary>Carries optional application-specific query details.</summary>
         public object? extraInfo { get; set; }
+        public PageBoundaries? page { get; set; }
+        public object? extensions { get; set; }
 
         /// <summary>Reports the query failure, or is null on success.</summary>
         public ErrorInfo? error { get; set; }

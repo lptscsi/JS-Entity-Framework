@@ -27,6 +27,7 @@
     <ProjectReference Include="..\RIAPP.DataService.EFCore\RIAPP.DataService.EFCore.csproj" />
     <ProjectReference Include="..\RIAPP.DataService\RIAPP.DataService.csproj" />
     <ProjectReference Include="..\RIAppDemo.DAL\RIAppDemo.DAL.csproj" />
+    <ProjectReference Include="..\RIAPP.DataService.PostgreSQL\RIAPP.DataService.PostgreSQL.csproj" />
   </ItemGroup>
 
  </Project>

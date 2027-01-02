@@ -28,5 +28,7 @@ namespace RIAPP.DataService.Core.Metadata
 
         /// <summary>Gives the server time zone offset in minutes.</summary>
         public int serverTimezone { get; set; }
+        public string metadataVersion { get; set; }
+        public string[] capabilities { get; set; }
     }
 }

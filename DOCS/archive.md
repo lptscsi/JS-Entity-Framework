@@ -1,5 +1,9 @@
 # Using the document archive
 
+If a page expires after a projection repair or server restart, choose **Restart from the first page**. If another user changes a record or publishes a form while you edit, use **Reload and compare**. Review renamed, removed and incompatible fields before choosing **Reapply**. An interrupted save may have committed. Refresh and check history before retrying.
+
+Developers can follow the [framework integration guide](archive-framework.md) and [verification report](archive-verification/README.md).
+
 [Open the illustrated archive guide](archive.html) to follow a sample contract through linked cases, revision history and form changes.
 
 Open **Archive** in the top menu. On a phone, use **Archive section** to switch lists and scroll the table sideways to reach the actions. These examples use the sample archive.

@@ -1,6 +1,6 @@
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { Job } from './archive.service';
-import { IFieldInfo } from 'jriapp-lib';
+import { IFieldInfo, ServiceFailure } from 'jriapp-lib';
 import { formatDynamicValue, getEditableFields, getErrorText, toControlValue } from '../../services/dynamic.service';
 import { ArchiveService, EventRow, Row, Section, Related, Level, FieldDefinition,
   Draft, Inspection, Mutation, Preview, Version } from './archive.service';
@@ -68,8 +68,12 @@ export class ArchiveComponent implements OnInit, OnDestroy {
   /** Identifies the latest workspace reload so an older completion cannot replace it. */
   private generation = 0;
   conflict = false;
+  fieldError?: string;
+  private schemaConflict = false;
+  expired = false;
   /** Retains the original controls when a schema change removes or renames a field. */
   recovery?: Record<string, unknown>;
+  incompatible: string[] = [];
   /** Holds the server values shown beside the proposed edits before reapplication. */
   comparison?: Record<string,unknown>;
   /** Contains record IDs selected for an upgrade on the current page. */
@@ -157,6 +161,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     clearTimeout(this.searchTimer);
     const level=this.level!;
     const run=++this.pageRun;
+    this.expired=false;
     this.busy=true;
     this.error='';
     try {
@@ -166,13 +171,18 @@ export class ArchiveComponent implements OnInit, OnDestroy {
       this.selected=new Set(level.selected);
       setTimeout(()=>{if(this.grid && this.level===level)this.grid.nativeElement.scrollTop=level.scroll??0;});
     } catch (e) {
-      if (run===this.pageRun) { this.rows=[]; this.error=this.message(e); }
+      if (run===this.pageRun) {
+        this.rows=[];
+        this.expired=e instanceof ServiceFailure && e.code==='StaleCursor';
+        this.error=this.message(e);
+      }
     } finally { if (run===this.pageRun) this.busy=false; }
   }
 
   /** Uses signed boundaries for adjacent pages and a bounded offset when direction is zero. */
   movePage(direction: number, number=1) {
     const level=this.level!;
+    if (this.expired && direction === 0) level.info = undefined;
     clearTimeout(this.searchTimer);
     const page=direction ? (level.page??1)+direction : number;
     if (!Number.isInteger(page) || page<1 || (!direction && (page-1)*(level.size??50)>10000)) {
@@ -244,8 +254,11 @@ export class ArchiveComponent implements OnInit, OnDestroy {
 
   /** Copies a tracked row into independent controls or initializes a new row from published defaults. */
   open(row?: Row, deleting = false) {
+    this.fieldError = undefined;
+    this.schemaConflict = false;
     this.conflict = false;
     this.recovery = undefined;
+    this.incompatible = [];
     this.comparison = undefined;
     this.schemaDraft = undefined;
     this.editing = row;
@@ -310,7 +323,10 @@ export class ArchiveComponent implements OnInit, OnDestroy {
       await this.refresh();
     } catch (e) {
       this.error = this.message(e);
-      this.conflict = this.error.includes('Conflict') && !this.deleting;
+      const code = e instanceof ServiceFailure ? e.code : undefined;
+      this.fieldError = e instanceof ServiceFailure ? e.details.fieldPath : undefined;
+      this.schemaConflict = code ? code === 'SchemaConflict' : this.error.includes('SchemaConflict');
+      this.conflict = !this.deleting && (code ? this.schemaConflict || code==='RecordConflict' : this.error.includes('Conflict'));
     } finally {
       this.busy = false;
     }
@@ -335,7 +351,7 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     const values = this.draft;
     const previous: Record<string,unknown> = this.editing ? Object.fromEntries(this.fields.map(f=>[f.fieldName,this.editing![f.fieldName]])) : {};
     this.recovery = {...values};
-    if (this.error.includes('SchemaConflict')) await this.reload(this.active.set);
+    if (this.schemaConflict) await this.reload(this.active.set);
     else await this.refresh();
     const latest = this.items(this.active.set).find(r=>r['Id']===id);
     if (id && !latest) {
@@ -344,13 +360,17 @@ export class ArchiveComponent implements OnInit, OnDestroy {
     }
     this.editing = latest;
     this.comparison = {};
+    const current = this.definitionsForType;
+    this.incompatible = before.filter(f => f.fieldId && Object.hasOwn(values,f.fieldName) &&
+      current.find(next => next.fieldId === f.fieldId)?.dataType !== f.dataType).map(f => f.fieldName);
     const revised: Record<string,unknown> = {};
     for (const field of this.fields) {
       const name = field.fieldName;
-      const key = this.definitionsForType.find(f=>f.fieldName===name)?.fieldId;
+      const key = current.find(f=>f.fieldName===name)?.fieldId;
       const old = key ? before.find(f=>f.fieldId===key)?.fieldName : name;
       this.comparison[name] = toControlValue(latest?.[name],field.dataType);
-      revised[name] = old && values[old] !== toControlValue(previous[old],field.dataType)
+      revised[name] = old && !this.incompatible.includes(old) && Object.hasOwn(values,old) &&
+        values[old] !== toControlValue(previous[old],field.dataType)
         ? values[old] : this.comparison[name];
     }
     this.draft = revised;

@@ -1,0 +1,68 @@
+BEGIN
+                                                                                      QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.42..121.94 rows=51 width=138) (actual time=0.016..0.016 rows=1 loops=1)
+   Buffers: shared hit=4
+   ->  Index Scan using archive_3_1_fe5e4b633b9d45729c477a14055485c4 on current_3 "store-current"  (cost=0.42..11913.30 rows=5000 width=138) (actual time=0.015..0.015 rows=1 loops=1)
+         Index Cond: (lower((attributes ->> 'fe5e4b63-3b9d-4572-9c47-7a14055485c4'::text)) = 'd-501'::text)
+         Filter: (entity_id = 3)
+         Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=244
+ Planning Time: 2.941 ms
+ Execution Time: 0.025 ms
+(10 rows)
+
+                                                                                         QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.42..6.40 rows=51 width=138) (actual time=0.012..0.021 rows=51 loops=1)
+   Buffers: shared hit=6
+   ->  Index Scan using current_3_entity_id_generation_record_id_idx1 on current_3 "store-current"  (cost=0.42..116635.07 rows=994973 width=138) (actual time=0.012..0.018 rows=51 loops=1)
+         Index Cond: ((entity_id = 3) AND (generation = 1) AND (record_id > '01900000-0000-7000-8000-000000009000'::uuid))
+         Buffers: shared hit=6
+ Planning:
+   Buffers: shared hit=4
+ Planning Time: 0.081 ms
+ Execution Time: 0.027 ms
+(9 rows)
+
+                                                                                    QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.98..47.47 rows=51 width=20) (actual time=0.381..0.462 rows=51 loops=1)
+   Buffers: shared hit=258
+   ->  Nested Loop Semi Join  (cost=0.98..910838.73 rows=999252 width=20) (actual time=0.381..0.459 rows=51 loops=1)
+         Buffers: shared hit=258
+         ->  Index Scan using current_3_entity_id_generation_record_id_idx1 on current_3 p  (cost=0.42..114433.87 rows=999973 width=20) (actual time=0.012..0.026 rows=62 loops=1)
+               Index Cond: ((entity_id = 3) AND (generation = 1))
+               Buffers: shared hit=9
+         ->  Index Only Scan using reverse_edge on "record-link" l  (cost=0.56..0.79 rows=1 width=16) (actual time=0.007..0.007 rows=1 loops=62)
+               Index Cond: ((link_id = 2) AND (target_id = p.record_id) AND (source_id = '01900000-0000-7000-8000-000000000007'::uuid))
+               Heap Fetches: 0
+               Buffers: shared hit=249
+ Planning:
+   Buffers: shared hit=152
+ Planning Time: 3.009 ms
+ Execution Time: 0.476 ms
+(15 rows)
+
+                                                                                                       QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=36048.23..36048.24 rows=1 width=8) (actual time=64.610..66.022 rows=1 loops=1)
+   Buffers: shared hit=4936
+   ->  Gather  (cost=36048.02..36048.23 rows=2 width=8) (actual time=64.554..66.018 rows=3 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=4936
+         ->  Partial Aggregate  (cost=35048.02..35048.03 rows=1 width=8) (actual time=34.517..34.517 rows=1 loops=3)
+               Buffers: shared hit=4936
+               ->  Parallel Index Only Scan using current_3_entity_id_generation_record_id_idx1 on current_3 "store-current"  (cost=0.42..34006.38 rows=416655 width=0) (actual time=0.392..23.763 rows=333314 loops=3)
+                     Index Cond: ((entity_id = 3) AND (generation = 1))
+                     Heap Fetches: 37
+                     Buffers: shared hit=4936
+ Planning:
+   Buffers: shared hit=7
+ Planning Time: 0.072 ms
+ Execution Time: 66.036 ms
+(16 rows)
+
+ROLLBACK

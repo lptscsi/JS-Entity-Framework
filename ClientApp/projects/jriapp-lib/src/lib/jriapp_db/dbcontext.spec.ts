@@ -512,6 +512,106 @@ describe("JRIApp database operations", () => {
     return set.getItemByKey("1")!;
   }
 
+  it("isolates reverse-order loads, selections and change journals", fakeAsync(() => {
+    init();
+    const root = context.getDbSet("Items");
+    const open = (term: string) => {
+      const q = root.createQuery<{term:string},{count:number}>("list");
+      q.page = {offset:0};
+      // @ts-expect-error a query extension is checked at compile time
+      q.extensions = {term:42};
+      q.extensions = {term};
+      return q.openResult();
+    };
+    const a = open("a"), b = open("b");
+    tick();
+    const requests = http.match("/test/query/");
+    expect(requests.map(r=>r.request.body.extensions.term)).toEqual(["a","b"]);
+    for (const r of requests.reverse()) {
+      r.flush({dbSetName:"Items",columns:[],rows:[{k:"1",v:[]},{k:"2",v:[]}],
+        pageIndex:0,pageCount:1,totalCount:2,page:{next:"next"},extensions:{count:2}});
+      tick();
+    }
+    expect(a.rows[0]).not.toBe(b.rows[0]);
+    expect(root.items.length).toBe(0);
+    a.selected = a.rows[1];
+    b.selected = b.rows[0];
+    expect(a.selected).toBe(a.rows[1]);
+    a.set.deleteRow(a.rows[0]);
+    b.set.deleteRow(b.rows[1]);
+    const failed = jasmine.createSpy();
+    const event = jasmine.createSpy();
+    context.addOnSubmitError(args => {args.isHandled = true; event(args.error);}, "test");
+    a.submit().catch(failed);
+    tick();
+    const save = http.expectOne("/test/save/");
+    const changes = save.request.body.dbSets;
+    expect(changes[0].rows.map((r:{clientKey:string})=>r.clientKey)).toEqual(["1"]);
+    save.flush({dbSets:changes,error:{code:"RecordConflict",name:"Conflict",message:"stale"}});
+    tick();
+    expect(event).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveBeenCalledOnceWith(event.calls.first().args[0]);
+    expect(failed.calls.first().args[0].code).toBe("RecordConflict");
+    a.submit().catch(failed);
+    tick();
+    http.expectOne("/test/save/").flush("offline", { status: 503, statusText: "Unavailable" });
+    tick();
+    expect(event).toHaveBeenCalledTimes(2);
+    expect(failed.calls.mostRecent().args[0].code).toBe("Transport");
+    http.expectNone("/test/save/");
+    a.rejectChanges();
+    expect(b.set.isHasChanges).toBeTrue();
+    const busy = jasmine.createSpy();
+    b.set.objEvents.onProp("isBusy", busy);
+    a.dispose();
+    context.objEvents.raiseProp("isSubmiting");
+    expect(busy).toHaveBeenCalledTimes(1);
+    expect(b.rows[1]._aspect.isDeleted).toBeTrue();
+    b.rejectChanges();
+    expect(b.rows[1]._aspect.isDeleted).toBeFalse();
+    b.dispose();
+    context.dispose();
+    tick();
+  }));
+
+  it("marks overlapping changes for review after a sibling save", fakeAsync(() => {
+    init();
+    const root = context.getDbSet("Items");
+    const a = root.createQuery("list").openResult();
+    const b = root.createQuery("list").openResult();
+    tick();
+    for (const request of http.match("/test/query/")) {
+      request.flush({dbSetName:"Items", columns:[], rows:[{k:"1",v:[]}], totalCount: 1});
+      tick();
+    }
+    a.set.deleteRow(a.rows[0]);
+    b.set.deleteRow(b.rows[0]);
+    a.submit();
+    tick();
+    const save = http.expectOne("/test/save/");
+    save.flush({dbSets:save.request.body.dbSets});
+    tick();
+    expect(b.needsReview).toBeTrue();
+    expect(b.set.isHasChanges).toBeTrue();
+    b.rejectChanges();
+    expect(b.needsReview).toBeFalse();
+    context.dispose();
+    tick();
+  }));
+
+  it("cancels the isolated HTTP request when disposed", fakeAsync(() => {
+    init();
+    const result = context.getDbSet("Items").createQuery("list").openResult();
+    const rejected = jasmine.createSpy();
+    result.ready.catch(rejected);
+    tick();
+    const pending = http.expectOne("/test/query/");
+    result.dispose();
+    tick();
+    expect(pending.cancelled).toBeTrue();
+    expect(rejected).toHaveBeenCalledOnceWith(jasmine.any(AbortError));
+  }));
+
   for (const failure of ["service", "missing", "merge", "http"]) {
     it("rejects refresh once and clears flags after " + failure + " failure", fakeAsync(() => {
       const item = loadItem();
@@ -837,6 +937,53 @@ describe("JRIApp database operations", () => {
       expect(Object.keys(item)).not.toContain(name);
     }
     expect(Reflect.set(parent, "children", [])).toBeFalse();
+  }));
+
+  it("resolves lazy endpoints only for persisted parents and deduplicates loads", fakeAsync(() => {
+    const { parents } = dynamicSets();
+    Object.assign(context.metadata!.associations[0],{childQuery:"list",targetSet:"Items",direction:"outgoing"});
+    const open = (parent?: ReturnType<typeof parents.addNew>) =>
+      context.openChildren("family",parent,q => {q.extensions={parent:parent?._key};});
+    expect(open()).toBeUndefined();
+    const fresh = parents.addNew();
+    expect(open(fresh)).toBeUndefined();
+    parents.rejectChanges();
+    tick();
+    http.expectNone("/test/query/");
+    const result = parents.createQuery("list").openResult();
+    tick();
+    http.expectOne("/test/query/").flush({dbSetName:"Parents",columns:[],rows:[{k:"1",v:[]}],
+      pageIndex:0,pageCount:1,totalCount:2});
+    tick();
+    const parent = result.rows[0];
+    const first = open(parent)!;
+    expect(open(parent)).toBe(first);
+    tick();
+    const request = http.expectOne("/test/query/");
+    expect(request.request.body.extensions.parent).toBe("1");
+    request.flush({dbSetName:"Items",columns:[],rows:[],pageIndex:0,pageCount:1,totalCount:0});
+    tick();
+    result.set.deleteRow(parent);
+    expect(open(parent)).toBeUndefined();
+    context.dispose();
+    expect(first.disposed).toBeTrue();
+    expect(result.disposed).toBeTrue();
+  }));
+
+  it("keeps dynamic defaults and mutable field state local to each result", fakeAsync(() => {
+    const { items } = dynamicSets();
+    const state = items.getFieldInfo("code");
+    const isolated = items._resultSet();
+    expect(isolated.getFieldInfo("code")).not.toBe(state);
+    expect(() => isolated.createWithDefaults({code:"forbidden"})).toThrow();
+    isolated.getFieldInfo("code").allowClientDefault = true;
+    const item = isolated.createWithDefaults({code:"a"});
+    expect(item._aspect._getFieldVal("code")).toBe("a");
+    expect(state.allowClientDefault).toBeFalse();
+    isolated.cancelRow(item);
+    isolated.dispose();
+    context.dispose();
+    tick();
   }));
 
   it("delegates fallback fields and the current key to the supplied aspect", fakeAsync(() => {

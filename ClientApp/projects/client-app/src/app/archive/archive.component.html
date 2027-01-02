@@ -10,6 +10,7 @@
   <button (click)="reload(active.set)" [disabled]="busy" aria-label="Refresh archive"><i class="pi pi-refresh" [class.pi-spin]="busy"></i></button>
 </header>
 @if (error && !editor.open) { <p role="alert">{{ error }}</p> }
+@if (expired) { <button (click)="movePage(0)">Restart from the first page</button> }
 <div class="workspace">
   <select class="mobile-section" aria-label="Archive section" [ngModel]="active" (ngModelChange)="select($event)" [disabled]="busy">
     @for (group of [records, links, schema]; track $index) {
@@ -160,6 +161,12 @@
   <form ngNativeValidate (ngSubmit)="save()">
     <h2 id="editorTitle">{{ deleting ? 'Delete' : editing ? 'Edit' : 'Add' }} &middot; {{ active.label }}</h2>
     @if (recovery) {
+      @if (incompatible.length) {
+        <p>These fields were removed or changed type. Review their original values before reapplying.</p>
+        @for (name of incompatible; track name) {
+          <div>{{name}} · {{recovery[name] | json}}</div>
+        }
+      }
       <details><summary>Original draft values</summary><pre>{{recovery | json}}</pre></details>
     }
     @if (deleting) {
@@ -237,6 +244,7 @@
                 [(ngModel)]="draft[f.fieldName]" [name]="f.fieldName" [required]="!f.isNullable">
             }
             @if (comparison) { <small>Latest value · {{comparison[f.fieldName] ?? 'null'}}</small> }
+            @if (fieldError===f.fieldName) { <small role="alert">{{error}}</small> }
           </label>
         }
       }

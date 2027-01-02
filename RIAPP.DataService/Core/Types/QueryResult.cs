@@ -19,6 +19,8 @@ namespace RIAPP.DataService.Core.Types
 
         /// <summary>Carries optional handler-specific data for the caller.</summary>
         public object? extraInfo { get; set; }
+        public PageBoundaries? page { get; set; }
+        public object? extensions { get; set; }
 
         /// <summary>Supplies related entities grouped by set.</summary>
         public SubResultList subResults => _subResults.Value;

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using RIAPP.DataService.Core.Types;
 using System;
@@ -16,6 +17,27 @@ public partial class ArchiveService
     /// <summary>Describes a page's search, relationship direction, cursor and expected schema and generation.</summary>
     private record Scope(string Search="", int Link=0, Guid? Parent=null, bool Incoming=false,
         string Cursor=null, bool Back=false, int Generation=0, int? Offset=null, int Schema=0,string Field=null);
+    internal sealed record ArchiveInput(string Search="", int Link=0, Guid? Parent=null, bool Incoming=false,
+        int Generation=0, int Schema=0, string Field=null);
+
+    private Scope ReadScope(QueryRequest request, string legacy)
+    {
+        if (request.page == null && request.extensions == null)
+            return string.IsNullOrEmpty(legacy) ? new Scope() : JsonSerializer.Deserialize<Scope>(legacy, JsonSerializerOptions.Web)
+                ?? throw new ArgumentException("Missing page scope.");
+        if (legacy != null || request.page == null || request.pageIndex != 0)
+            throw new ArgumentException("Use one paging protocol.");
+        if (request.metadataVersion != MetadataVersion)
+            throw new InvalidOperationException("SchemaConflict: refresh archive.");
+        request.page.Validate(request.pageSize, request.pageCount, 100, 10000);
+        var input = request.Bind<ArchiveInput>();
+        if (input.Link < 0 || input.Generation < 0 || input.Schema < 0 ||
+            (input.Link == 0) != (input.Parent == null) || input.Incoming && input.Link == 0 ||
+            input.Link != 0 && (HistoricalEntity != 0 || links.ContainsKey(request.dbSetName)))
+            throw new ArgumentException("Invalid relationship scope.");
+        return new Scope(input.Search,input.Link,input.Parent,input.Incoming,request.page.cursor,
+            request.page.direction=="backward",input.Generation,request.page.offset,input.Schema,input.Field);
+    }
     /// <summary>Binds a sort value and record ID to the query context and traversal direction.</summary>
     private record Boundary(string Context,string Id,string Value,bool Back);
     /// <summary>Signs cursors for this API process. A restart invalidates previously issued cursors.</summary>
@@ -32,7 +54,10 @@ public partial class ArchiveService
     {
         if (cursor.Length<16384 && cursor.Length>44)
         {
-            var bytes=Convert.FromBase64String(cursor);
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(cursor); }
+            catch (FormatException) { throw new ArgumentException("Page expired. Refresh the list."); }
+            if (bytes.Length <= 32) throw new ArgumentException("Page expired. Refresh the list.");
             if (CryptographicOperations.FixedTimeEquals(bytes[^32..],HMACSHA256.HashData(signingKey,bytes[..^32])))
             {
                 var boundary=JsonSerializer.Deserialize<Boundary>(bytes[..^32]);
@@ -111,7 +136,7 @@ public partial class ArchiveService
     /// </summary>
     internal async Task<QueryResult<Expando>> Page(QueryRequest request,string json)
     {
-        var scope=string.IsNullOrEmpty(json)?new Scope():JsonSerializer.Deserialize<Scope>(json,JsonSerializerOptions.Web);
+        var scope=ReadScope(request,json);
         int size=request.pageSize;
         if (scope == null) throw new ArgumentException("Missing page scope.");
         long offset=scope.Offset??(long)request.pageIndex*size;
@@ -130,8 +155,10 @@ public partial class ArchiveService
         int generation=historic?HistoricalSchema:link!=null?0:await s.Number("""
             SELECT generation FROM "entity-schema".entity WHERE id=$1 AND published_revision=$2 AND NOT retired
             """,kind,definition.Revision);
-        if(entity!=null && (generation==0 || scope.Generation!=0 && generation!=scope.Generation ||
+        if(entity!=null && (generation==0 ||
             scope.Schema!=0 && scope.Schema!=definition.Revision)) throw new InvalidOperationException("SchemaConflict: refresh archive.");
+        if(entity!=null && scope.Generation!=0 && generation!=scope.Generation)
+            throw new ArgumentException("Page expired. Refresh the list.");
         string source,where;
         List<object> args=[];
         string Param(object value) { args.Add(value); return "$"+args.Count; }
@@ -183,89 +210,39 @@ public partial class ArchiveService
             if(sort && policy!="btree")throw new ArgumentException("Choose a field with a B-tree index.");
             return ArchiveIndex.Expression(column,"p.");
         }
-        foreach(var filter in request.filterInfo?.FilterItems??[])
-        {
-            var (field,type)=Field(filter.fieldName,false);
-            var values=filter.values;
-            if(values.Count is 0 or >100)throw new ArgumentException("Invalid filter.");
-            string Value(string value)=>type=="uuid"?Param(Guid.Parse(value)):type=="text"?$"lower({Param(value)}::text)":$"{Param(value)}::{type}";
-            if (type=="uuid")
-                foreach (var value in values.Where(v=>v!=null)) ArchiveSession.RecordKey(Guid.Parse(value));
-            var first=values[0];
-            string test;
-            if(filter.kind==FilterType.Equals)
-                test=string.Join(" OR ",values.Select(v=>v==null?$"{field} IS NULL":$"{field}={Value(v)}"));
-            else if(first==null && filter.kind==FilterType.NotEq)test=$"{field} IS NOT NULL";
-            else if(first==null)throw new ArgumentException("Invalid null comparison.");
-            else if(filter.kind==FilterType.Between && values.Count==2)test=$"{field} BETWEEN {Value(first)} AND {Value(values[1])}";
-            else if(filter.kind is FilterType.Contains or FilterType.StartsWith or FilterType.EndsWith)
-            {
-                string escaped=first.Replace("!","!!").Replace("%","!%").Replace("_","!_");
-                var pattern=(filter.kind==FilterType.StartsWith?"":"%")+escaped+(filter.kind==FilterType.EndsWith?"":"%");
-                test=$"{field}::text LIKE lower({Param(pattern)}) ESCAPE '!'";
-            }
-            else
-            {
-                var op=filter.kind switch { FilterType.NotEq=>"<>",FilterType.Gt=>">",FilterType.Lt=>"<",FilterType.GtEq=>">=",FilterType.LtEq=>"<=",_=>throw new ArgumentException("Unsupported filter.") };
-                test=$"{field}{op}{Value(first)}";
-            }
-            where+=" AND ("+test+")";
-        }
-        var sorts=request.sortInfo?.SortItems??[];
-        if(sorts.Count>1)throw new ArgumentException("Choose one indexed sort field.");
-        var sort=sorts.FirstOrDefault();
-        var (key,keyType)=Field(sort?.fieldName??"Id",true);
-        bool descending=sort?.sortOrder==SortOrder.DESC;
         var context=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new {
             NavigationId,set,generation,historic,scope.Search,scope.Field,scope.Parent,scope.Incoming,scope.Link,
             request.filterInfo,request.sortInfo,size
         })));
-        int? total=request.isIncludeTotalCount?await s.Number($"SELECT count(*) FROM {source} WHERE {where}",args.ToArray()):null;
-        bool reverse=descending^scope.Back;
-        string order=reverse?"DESC NULLS FIRST":"ASC NULLS LAST";
-        if(scope.Cursor!=null)
-        {
-            var boundary=Decode(scope.Cursor,context,scope.Back);
-            var cmp=reverse?"<":">";
-            object boundaryId = link == null ? ArchiveSession.RecordKey(Guid.Parse(boundary.Id)) : int.Parse(boundary.Id);
-            var idParameter=Param(boundaryId);
-            var tie=$"p.record_id{cmp}{idParameter}";
-            if(key=="p.record_id") where+=" AND "+tie;
-            else if(boundary.Value==null)
-                where+=$" AND (({key} IS NULL AND {tie})"+(reverse?$" OR {key} IS NOT NULL":"")+")";
-            else
-            {
-                string pivot=Param(boundary.Value)+"::"+keyType;
-                where+=$" AND (({key},p.record_id){cmp}({pivot},{idParameter})"+(reverse?"":$" OR {key} IS NULL")+")";
-            }
-        }
+        var boundary = scope.Cursor == null ? null : Decode(scope.Cursor, context, scope.Back);
         var cols=link==null?"p.schema_revision,p.document_id,p.attributes::text":"p.source_id,p.target_id";
-        var rows=await s.Query($"""
-            SELECT p.record_id,p.revision,({key})::text,{cols} FROM {source} WHERE {where}
-            ORDER BY {key} {order},p.record_id {order} LIMIT {size+1} OFFSET {offset}
-            """,r=>{
+        var mapping = new PageMapping(source, where, "p.record_id", "p.revision," + cols, Field,
+            id => link == null ? ArchiveSession.RecordKey(Guid.Parse(id)) : int.Parse(id), ArchiveSession.RecordKey);
+        var provider = ServiceContainer.ServiceProvider is IKeyedServiceProvider registered
+            ? registered.GetRequiredKeyedService<IPageProvider>((typeof(ArchiveService),"ReadRows"))
+            : new RIAPP.DataService.PostgreSQL.PostgresPageProvider();
+        var (rows, more, total) = await provider.Read(connection, request, mapping, args,
+            boundary == null ? null : new SeekPoint(boundary.Id, boundary.Value), scope.Back, offset, r =>
+            {
                 object id=link==null ? r.GetGuid(0) : r.GetInt32(0);
                 Expando row=new(){["Id"]=id,["Revision"]=r.GetInt32(1)};
                 if(link!=null)
                 {
-                    row["SourceId"]=r.GetGuid(3);
-                    row["TargetId"]=r.GetGuid(4);
+                    row["SourceId"]=r.GetGuid(2);
+                    row["TargetId"]=r.GetGuid(3);
                 }
                 else
                 {
                     row["SchemaRevision"]=definition.Revision;
-                    row["StoredSchema"]=r.GetInt32(3);
-                    row["UpgradeStatus"]=r.GetInt32(3)==definition.Revision?"Current":"Available";
-                    row["DocumentId"]=r.GetGuid(4).ToString();
-                    var values=JsonNode.Parse(r.GetString(5));
+                    row["StoredSchema"]=r.GetInt32(2);
+                    row["UpgradeStatus"]=r.GetInt32(2)==definition.Revision?"Current":"Available";
+                    row["DocumentId"]=r.GetGuid(3).ToString();
+                    var values=JsonNode.Parse(r.GetString(4));
                     foreach(var col in definition.Columns)
                         row[col.Field.fieldName]=ArchiveDefinition.Typed(col.Field,values[col.Id]);
                 }
-                return (id,row,value:r.IsDBNull(2)?null:r.GetString(2));
-            },args.ToArray());
-        var more=rows.Count>size;
-        if(more)rows.RemoveAt(size);
-        if(scope.Back)rows.Reverse();
+                return (id,row,value:r.IsDBNull(r.FieldCount-1)?null:r.GetString(r.FieldCount-1));
+            }, Cancellation);
         string Cursor(bool back)
         {
             if(rows.Count==0 || !(back==scope.Back?more:scope.Cursor!=null||offset>0))return null;
@@ -275,8 +252,14 @@ public partial class ArchiveService
         bool records=entity!=null && !historic;
         var related=records?await Summaries(s,kind,rows.Select(x=>(Guid)x.id).ToArray()):[];
         var unresolved=records && await s.Number($"SELECT 1 FROM {source} WHERE {baseScope} AND p.status='Correction' LIMIT 1",baseArgs)==1;
-        return new QueryResult<Expando>(rows.Select(x=>x.row),total){
-            extraInfo=new {generation,next=Cursor(false),previous=Cursor(true),related,unresolved}
-        };
+        var result = new QueryResult<Expando>(rows.Select(x=>x.row),total);
+        if (request.page == null)
+            result.extraInfo = new {generation,next=Cursor(false),previous=Cursor(true),related,unresolved};
+        else
+        {
+            result.page = new PageBoundaries(Cursor(false), Cursor(true));
+            result.extensions = new {generation,related,unresolved};
+        }
+        return result;
     }
 }

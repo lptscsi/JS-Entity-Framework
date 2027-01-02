@@ -109,6 +109,8 @@ namespace AngularTest
                 Configuration.GetConnectionString("DBConnectionStringADW")));
             services.AddSingleton<IMessageBus, MessageBus>();
             services.AddSingleton<IArchiveNotifier, ArchiveNotifier>();
+            services.AddKeyedSingleton<RIAPP.DataService.Core.Types.IPageProvider, RIAPP.DataService.PostgreSQL.PostgresPageProvider>(
+                (typeof(ArchiveService), "ReadRows"));
             services.AddHostedService<ArchiveWorker>();
             services.AddDomainService<ArchiveSchemaService>(options => options.UserFactory = getCurrentUser);
             services.AddDomainService<ArchiveService>(options => options.UserFactory = getCurrentUser);

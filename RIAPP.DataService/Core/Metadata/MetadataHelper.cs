@@ -8,6 +8,23 @@ namespace RIAPP.DataService.Core.Metadata
     public static class MetadataHelper
     {
         private static readonly MetadataCache _metadataCache = new();
+        private static readonly System.Collections.Generic.Dictionary<(Type Service, string Scope), (string Version, string Descriptor)> Versions = new();
+
+        /// <summary>Retain only immutable descriptor text for the latest version in each visibility scope.</summary>
+        public static (string Version, string Descriptor) InternDescriptor(Type service, string scope, string descriptor)
+        {
+            var boundary = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(scope)));
+            lock (Versions)
+            {
+                var key = (service, boundary);
+                if (Versions.TryGetValue(key, out var current) && current.Descriptor == descriptor) return current;
+                var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new[] { service.FullName, scope, descriptor });
+                var version = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                if (Versions.Count >= 128 && !Versions.ContainsKey(key))
+                    Versions.Remove(System.Linq.Enumerable.First(Versions.Keys));
+                return Versions[key] = (version, descriptor);
+            }
+        }
 
         /// <summary>Obtains the cached service model or builds it from the supplied schema.</summary>
         /// <param name="domainService">Domain service handling the request.</param>
@@ -53,6 +70,9 @@ namespace RIAPP.DataService.Core.Metadata
             }
 
             _metadataCache.TryRemove(domainServiceType, out _);
+            lock (Versions)
+                foreach (var key in new System.Collections.Generic.List<(Type Service, string Scope)>(Versions.Keys))
+                    if (key.Service == domainServiceType) Versions.Remove(key);
         }
 
         /// <summary>Removes all cached runtime metadata models.</summary>

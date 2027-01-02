@@ -32,6 +32,17 @@ namespace RIAPP.DataService.Core
 
         /// <summary>Disable type-wide caching for services with a request-dependent schema.</summary>
         protected virtual bool ShareMetadata => true;
+        public virtual string? MetadataVersion => null;
+        protected virtual string[]? Capabilities => null;
+
+        internal void CheckVersion(string? version)
+        {
+            if (version != null && version != MetadataVersion)
+                throw new InvalidOperationException("SchemaConflict: refresh the form before continuing.");
+        }
+
+        protected internal virtual ErrorInfo DescribeError(Exception error, string message) =>
+            new(message, error.GetType().Name);
         private RunTimeMetadata? _requestMetadata;
 
         /// <inheritdoc/>
@@ -218,7 +229,8 @@ namespace RIAPP.DataService.Core
             try
             {
                 RunTimeMetadata metadata = GetMetadata();
-                MetadataResult result = new() { methods = metadata.MethodDescriptions };
+                MetadataResult result = new() { methods = metadata.MethodDescriptions,
+                    metadataVersion = MetadataVersion, capabilities = Capabilities };
                 result.associations.AddRange(metadata.Associations.Values);
                 result.dbSets.AddRange(metadata.DbSets.Values.OrderBy(d => d.dbSetName));
                 return result;
