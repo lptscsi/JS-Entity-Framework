@@ -2,7 +2,7 @@
 
 If a page expires after a projection repair or server restart, choose **Restart from the first page**. If another user changes a record or publishes a form while you edit, use **Reload and compare**. Review renamed, removed and incompatible fields before choosing **Reapply**. An interrupted save may have committed. Refresh and check history before retrying.
 
-Developers can follow the [framework integration guide](archive-framework.md) and [verification report](archive-verification/README.md).
+Developers can read the [JRIApp architecture evaluation](archive-jriapp-evaluation.md), [framework integration guide](archive-framework.md) and [verification report](archive-verification/README.md).
 
 [Open the illustrated archive guide](archive.html) to follow a sample contract through linked cases, revision history and form changes.
 
